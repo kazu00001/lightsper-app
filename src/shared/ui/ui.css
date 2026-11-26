@@ -1,0 +1,425 @@
+/* Shared controls. Compositor-friendly transitions only (color, transform, opacity). */
+
+.ct-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid transparent;
+  border-radius: var(--r-s);
+  font-weight: 560;
+  white-space: nowrap;
+  transition: background-color var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast), transform var(--dur-fast);
+}
+.ct-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.ct-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ct-btn--s {
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--fs-s);
+}
+.ct-btn--m {
+  height: 34px;
+  padding: 0 14px;
+  font-size: var(--fs-m);
+}
+.ct-btn--l {
+  height: 42px;
+  padding: 0 20px;
+  font-size: var(--fs-l);
+}
+.ct-btn--primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.ct-btn--primary:hover:not(:disabled) {
+  background: var(--accent-2);
+}
+.ct-btn--secondary {
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+.ct-btn--secondary:hover:not(:disabled) {
+  background: var(--raised);
+  border-color: var(--line-strong);
+}
+.ct-btn--ghost {
+  background: transparent;
+  color: var(--text-2);
+}
+.ct-btn--ghost:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.ct-btn--danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+}
+.ct-btn--danger:hover:not(:disabled) {
+  background: var(--danger);
+  color: #fff;
+}
+
+.ct-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--text-2);
+  transition: background-color var(--dur-fast), color var(--dur-fast);
+}
+.ct-icon-btn--s {
+  width: 26px;
+  height: 26px;
+}
+.ct-icon-btn--m {
+  width: 32px;
+  height: 32px;
+}
+.ct-icon-btn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.ct-icon-btn.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.ct-icon-btn.is-danger:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.ct-toggle {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  flex: none;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface-2);
+  padding: 0;
+  transition: background-color var(--dur), border-color var(--dur);
+}
+.ct-toggle__knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-2);
+  transition: transform var(--dur) var(--ease-spring), background-color var(--dur);
+}
+.ct-toggle.is-on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.ct-toggle.is-on .ct-toggle__knob {
+  transform: translateX(16px);
+  background: var(--accent-ink);
+}
+.ct-toggle:disabled {
+  opacity: 0.5;
+}
+
+.ct-select {
+  position: relative;
+  display: inline-flex;
+  min-width: 180px;
+}
+.ct-select select {
+  appearance: none;
+  width: 100%;
+  height: 34px;
+  padding: 0 32px 0 12px;
+  border-radius: var(--r-s);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  cursor: pointer;
+}
+.ct-select select:hover {
+  border-color: var(--line-strong);
+}
+.ct-select select option {
+  background: var(--surface);
+  color: var(--text);
+}
+.ct-select__chev {
+  position: absolute;
+  right: 11px;
+  top: 11px;
+  pointer-events: none;
+  color: var(--text-3);
+}
+
+.ct-seg {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--r-m);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.ct-seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: calc(var(--r-m) - 3px);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  font-weight: 560;
+  transition: background-color var(--dur-fast), color var(--dur-fast);
+}
+.ct-seg button:hover {
+  color: var(--text);
+}
+.ct-seg button.is-on {
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+
+.ct-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.ct-slider input {
+  appearance: none;
+  width: 180px;
+  height: 4px;
+  border-radius: 4px;
+  background: linear-gradient(to right, var(--accent) var(--pct), var(--line-strong) var(--pct));
+  cursor: pointer;
+}
+.ct-slider input::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text);
+  border: 3px solid var(--accent);
+}
+.ct-slider output {
+  min-width: 44px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  font-size: var(--fs-s);
+}
+
+.ct-field-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--r-s);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  transition: border-color var(--dur-fast);
+}
+.ct-field-input:focus-within {
+  border-color: var(--accent);
+}
+.ct-field-input.is-invalid {
+  border-color: var(--danger);
+}
+.ct-field-input input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  height: 100%;
+}
+.ct-field-input input::placeholder {
+  color: var(--text-3);
+}
+
+.ct-keycaps {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.ct-keycaps kbd {
+  font-family: var(--font);
+  font-weight: 600;
+  min-width: 22px;
+  text-align: center;
+  padding: 2px 7px 3px;
+  border-radius: 6px;
+  background: var(--raised);
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  color: var(--text);
+  line-height: 1.2;
+}
+.ct-keycaps--s kbd {
+  font-size: 10.5px;
+  padding: 1px 5px 2px;
+  min-width: 18px;
+}
+.ct-keycaps--m kbd {
+  font-size: var(--fs-xs);
+}
+.ct-keycaps.is-muted kbd {
+  color: var(--text-2);
+  background: transparent;
+}
+.ct-keycaps--empty {
+  color: var(--text-3);
+  font-size: var(--fs-s);
+}
+
+.ct-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ct-row:last-child {
+  border-bottom: 0;
+}
+.ct-row--stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+.ct-row__text {
+  min-width: 0;
+  max-width: 60ch;
+}
+.ct-row__label {
+  font-weight: 560;
+}
+.ct-row__hint {
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  margin-top: 2px;
+}
+.ct-row__control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.ct-row--stacked .ct-row__control {
+  flex: 1;
+}
+
+.ct-group {
+  margin-bottom: 26px;
+}
+.ct-group__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.ct-group__head h3 {
+  margin: 0;
+  font-size: var(--fs-s);
+  font-weight: 650;
+  color: var(--text-2);
+  letter-spacing: 0.01em;
+}
+.ct-group__body {
+  padding: 0 18px;
+  border-radius: var(--r-l);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.ct-save {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  min-height: 1em;
+  transition: color var(--dur);
+}
+.ct-save--saving {
+  color: var(--text-2);
+}
+.ct-save--saved::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--st-ready);
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+.ct-save--error {
+  color: var(--danger);
+}
+
+.ct-spinner {
+  animation: ct-spin 0.8s linear infinite;
+}
+@keyframes ct-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ct-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-s);
+  font-weight: 600;
+}
+.ct-status i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.ct-status--ready {
+  color: var(--st-ready);
+}
+.ct-status--recording {
+  color: var(--st-recording);
+}
+.ct-status--paused {
+  color: var(--st-paused);
+}
+.ct-status--transcribing {
+  color: var(--st-transcribing);
+}
+.ct-status--video {
+  color: var(--st-video);
+}
+.ct-status--recording i,
+.ct-status--video i {
+  animation: ct-blink 1.1s ease-in-out infinite;
+}
+@keyframes ct-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.ct-cinecam {
+  color: var(--text);
+}
+.ct-cinecam__dot {
+  fill: var(--bg);
+}
+.ct-cinecam.is-rec .ct-cinecam__dot {
+  fill: var(--st-recording);
+  animation: ct-blink 1.1s ease-in-out infinite;
+}

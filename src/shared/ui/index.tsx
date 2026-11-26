@@ -1,0 +1,383 @@
+// Shared UI kit. Small, dependency-free, keyboard accessible. Styles in ui.css
+// (class prefix `ct-`). Use these instead of re-styling native controls.
+
+import "./ui.css";
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
+import { accelKeys } from "../hotkeyFormat";
+import type { StatusLabel } from "../types";
+
+type Variant = "primary" | "secondary" | "ghost" | "danger";
+
+export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: Variant;
+  size?: "s" | "m" | "l";
+  icon?: ReactNode;
+  loading?: boolean;
+}
+
+export function Button({ variant = "secondary", size = "m", icon, loading, children, className = "", disabled, ...rest }: ButtonProps) {
+  return (
+    <button
+      type="button"
+      className={`ct-btn ct-btn--${variant} ct-btn--${size} ${className}`}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      {...rest}
+    >
+      {loading ? <Spinner size={14} /> : icon}
+      {children && <span>{children}</span>}
+    </button>
+  );
+}
+
+export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  label: string;
+  active?: boolean;
+  size?: "s" | "m";
+  tone?: "default" | "danger";
+}
+
+export function IconButton({ label, active, size = "m", tone = "default", children, className = "", ...rest }: IconButtonProps) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      aria-pressed={active}
+      className={`ct-icon-btn ct-icon-btn--${size} ${active ? "is-active" : ""} ${tone === "danger" ? "is-danger" : ""} ${className}`}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function Toggle({
+  checked,
+  onChange,
+  label,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      className={`ct-toggle ${checked ? "is-on" : ""}`}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="ct-toggle__knob" />
+    </button>
+  );
+}
+
+export interface Option<T extends string> {
+  value: T;
+  label: string;
+}
+
+export function Select<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+  disabled,
+  width,
+}: {
+  value: T;
+  options: Option<T>[];
+  onChange: (v: T) => void;
+  label: string;
+  disabled?: boolean;
+  width?: number;
+}) {
+  return (
+    <span className="ct-select" style={width ? { width } : undefined}>
+      <select aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as T)}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <svg className="ct-select__chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+        <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+    </span>
+  );
+}
+
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+}: {
+  value: T;
+  options: (Option<T> & { icon?: ReactNode })[];
+  onChange: (v: T) => void;
+  label: string;
+}) {
+  return (
+    <div className="ct-seg" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={o.value === value}
+          className={o.value === value ? "is-on" : ""}
+          onClick={() => onChange(o.value)}
+        >
+          {o.icon}
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Slider({
+  value,
+  min,
+  max,
+  step = 1,
+  onChange,
+  onCommit,
+  label,
+  format,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  onChange: (v: number) => void;
+  /** Fired on release — persist here to avoid a write per pixel. */
+  onCommit?: (v: number) => void;
+  label: string;
+  format?: (v: number) => string;
+}) {
+  const pct = ((value - min) / (max - min)) * 100;
+  return (
+    <span className="ct-slider">
+      <input
+        type="range"
+        aria-label={label}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        style={{ "--pct": `${pct}%` } as CSSProperties}
+        onChange={(e) => onChange(Number(e.target.value))}
+        onPointerUp={(e) => onCommit?.(Number((e.target as HTMLInputElement).value))}
+        onKeyUp={(e) => onCommit?.(Number((e.target as HTMLInputElement).value))}
+      />
+      <output>{format ? format(value) : value}</output>
+    </span>
+  );
+}
+
+export interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
+  suffix?: ReactNode;
+  lead?: ReactNode;
+  invalid?: boolean;
+}
+
+export function TextField({ suffix, lead, invalid, className = "", ...rest }: TextFieldProps) {
+  return (
+    <span className={`ct-field-input ${invalid ? "is-invalid" : ""} ${className}`}>
+      {lead}
+      <input spellCheck={false} {...rest} />
+      {suffix}
+    </span>
+  );
+}
+
+/** Accelerator drawn as keys: "Alt+Shift+KeyS" → [Alt] [Shift] [S]. */
+export function Keycaps({ accel, size = "m", muted }: { accel: string | null | undefined; size?: "s" | "m"; muted?: boolean }) {
+  const keys = accelKeys(accel);
+  if (!keys.length) return <span className="ct-keycaps ct-keycaps--empty">Sin atajo</span>;
+  return (
+    <span className={`ct-keycaps ct-keycaps--${size} ${muted ? "is-muted" : ""}`} aria-label={keys.join(" + ")}>
+      {keys.map((k, i) => (
+        <kbd key={i}>{k}</kbd>
+      ))}
+    </span>
+  );
+}
+
+/** A settings row: label + hint on the left, control on the right. */
+export function Field({ label, hint, children, stacked }: { label: ReactNode; hint?: ReactNode; children: ReactNode; stacked?: boolean }) {
+  return (
+    <div className={`ct-row ${stacked ? "ct-row--stacked" : ""}`}>
+      <div className="ct-row__text">
+        <div className="ct-row__label">{label}</div>
+        {hint && <div className="ct-row__hint">{hint}</div>}
+      </div>
+      <div className="ct-row__control">{children}</div>
+    </div>
+  );
+}
+
+export type SaveState = "idle" | "saving" | "saved" | "error";
+
+export function SaveIndicator({ state }: { state: SaveState }) {
+  if (state === "idle") return <span className="ct-save" aria-live="polite" />;
+  return (
+    <span className={`ct-save ct-save--${state}`} aria-live="polite">
+      {state === "saving" && "Guardando…"}
+      {state === "saved" && "Guardado automáticamente"}
+      {state === "error" && "No se pudo guardar"}
+    </span>
+  );
+}
+
+/** Group of rows with a heading. */
+export function Group({ title, children, aside }: { title?: ReactNode; children: ReactNode; aside?: ReactNode }) {
+  return (
+    <section className="ct-group">
+      {(title || aside) && (
+        <header className="ct-group__head">
+          {title && <h3>{title}</h3>}
+          {aside}
+        </header>
+      )}
+      <div className="ct-group__body">{children}</div>
+    </section>
+  );
+}
+
+export function Spinner({ size = 16 }: { size?: number }) {
+  return (
+    <svg className="ct-spinner" width={size} height={size} viewBox="0 0 24 24" aria-hidden>
+      <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeOpacity=".25" strokeWidth="3" />
+      <path d="M21 12a9 9 0 0 0-9-9" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Two-step destructive button: first click asks, second click confirms. */
+export function ConfirmButton({
+  onConfirm,
+  label,
+  confirmLabel = "¿Seguro?",
+  icon,
+  size = "s",
+}: {
+  onConfirm: () => void;
+  label: string;
+  confirmLabel?: string;
+  icon?: ReactNode;
+  size?: "s" | "m";
+}) {
+  const [armed, setArmed] = useState(false);
+  const timer = useRef<number>(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return (
+    <Button
+      size={size}
+      variant={armed ? "danger" : "ghost"}
+      icon={icon}
+      onClick={() => {
+        if (armed) {
+          setArmed(false);
+          onConfirm();
+        } else {
+          setArmed(true);
+          timer.current = window.setTimeout(() => setArmed(false), 3000);
+        }
+      }}
+      onBlur={() => setArmed(false)}
+    >
+      {armed ? confirmLabel : label}
+    </Button>
+  );
+}
+
+const STATUS_TEXT: Record<StatusLabel, string> = {
+  ready: "Listo",
+  recording: "Grabando",
+  paused: "En pausa",
+  transcribing: "Transcribiendo",
+  video: "Video en curso",
+};
+
+export function statusText(label: StatusLabel): string {
+  return STATUS_TEXT[label];
+}
+
+export function StatusPill({ label }: { label: StatusLabel }) {
+  return (
+    <span className={`ct-status ct-status--${label}`}>
+      <i aria-hidden />
+      {STATUS_TEXT[label]}
+    </span>
+  );
+}
+
+/** The "Cristal" logo. */
+export function Logo({ size = 28 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-label="CaptionTool" role="img">
+      <g transform="translate(32 33)">
+        <polygon points="-28,-12 -14,-27 14,-27 28,-12 0,29" fill="#8E55F0" />
+        <polygon points="-28,-12 -14,-27 -6,-12" fill="#E9D3FF" />
+        <polygon points="-14,-27 14,-27 6,-12 -6,-12" fill="#FFFFFF" />
+        <polygon points="14,-27 28,-12 6,-12" fill="#D5B2FF" />
+        <polygon points="-28,-12 -6,-12 0,29" fill="#B07BFF" />
+        <polygon points="6,-12 28,-12 0,29" fill="#5A28C2" />
+      </g>
+    </svg>
+  );
+}
+
+/** Cinema camera indicator used by captures and video (S4 "Muestras"). */
+export function CinemaCamera({ size = 28, recording }: { size?: number; recording?: boolean }) {
+  return (
+    <svg className={`ct-cinecam ${recording ? "is-rec" : ""}`} width={size} height={size} viewBox="0 0 32 32" aria-hidden>
+      <circle cx="9" cy="8" r="4.2" fill="none" stroke="currentColor" strokeWidth="2" />
+      <circle cx="19" cy="7.5" r="4.8" fill="none" stroke="currentColor" strokeWidth="2" />
+      <rect x="3" y="13" width="19" height="13" rx="3" fill="currentColor" />
+      <path d="M22 17.5 29 14v11l-7-3.5z" fill="currentColor" />
+      <circle className="ct-cinecam__dot" cx="8" cy="19.5" r="2.4" />
+    </svg>
+  );
+}
+
+/** Format milliseconds as 0:07 / 12:04 / 1:02:03. */
+export function formatDuration(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const ss = String(s).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+/** "hace 3 min", "ayer 18:20", "12 nov 09:14". */
+export function formatWhen(ts: number, now = Date.now()): string {
+  const d = new Date(ts);
+  const diff = Math.max(0, now - ts);
+  if (diff < 60_000) return "recién";
+  if (diff < 3_600_000) return `hace ${Math.floor(diff / 60_000)} min`;
+  const hm = d.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+  const today = new Date(now);
+  const yest = new Date(now - 86_400_000);
+  if (d.toDateString() === today.toDateString()) return `hoy ${hm}`;
+  if (d.toDateString() === yest.toDateString()) return `ayer ${hm}`;
+  return `${d.toLocaleDateString("es", { day: "numeric", month: "short" })} ${hm}`;
+}
+
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 ** 2) return `${(n / 1024).toFixed(0)} KB`;
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
+  return `${(n / 1024 ** 3).toFixed(2)} GB`;
+}
