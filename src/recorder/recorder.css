@@ -1,0 +1,326 @@
+/* Recorder window. Theme variables only. */
+
+.rec {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: transparent;
+}
+
+.rec-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 10px 0 18px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.rec-head h1 {
+  margin: 0 8px 0 0;
+  font-size: var(--fs-l);
+  font-weight: 650;
+}
+.rec-grow {
+  flex: 1;
+  align-self: stretch;
+}
+
+.rec-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--r-m);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.rec-tab {
+  position: relative;
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--text-2);
+  font-weight: 560;
+  transition:
+    background-color var(--dur-fast),
+    color var(--dur-fast);
+}
+.rec-tab:hover {
+  color: var(--text);
+}
+.rec-tab.is-active {
+  background: var(--raised);
+  color: var(--text);
+}
+.rec-tab__live {
+  position: absolute;
+  top: 6px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--st-recording);
+}
+
+.rec-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 22px 26px 26px;
+}
+
+.rec-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 260px;
+  text-align: center;
+  color: var(--text-2);
+}
+.rec-hint {
+  margin: 0;
+  max-width: 440px;
+  color: var(--text-3);
+  font-size: var(--fs-s);
+}
+.rec-empty p {
+  margin: 0;
+}
+
+.rec-big {
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--st-recording);
+  color: #fff;
+  box-shadow: 0 0 0 8px color-mix(in oklab, var(--st-recording) 18%, transparent);
+  transition: transform var(--dur) var(--ease-spring);
+}
+.rec-big:hover:not(:disabled) {
+  transform: scale(1.05);
+}
+.rec-big:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.rec-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: var(--r-m);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.rec-notice--error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* -------------------------------------------------------------- live ---- */
+
+.rec-live {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  padding-top: 26px;
+}
+.rec-live__time {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 44px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.rec-live__dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--st-recording);
+}
+.rec-live[data-phase="recording"] .rec-live__dot {
+  animation: rec-blink 1.2s steps(2, jump-none) infinite;
+}
+.rec-live[data-phase="paused"] .rec-live__dot {
+  background: var(--st-paused);
+}
+.rec-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  font-weight: 560;
+  letter-spacing: 0;
+}
+.rec-meter {
+  width: min(420px, 100%);
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.rec-meter i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transform-origin: 0 50%;
+  transform: scaleX(var(--lvl, 0));
+  transition: transform 90ms linear;
+}
+.rec-live__controls {
+  display: flex;
+  gap: 10px;
+}
+.rec-live__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* ------------------------------------------------------------ result ---- */
+
+.rec-result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rec-result__text {
+  width: 100%;
+  min-height: 220px;
+  resize: vertical;
+  padding: 14px 16px;
+  border-radius: var(--r-m);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-l);
+  line-height: 1.55;
+}
+.rec-result__text:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.rec-result__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rec-again {
+  display: flex;
+  justify-content: center;
+  margin-top: 18px;
+}
+
+/* -------------------------------------------------------------- file ---- */
+
+.rec-file {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.rec-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 230px;
+  padding: 24px;
+  border-radius: var(--r-l);
+  border: 1.5px dashed var(--line-strong);
+  background: var(--surface);
+  color: var(--text-2);
+  text-align: center;
+  transition:
+    border-color var(--dur-fast),
+    background-color var(--dur-fast);
+}
+.rec-drop p {
+  margin: 0;
+  color: var(--text);
+  font-weight: 560;
+}
+.rec-drop.is-hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* ----------------------------------------------------------- pending ---- */
+
+.rec-pending__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+.rec-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rec-item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--r-m);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.rec-item__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rec-item__info {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.rec-item__info span {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rec-item .rec-notice {
+  margin: 0;
+}
+
+@keyframes rec-blink {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rec * {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

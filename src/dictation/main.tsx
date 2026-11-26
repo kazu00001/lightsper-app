@@ -1,4 +1,5 @@
-// Placeholder entry — replaced by the module owner.
+// Floating dictation folder window (label `dictation`, transparent, never focused).
 import { mount } from "../shared/bootstrap";
+import { App } from "./App";
 
-mount(<div style={{ padding: 24 }}>dictation</div>, { transparent: true });
+void mount(<App />, { transparent: true });

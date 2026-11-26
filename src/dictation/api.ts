@@ -1,0 +1,34 @@
+// Module-internal dictation calls and events (documented in
+// src-tauri/src/dictation/mod.rs). Contract calls live in src/shared/api.ts.
+
+import { call } from "../shared/rpc";
+import type { DictationState } from "../shared/types";
+import type { DeliveryOutcome } from "./logic";
+
+export const EV = {
+  state: "dictation:state",
+  level: "dictation:level",
+  delivery: "dictation:delivery",
+  recState: "dictation:recorder-state",
+  recLevel: "dictation:recorder-level",
+  recTab: "dictation:recorder-tab",
+} as const;
+
+export interface DeliveryEvent {
+  outcome: DeliveryOutcome;
+}
+
+export type RecorderTab = "record" | "file" | "pending";
+
+export const dictInternal = {
+  /** Keep the bubble open while the pointer is over it. */
+  hold: (held: boolean) => call<boolean>("dictation", "hold", { held }),
+  /** Error bubble "Reintentar": transcribe the kept audio again and paste. */
+  retryLast: () => call<boolean>("dictation", "retryLast"),
+  recorderStatus: () => call<{ state: DictationState; active: boolean }>("dictation", "recorderStatus"),
+  recorderTab: () => call<RecorderTab | null>("dictation", "recorderTab"),
+  recorderStop: (transcribe: boolean) =>
+    call<{ sessionId: string; text: string | null; historyId: string | null }>("dictation", "recorderStop", { transcribe }),
+  retry: (sessionId: string) => call<{ text: string; historyId: string }>("dictation", "retry", { sessionId }),
+  transcribeFile: (path: string) => call<{ text: string; historyId: string }>("dictation", "transcribeFile", { path }),
+};

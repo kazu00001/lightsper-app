@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { deliveryNote, elapsedNow, errorActions, folderColor, MODEL_COLORS, preview, soundFor, toVisual } from "./logic";
+
+describe("folderColor", () => {
+  it("uses the model's original color when none is set or it is invalid", () => {
+    expect(folderColor("realistic", null)).toBe(MODEL_COLORS.realistic);
+    expect(folderColor("metallic", "red")).toBe(MODEL_COLORS.metallic);
+  });
+  it("uses a valid user HEX", () => {
+    expect(folderColor("metallic", "#12AbEf")).toBe("#12AbEf");
+  });
+});
+
+describe("phases", () => {
+  it("maps recording to the listening visual", () => {
+    expect(toVisual("recording")).toBe("listening");
+    expect(toVisual("transcribing")).toBe("transcribing");
+  });
+
+  it("plays start only when capture begins and stop only when it ends", () => {
+    expect(soundFor("idle", "recording")).toBe("start");
+    expect(soundFor("done", "recording")).toBe("start");
+    expect(soundFor("paused", "recording")).toBeNull();
+    expect(soundFor("recording", "paused")).toBeNull();
+    expect(soundFor("recording", "transcribing")).toBe("stop");
+    expect(soundFor("paused", "transcribing")).toBe("stop");
+    expect(soundFor("error", "transcribing")).toBeNull(); // retry from the bubble
+    expect(soundFor("recording", "idle")).toBeNull(); // cancel
+  });
+});
+
+describe("elapsedNow", () => {
+  it("advances only while recording", () => {
+    expect(elapsedNow({ phase: "recording", elapsedMs: 1000 }, 5000, 5600)).toBe(1600);
+    expect(elapsedNow({ phase: "paused", elapsedMs: 1000 }, 5000, 9000)).toBe(1000);
+    expect(elapsedNow({ phase: "recording", elapsedMs: 1000 }, 5000, 4000)).toBe(1000);
+  });
+});
+
+describe("error bubble", () => {
+  it("offers retry for transient errors and settings for setup errors", () => {
+    expect(errorActions("offline")).toEqual({ retry: true, settings: false });
+    expect(errorActions("groq_key_missing")).toEqual({ retry: false, settings: true });
+    expect(errorActions("no_speech")).toEqual({ retry: false, settings: false });
+    expect(errorActions(undefined)).toEqual({ retry: false, settings: false });
+  });
+});
+
+describe("texts", () => {
+  it("describes the delivery", () => {
+    expect(deliveryNote("pasted")).toMatch(/Pegado/);
+    expect(deliveryNote("copied")).toMatch(/Ctrl\+V/);
+    expect(deliveryNote(null)).toBe("Listo");
+  });
+  it("previews long text on one line", () => {
+    expect(preview("hola\n  mundo")).toBe("hola mundo");
+    const p = preview("a".repeat(100), 10);
+    expect(p.length).toBe(10);
+    expect(p.endsWith("…")).toBe(true);
+    expect(preview(null)).toBe("");
+  });
+});

@@ -1,0 +1,870 @@
+//! Dictation sessions: one at a time, either from the floating folder
+//! (hotkey, smart paste) or from the recorder window (no paste).
+//!
+//! Hotkey path (S0): read the foreground window → ask the audio thread to
+//! open/resume the stream → emit state → show the prewarmed folder → wait for
+//! the stream. No disk or network before the folder is visible; Groq
+//! prewarm, UIA focus capture and everything else happen after.
+//!
+//! While recording, a session thread drains the mic every 50 ms, resamples
+//! to 16 kHz, emits the level (20 Hz) and, with "Transcribir mientras
+//! grabás", sends 20–45 s chunks cut at pauses to the engine in the
+//! background. Stopping only uploads the tail.
+
+use std::sync::mpsc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use once_cell::sync::Lazy;
+use parking_lot::Mutex;
+use serde::Serialize;
+use serde_json::json;
+use tauri::{AppHandle, Emitter};
+
+use super::dict::{self, DictRule};
+use super::dsp::{self, ChunkCfg, Resampler, RATE};
+use super::state::{self, Clock, Cmd, Phase};
+use super::{capture, decode, groq, local, paste, store, window};
+use crate::error::{AppError, AppResult};
+use crate::settings::Transcription;
+use crate::status;
+
+/// Longest dictation; it stops and transcribes by itself after this.
+const MAX_SECS: usize = 60 * 60;
+const PROMPT_MAX: usize = groq::PROMPT_MAX_CHARS;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Folder,
+    Recorder,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DictationState {
+    pub phase: Phase,
+    pub elapsed_ms: u64,
+    pub muted: bool,
+    pub text: Option<String>,
+    pub error: Option<AppError>,
+    pub session_id: Option<String>,
+}
+
+enum Ctl {
+    Stop { transcribe: bool },
+    Cancel,
+}
+
+type Waiter = tokio::sync::oneshot::Sender<AppResult<Option<String>>>;
+
+struct Inner {
+    phase: Phase,
+    kind: Kind,
+    clock: Clock,
+    muted: bool,
+    session_id: Option<String>,
+    text: Option<String>,
+    error: Option<AppError>,
+    gen: u64,
+    ctl: Option<mpsc::Sender<Ctl>>,
+    task: Option<tauri::async_runtime::JoinHandle<()>>,
+    target: Option<paste::Target>,
+    waiter: Option<Waiter>,
+    /// The user is reading the bubble: do not auto-hide.
+    held: bool,
+}
+
+static S: Lazy<Mutex<Inner>> = Lazy::new(|| {
+    Mutex::new(Inner {
+        phase: Phase::Idle,
+        kind: Kind::Folder,
+        clock: Clock::default(),
+        muted: false,
+        session_id: None,
+        text: None,
+        error: None,
+        gen: 0,
+        ctl: None,
+        task: None,
+        target: None,
+        waiter: None,
+        held: false,
+    })
+});
+
+static DICT: Mutex<Option<Vec<DictRule>>> = Mutex::new(None);
+
+fn snapshot(s: &Inner) -> DictationState {
+    DictationState {
+        phase: s.phase,
+        elapsed_ms: s.clock.elapsed(Instant::now()).as_millis() as u64,
+        muted: s.muted,
+        text: s.text.clone(),
+        error: s.error.clone(),
+        session_id: s.session_id.clone(),
+    }
+}
+
+pub fn current() -> DictationState {
+    snapshot(&S.lock())
+}
+
+pub fn current_kind() -> Kind {
+    S.lock().kind
+}
+
+pub fn is_busy() -> bool {
+    S.lock().phase.busy()
+}
+
+fn publish(app: &AppHandle) {
+    let (st, kind) = {
+        let s = S.lock();
+        (snapshot(&s), s.kind)
+    };
+    match kind {
+        Kind::Folder => {
+            let _ = app.emit("dictation:state", &st);
+        }
+        Kind::Recorder => {
+            let _ = app.emit_to(window::RECORDER, "dictation:recorder-state", &st);
+        }
+    }
+    status::set_dictation(
+        app,
+        match st.phase {
+            Phase::Recording => status::Dictation::Recording,
+            Phase::Paused => status::Dictation::Paused,
+            Phase::Transcribing => status::Dictation::Transcribing,
+            _ => status::Dictation::Idle,
+        },
+    );
+}
+
+// --------------------------------------------------------- dictionary ----
+
+pub fn dict_rules(app: &AppHandle) -> Vec<DictRule> {
+    if let Some(r) = DICT.lock().clone() {
+        return r;
+    }
+    let r = store::dict_list(&crate::db::conn(app), "").unwrap_or_default();
+    *DICT.lock() = Some(r.clone());
+    r
+}
+
+pub fn dict_changed() {
+    *DICT.lock() = None;
+}
+
+fn vocab(app: &AppHandle) -> Option<String> {
+    dict::rules_prompt(&dict_rules(app), 300)
+}
+
+fn finish_text(app: &AppHandle, raw: &str) -> AppResult<String> {
+    let t = raw.trim();
+    if t.is_empty() {
+        return Err(AppError::new("no_speech", "No escuchamos nada. Revisá el micrófono y probá de nuevo."));
+    }
+    Ok(dict::apply_rules(t, &dict_rules(app)))
+}
+
+// -------------------------------------------------------------- engine ----
+
+fn engine_ready(app: &AppHandle, cfg: &Transcription) -> AppResult<()> {
+    if cfg.engine == "local" {
+        if !local::is_installed(app, &cfg.local_model) {
+            return Err(local::missing());
+        }
+    } else if crate::secrets::groq_key().is_none() {
+        return Err(groq::missing_key());
+    }
+    Ok(())
+}
+
+/// One chunk: optional silence trimming, skip when there is no speech.
+async fn transcribe_chunk(app: &AppHandle, samples: Vec<f32>, cfg: &Transcription, prompt: Option<String>) -> AppResult<String> {
+    let trim = cfg.trim_silence;
+    let audio = tokio::task::spawn_blocking(move || {
+        if trim {
+            dsp::trim_silence(&samples)
+        } else if dsp::has_speech(&samples) {
+            samples
+        } else {
+            Vec::new()
+        }
+    })
+    .await
+    .map_err(AppError::internal)?;
+    if audio.is_empty() {
+        return Ok(String::new());
+    }
+    let text = if cfg.engine == "local" {
+        local::transcribe(app, &audio, &cfg.language, prompt.as_deref()).await?
+    } else {
+        groq::transcribe(&audio, &cfg.groq_model, &cfg.language, prompt.as_deref()).await?
+    };
+    Ok(dict::strip_hallucination(&text))
+}
+
+/// Whole buffer, split into ≤10 min pieces at pauses (files, retries).
+pub async fn transcribe_all(app: &AppHandle, pcm: &[f32], cfg: &Transcription) -> AppResult<String> {
+    let vocab = vocab(app);
+    let mut texts: Vec<String> = Vec::new();
+    for r in dsp::split_all(pcm, ChunkCfg::FILE) {
+        let prompt = dict::build_prompt(vocab.as_deref(), &texts.join(" "), PROMPT_MAX);
+        let t = transcribe_chunk(app, pcm[r].to_vec(), cfg, prompt).await?;
+        if !t.is_empty() {
+            texts.push(t);
+        }
+    }
+    Ok(texts.join(" "))
+}
+
+/// Sequential background transcriber for streamed chunks.
+struct Uploader {
+    tx: tokio::sync::mpsc::UnboundedSender<Up>,
+    handle: tauri::async_runtime::JoinHandle<()>,
+}
+
+enum Up {
+    Chunk(Vec<f32>),
+    Finish(Vec<f32>, tokio::sync::oneshot::Sender<AppResult<String>>),
+}
+
+impl Uploader {
+    fn spawn(app: AppHandle, cfg: Transcription) -> Self {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Up>();
+        let handle = tauri::async_runtime::spawn(async move {
+            let vocab = vocab(&app);
+            let mut texts: Vec<String> = Vec::new();
+            let mut err: Option<AppError> = None;
+            while let Some(m) = rx.recv().await {
+                let (audio, reply) = match m {
+                    Up::Chunk(c) => (c, None),
+                    Up::Finish(c, r) => (c, Some(r)),
+                };
+                if err.is_none() {
+                    let prompt = dict::build_prompt(vocab.as_deref(), &texts.join(" "), PROMPT_MAX);
+                    match transcribe_chunk(&app, audio, &cfg, prompt).await {
+                        Ok(t) if !t.is_empty() => texts.push(t),
+                        Ok(_) => {}
+                        Err(e) => err = Some(e),
+                    }
+                }
+                if let Some(r) = reply {
+                    let _ = r.send(match err.take() {
+                        Some(e) => Err(e),
+                        None => Ok(texts.join(" ")),
+                    });
+                    return;
+                }
+            }
+        });
+        Self { tx, handle }
+    }
+
+    fn push(&self, chunk: Vec<f32>) {
+        let _ = self.tx.send(Up::Chunk(chunk));
+    }
+
+    async fn finish(self, tail: Vec<f32>) -> AppResult<String> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let _ = self.tx.send(Up::Finish(tail, tx));
+        rx.await.unwrap_or_else(|_| Err(AppError::internal("uploader stopped")))
+    }
+
+    fn abort(self) {
+        self.handle.abort();
+    }
+}
+
+// ------------------------------------------------------------ lifecycle ----
+
+fn mic_error(detail: impl std::fmt::Display) -> AppError {
+    AppError::new(
+        "mic_unavailable",
+        "No se pudo usar el micrófono. Conectá uno o elegí otro en Configuración > Transcripción.",
+    )
+    .with_detail(detail.to_string())
+}
+
+fn busy_error(phase: Phase) -> AppError {
+    match phase {
+        Phase::Transcribing => AppError::new("busy_transcribing", "Esperá a que termine la transcripción."),
+        _ => AppError::new("busy_recording", "Ya hay una grabación en curso."),
+    }
+}
+
+/// Start a session. Blocking (waits for the mic stream): call from a
+/// worker thread, never the main thread.
+pub fn start(app: &AppHandle, kind: Kind) -> AppResult<()> {
+    let t0 = Instant::now();
+    let cfg = crate::settings::get(app).transcription;
+    let sid = uuid::Uuid::new_v4().to_string();
+    let (gen, target, ctl_rx) = {
+        let mut s = S.lock();
+        let next = state::next(s.phase, Cmd::Start).ok_or_else(|| busy_error(s.phase))?;
+        if let Some(t) = s.target.take() {
+            paste::forget(&t);
+        }
+        s.gen += 1;
+        s.phase = next;
+        s.kind = kind;
+        s.clock = Clock::started(t0);
+        s.muted = false;
+        s.session_id = Some(sid.clone());
+        s.text = None;
+        s.error = None;
+        s.held = false;
+        s.waiter = None;
+        s.task = None;
+        s.target = if kind == Kind::Folder { paste::Target::foreground(s.gen) } else { None };
+        let (tx, rx) = mpsc::channel();
+        s.ctl = Some(tx);
+        (s.gen, s.target.clone(), rx)
+    };
+    // The recorder can record without an engine ("Guardar sin transcribir").
+    let preflight = if kind == Kind::Folder { engine_ready(app, &cfg) } else { Ok(()) };
+    let open = preflight.is_ok().then(|| capture::begin(cfg.mic_device.clone()));
+    publish(app);
+    if kind == Kind::Folder {
+        window::show_folder(app);
+        log::info!("latency: dictation hotkey->folder visible {}ms", t0.elapsed().as_millis());
+    }
+    if let Err(e) = preflight {
+        fail(app, gen, e);
+        return Ok(());
+    }
+    let rate = match open.expect("begin").recv_timeout(Duration::from_secs(3)) {
+        Ok(Ok(rate)) => rate,
+        Ok(Err(e)) => {
+            capture::end();
+            fail(app, gen, mic_error(e));
+            return Ok(());
+        }
+        Err(_) => {
+            capture::end();
+            fail(app, gen, mic_error("el micrófono no respondió"));
+            return Ok(());
+        }
+    };
+    log::info!("latency: dictation hotkey->stream open {}ms", t0.elapsed().as_millis());
+    let app2 = app.clone();
+    let cfg2 = cfg.clone();
+    let spawned = std::thread::Builder::new()
+        .name("ct-dictation".into())
+        .spawn(move || session_thread(app2, gen, sid, kind, rate, t0, cfg2, ctl_rx));
+    if let Err(e) = spawned {
+        capture::end();
+        fail(app, gen, AppError::internal(e));
+        return Ok(());
+    }
+    if cfg.engine != "local" {
+        crate::net::prewarm(groq::PREWARM_URL);
+    }
+    if let Some(t) = target {
+        paste::remember_focus(&t);
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, t0: Instant, cfg: Transcription, rx: mpsc::Receiver<Ctl>) {
+    let mut rs = Resampler::new(rate, RATE);
+    let mut pcm: Vec<f32> = Vec::with_capacity(RATE as usize * 60);
+    let mut cut = 0usize;
+    let mut uploader = cfg.stream_chunks.then(|| Uploader::spawn(app.clone(), cfg.clone()));
+    let mut logged = false;
+    let mut auto_stopped = false;
+    let mut last_plan = Instant::now();
+    let mut last_level = -1.0f32;
+    let (label, event) = match kind {
+        Kind::Folder => (window::FOLDER, "dictation:level"),
+        Kind::Recorder => (window::RECORDER, "dictation:recorder-level"),
+    };
+    loop {
+        let msg = rx.recv_timeout(Duration::from_millis(50));
+        rs.process(&capture::drain(), &mut pcm);
+        match msg {
+            Ok(Ctl::Stop { transcribe }) => {
+                capture::end();
+                rs.process(&capture::drain(), &mut pcm);
+                let _ = app.emit_to(label, event, 0.0f32);
+                let up = uploader.take();
+                let app2 = app.clone();
+                let handle = tauri::async_runtime::spawn(async move { finalize(app2, gen, sid, pcm, cut, up, cfg, transcribe).await });
+                let mut s = S.lock();
+                if s.gen == gen {
+                    s.task = Some(handle);
+                }
+                return;
+            }
+            Ok(Ctl::Cancel) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                capture::end();
+                let _ = capture::drain();
+                if let Some(u) = uploader.take() {
+                    u.abort();
+                }
+                let _ = app.emit_to(label, event, 0.0f32);
+                return;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        if !logged {
+            if let Some(t) = capture::first_sample_at() {
+                log::info!("latency: dictation hotkey->listening {}ms", t.saturating_duration_since(t0).as_millis());
+                logged = true;
+            }
+        }
+        let lvl = dsp::level_from_peak(capture::take_peak());
+        if (lvl - last_level).abs() > 0.015 || (lvl == 0.0 && last_level != 0.0) {
+            let _ = app.emit_to(label, event, lvl);
+            last_level = lvl;
+        }
+        if !auto_stopped {
+            if let Some(err) = capture::stream_error() {
+                auto_stopped = true;
+                log::warn!("dictation: mic lost ({err}), transcribing what was recorded");
+                crate::toast::error(&app, "Se desconectó el micrófono. Transcribimos lo grabado.");
+                stop(&app, true);
+            } else if pcm.len() >= MAX_SECS * RATE as usize {
+                auto_stopped = true;
+                crate::toast::show(&app, "Llegaste a 60 minutos: transcribiendo.", crate::toast::Kind::Info);
+                stop(&app, true);
+            }
+        }
+        if let Some(up) = &uploader {
+            if last_plan.elapsed() >= Duration::from_secs(1) {
+                last_plan = Instant::now();
+                if let Some(c) = dsp::plan_cut(&pcm, cut, ChunkCfg::STREAM) {
+                    up.push(pcm[cut..c].to_vec());
+                    cut = c;
+                }
+            }
+        }
+    }
+}
+
+fn save_session(app: &AppHandle, sid: &str, pcm: &[f32], status_: &str) -> AppResult<()> {
+    if pcm.is_empty() {
+        return Ok(());
+    }
+    let path = crate::paths::sessions_dir(app).join(format!("{sid}.wav"));
+    std::fs::write(&path, dsp::wav_bytes(pcm))?;
+    let ms = (pcm.len() as u64 * 1000 / RATE as u64) as i64;
+    store::session_upsert(&crate::db::conn(app), sid, &path, ms, status_, None)?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn finalize(app: AppHandle, gen: u64, sid: String, pcm: Vec<f32>, cut: usize, uploader: Option<Uploader>, cfg: Transcription, transcribe: bool) {
+    let t0 = Instant::now();
+    let duration_ms = (pcm.len() as u64 * 1000 / RATE as u64) as i64;
+    let pcm = Arc::new(pcm);
+    // Keep the audio (retry on failure) in parallel with the transcription.
+    let save = {
+        let (app, sid, pcm) = (app.clone(), sid.clone(), pcm.clone());
+        let st = if transcribe { "pending" } else { "saved" };
+        tokio::task::spawn_blocking(move || save_session(&app, &sid, &pcm, st))
+    };
+    let result: AppResult<Option<String>> = if !transcribe {
+        match save.await {
+            Ok(Ok(())) => Ok(None),
+            Ok(Err(e)) => Err(e),
+            Err(e) => Err(AppError::internal(e)),
+        }
+    } else {
+        let raw = match uploader {
+            Some(u) => u.finish(pcm[cut.min(pcm.len())..].to_vec()).await,
+            None => transcribe_all(&app, &pcm, &cfg).await,
+        };
+        let res = raw.and_then(|t| finish_text(&app, &t)).map(Some);
+        if let Err(e) = save.await.map_err(AppError::internal).and_then(|r| r) {
+            log::warn!("dictation: could not keep audio: {e}");
+        }
+        res
+    };
+    // Persist the outcome.
+    {
+        let c = crate::db::conn(&app);
+        match &result {
+            Ok(Some(text)) => {
+                let engine = if cfg.engine == "local" { "local" } else { "groq" };
+                let _ = store::history_add(&c, &sid, text, duration_ms, engine, Some(&sid));
+                let _ = store::session_set_status(&c, &sid, "done", None);
+            }
+            Ok(None) => {}
+            Err(e) if e.code == "no_speech" => {
+                let _ = store::session_set_status(&c, &sid, "done", None);
+            }
+            Err(e) => {
+                let _ = store::session_set_status(&c, &sid, "error", Some(&e.message));
+            }
+        }
+    }
+    if transcribe {
+        log::info!("latency: dictation stop->text {}ms ({}s audio)", t0.elapsed().as_millis(), duration_ms / 1000);
+    }
+    complete(&app, gen, result).await;
+}
+
+/// Apply a transcription result to the session (and paste for the folder).
+async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) {
+    let (kind, target) = {
+        let mut s = S.lock();
+        if s.gen != gen || s.phase != Phase::Transcribing {
+            return; // cancelled meanwhile
+        }
+        if let Some(w) = s.waiter.take() {
+            let _ = w.send(result.clone());
+        }
+        s.phase = state::next(s.phase, Cmd::Finish(result.is_ok())).expect("transcribing finishes");
+        match &result {
+            Ok(text) => s.text = text.clone(),
+            Err(e) => s.error = Some(e.clone()),
+        }
+        s.task = None;
+        (s.kind, s.target.clone())
+    };
+    publish(app);
+    if kind != Kind::Folder {
+        return;
+    }
+    let mut hide_after = 12_000;
+    if let Ok(Some(text)) = result {
+        let cfg = crate::settings::get(app).transcription;
+        let t0 = Instant::now();
+        let outcome = tokio::task::spawn_blocking(move || paste::deliver(&text, target.as_ref(), cfg.auto_copy, cfg.auto_paste))
+            .await
+            .unwrap_or(paste::Outcome::None);
+        log::info!("dictation: delivery {:?} in {} ms", outcome, t0.elapsed().as_millis());
+        let name = match outcome {
+            paste::Outcome::Pasted => "pasted",
+            paste::Outcome::Copied => "copied",
+            paste::Outcome::None => "none",
+        };
+        let _ = app.emit_to(window::FOLDER, "dictation:delivery", json!({ "outcome": name }));
+        hide_after = if outcome == paste::Outcome::Pasted { 4_000 } else { 9_000 };
+    }
+    schedule_hide(app, gen, hide_after);
+}
+
+fn fail(app: &AppHandle, gen: u64, e: AppError) {
+    let kind = {
+        let mut s = S.lock();
+        if s.gen != gen {
+            return;
+        }
+        s.phase = state::next(s.phase, Cmd::Fail).unwrap_or(Phase::Error);
+        s.error = Some(e);
+        s.ctl = None;
+        if let Some(w) = s.waiter.take() {
+            let _ = w.send(Err(s.error.clone().expect("error")));
+        }
+        s.kind
+    };
+    publish(app);
+    if kind == Kind::Folder {
+        schedule_hide(app, gen, 12_000);
+    }
+}
+
+fn schedule_hide(app: &AppHandle, gen: u64, ms: u64) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(ms)).await;
+        let go = {
+            let s = S.lock();
+            s.gen == gen && matches!(s.phase, Phase::Done | Phase::Error) && !s.held
+        };
+        if go {
+            to_idle(&app, gen);
+        }
+    });
+}
+
+/// Done/Error/cancel → Idle: let the page play its exit, then hide.
+fn to_idle(app: &AppHandle, gen: u64) {
+    let kind = {
+        let mut s = S.lock();
+        if s.gen != gen {
+            return;
+        }
+        s.phase = Phase::Idle;
+        s.kind
+    };
+    publish(app);
+    if kind == Kind::Folder {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(220)).await;
+            let idle = {
+                let s = S.lock();
+                s.gen == gen && s.phase == Phase::Idle
+            };
+            if idle {
+                window::hide_folder(&app);
+            }
+        });
+    }
+}
+
+// -------------------------------------------------------------- controls ----
+
+/// Hotkey: start when idle, stop + transcribe when recording or paused.
+pub fn toggle(app: &AppHandle) {
+    let (phase, kind) = {
+        let s = S.lock();
+        (s.phase, s.kind)
+    };
+    if kind == Kind::Recorder && phase.busy() {
+        crate::toast::show(app, "La grabadora está en uso. Terminá esa grabación primero.", crate::toast::Kind::Info);
+        return;
+    }
+    match state::toggle_cmd(phase) {
+        Some(Cmd::Start) => {
+            if let Err(e) = start(app, Kind::Folder) {
+                crate::toast::error(app, &e.message);
+            }
+        }
+        Some(Cmd::Stop) => {
+            stop(app, true);
+        }
+        _ => {} // transcribing: the folder already shows it
+    }
+}
+
+pub fn stop(app: &AppHandle, transcribe: bool) -> bool {
+    {
+        let mut s = S.lock();
+        let Some(next) = state::next(s.phase, Cmd::Stop) else { return false };
+        s.phase = next;
+        s.clock.pause(Instant::now());
+        match s.ctl.take() {
+            Some(tx) => {
+                let _ = tx.send(Ctl::Stop { transcribe });
+            }
+            None => return false,
+        }
+    }
+    publish(app);
+    true
+}
+
+pub fn pause(app: &AppHandle) -> bool {
+    {
+        let mut s = S.lock();
+        let Some(next) = state::next(s.phase, Cmd::Pause) else { return false };
+        s.phase = next;
+        s.clock.pause(Instant::now());
+        capture::set_paused(true);
+    }
+    publish(app);
+    true
+}
+
+pub fn resume(app: &AppHandle) -> bool {
+    {
+        let mut s = S.lock();
+        let Some(next) = state::next(s.phase, Cmd::Resume) else { return false };
+        s.phase = next;
+        s.clock.resume(Instant::now());
+        capture::set_paused(false);
+    }
+    publish(app);
+    true
+}
+
+pub fn set_muted(app: &AppHandle, muted: bool) -> bool {
+    {
+        let mut s = S.lock();
+        if !s.phase.capturing() {
+            return false;
+        }
+        s.muted = muted;
+        capture::set_muted(muted);
+    }
+    publish(app);
+    true
+}
+
+pub fn cancel(app: &AppHandle) -> bool {
+    let (gen, sid, was_transcribing) = {
+        let mut s = S.lock();
+        let Some(_) = state::next(s.phase, Cmd::Cancel) else { return false };
+        let was_transcribing = s.phase == Phase::Transcribing;
+        s.phase = Phase::Idle;
+        if let Some(tx) = s.ctl.take() {
+            let _ = tx.send(Ctl::Cancel);
+        }
+        if let Some(t) = s.task.take() {
+            t.abort();
+        }
+        if let Some(w) = s.waiter.take() {
+            let _ = w.send(Err(AppError::new("cancelled", "Grabación descartada.")));
+        }
+        if let Some(t) = s.target.take() {
+            paste::forget(&t);
+        }
+        s.clock.pause(Instant::now());
+        (s.gen, s.session_id.clone(), was_transcribing)
+    };
+    to_idle(app, gen);
+    if was_transcribing {
+        // Drop the audio being kept for this session (after its write ends).
+        if let Some(sid) = sid {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+                let path = store::session_delete(&crate::db::conn(&app), &sid).ok().flatten();
+                if let Some(p) = path {
+                    let _ = std::fs::remove_file(p);
+                }
+            });
+        }
+    }
+    true
+}
+
+pub fn dismiss(app: &AppHandle) -> bool {
+    let (gen, phase) = {
+        let s = S.lock();
+        (s.gen, s.phase)
+    };
+    match state::next(phase, Cmd::Dismiss) {
+        Some(_) => {
+            to_idle(app, gen);
+            true
+        }
+        None => {
+            if phase == Phase::Idle {
+                window::hide_folder(app);
+            }
+            false
+        }
+    }
+}
+
+pub fn hold(held: bool) {
+    S.lock().held = held;
+}
+
+pub fn release_hold(app: &AppHandle) {
+    let gen = {
+        let mut s = S.lock();
+        s.held = false;
+        s.gen
+    };
+    schedule_hide(app, gen, 2_500);
+}
+
+pub fn last_text(app: &AppHandle) -> Option<String> {
+    S.lock().text.clone().or_else(|| store::history_last(&crate::db::conn(app)).ok().flatten())
+}
+
+// --------------------------------------------------------------- recorder ----
+
+pub async fn recorder_stop(app: &AppHandle, transcribe: bool) -> AppResult<serde_json::Value> {
+    let (rx, sid) = {
+        let mut s = S.lock();
+        if s.kind != Kind::Recorder || !s.phase.capturing() {
+            return Err(AppError::new("not_recording", "No hay una grabación en curso."));
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        s.waiter = Some(tx);
+        (rx, s.session_id.clone().unwrap_or_default())
+    };
+    if !stop(app, transcribe) {
+        return Err(AppError::new("not_recording", "No hay una grabación en curso."));
+    }
+    let text = rx.await.map_err(|_| AppError::new("cancelled", "Grabación descartada."))??;
+    Ok(json!({ "sessionId": sid, "historyId": text.as_ref().map(|_| sid.clone()), "text": text }))
+}
+
+/// Transcribe a kept session again (recorder "Reintentar", pending list).
+pub async fn retry_session(app: &AppHandle, sid: &str) -> AppResult<String> {
+    let (path, duration_ms) = store::session_get(&crate::db::conn(app), sid)?.ok_or_else(|| AppError::new("not_found", "Ese audio ya no está disponible."))?;
+    let p = path.clone();
+    let pcm = tokio::task::spawn_blocking(move || dsp::read_wav(&p))
+        .await
+        .map_err(AppError::internal)?
+        .map_err(|e| AppError::new("not_found", "Ese audio ya no está disponible.").with_detail(e.to_string()))?;
+    let _ = store::session_set_status(&crate::db::conn(app), sid, "pending", None);
+    let cfg = crate::settings::get(app).transcription;
+    let res = match engine_ready(app, &cfg) {
+        Ok(()) => transcribe_all(app, &pcm, &cfg).await.and_then(|t| finish_text(app, &t)),
+        Err(e) => Err(e),
+    };
+    let c = crate::db::conn(app);
+    match &res {
+        Ok(text) => {
+            let engine = if cfg.engine == "local" { "local" } else { "groq" };
+            store::history_add(&c, sid, text, duration_ms, engine, Some(sid))?;
+            store::session_set_status(&c, sid, "done", None)?;
+        }
+        Err(e) => {
+            let _ = store::session_set_status(&c, sid, "error", Some(&e.message));
+        }
+    }
+    res
+}
+
+/// Folder error bubble "Reintentar": transcribe the kept audio and paste.
+pub fn retry_folder(app: &AppHandle) -> bool {
+    let (gen, sid) = {
+        let mut s = S.lock();
+        if s.kind != Kind::Folder || s.phase != Phase::Error {
+            return false;
+        }
+        let Some(sid) = s.session_id.clone() else { return false };
+        s.phase = Phase::Transcribing;
+        s.error = None;
+        s.held = false;
+        (s.gen, sid)
+    };
+    publish(app);
+    let app2 = app.clone();
+    let handle = tauri::async_runtime::spawn(async move {
+        let res = retry_session(&app2, &sid).await.map(Some);
+        complete(&app2, gen, res).await;
+    });
+    let mut s = S.lock();
+    if s.gen == gen {
+        s.task = Some(handle);
+    }
+    true
+}
+
+/// Any media file → corrected text (recorder "Transcribir archivo" and the
+/// recording module's video voice).
+pub async fn transcribe_media(app: &AppHandle, path: &std::path::Path) -> AppResult<String> {
+    let cfg = crate::settings::get(app).transcription;
+    engine_ready(app, &cfg)?;
+    let p = path.to_path_buf();
+    let decoded = tokio::task::spawn_blocking(move || decode::decode_file(&p)).await.map_err(AppError::internal)?;
+    let raw = match decoded {
+        Ok(pcm) => transcribe_all(app, &pcm, &cfg).await?,
+        Err(e) if e.code == "unsupported_audio" => {
+            if let Some(ff) = decode::find_ffmpeg(&crate::paths::tools_dir(app)) {
+                let tmp = crate::paths::temp_dir(app).join(format!("conv-{}.wav", uuid::Uuid::new_v4()));
+                decode::ffmpeg_to_wav(&ff, path, &tmp).await?;
+                let t2 = tmp.clone();
+                let pcm = tokio::task::spawn_blocking(move || dsp::read_wav(&t2))
+                    .await
+                    .map_err(AppError::internal)?
+                    .map_err(decode::unreadable);
+                let _ = std::fs::remove_file(&tmp);
+                transcribe_all(app, &pcm?, &cfg).await?
+            } else {
+                let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(u64::MAX);
+                if cfg.engine != "local" && decode::groq_accepts(path) && size <= 25 * 1024 * 1024 {
+                    groq::transcribe_file_raw(path, &cfg.groq_model, &cfg.language, vocab(app).as_deref()).await?
+                } else {
+                    return Err(e);
+                }
+            }
+        }
+        Err(e) => return Err(e),
+    };
+    finish_text(app, &dict::strip_hallucination(&raw))
+}

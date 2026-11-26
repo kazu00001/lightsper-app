@@ -1,4 +1,5 @@
-// Placeholder entry — replaced by the module owner.
+// Recorder window (label `recorder`): record, transcribe files, pending audios.
 import { mount } from "../shared/bootstrap";
+import { App } from "./App";
 
-mount(<div style={{ padding: 24 }}>recorder</div>, { transparent: false });
+void mount(<App />, { allowBackground: true });
