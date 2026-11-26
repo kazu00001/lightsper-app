@@ -1,4 +1,7 @@
-// Placeholder entry — replaced by the module owner.
+// First-run guide window (opened by the core when onboardingDone is false).
 import { mount } from "../shared/bootstrap";
+import "../settings/settings.css";
+import { Onboarding } from "./Onboarding";
+import "./onboarding.css";
 
-mount(<div style={{ padding: 24 }}>onboarding</div>, { transparent: false });
+mount(<Onboarding />, { allowBackground: true });

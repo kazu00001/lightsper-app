@@ -1,0 +1,171 @@
+// Settings navigation model: sections, groups (S4), search and the ids that
+// `settings:navigate` / `app.openSettings(section)` may send.
+
+export type GroupId = "prefs" | "space" | "app";
+
+export type SectionId =
+  | "transcription"
+  | "appearance"
+  | "hotkeys"
+  | "capture"
+  | "sounds"
+  | "dictionary"
+  | "history"
+  | "clipboard"
+  | "app"
+  | "updates"
+  | "diagnostics";
+
+export interface SectionDef {
+  id: SectionId;
+  group: GroupId;
+  title: string;
+  subtitle: string;
+  keywords: string[];
+}
+
+export const GROUPS: { id: GroupId; title: string }[] = [
+  { id: "prefs", title: "Preferencias" },
+  { id: "space", title: "Tu espacio" },
+  { id: "app", title: "Aplicación" },
+];
+
+export const SECTIONS: SectionDef[] = [
+  {
+    id: "transcription",
+    group: "prefs",
+    title: "Transcripción",
+    subtitle: "Tu voz, con tus preferencias",
+    keywords: ["groq", "clave", "motor", "local", "whisper", "modelo", "idioma", "micrófono", "pegar", "copiar", "silencios", "tramos"],
+  },
+  {
+    id: "appearance",
+    group: "prefs",
+    title: "Apariencia",
+    subtitle: "Tus indicadores, a tu manera",
+    keywords: ["tema", "temas", "fondo", "carpeta", "color", "tamaño", "papeles", "ola", "escalera", "ciruela", "prototipos", "indicador"],
+  },
+  {
+    id: "hotkeys",
+    group: "prefs",
+    title: "Atajos",
+    subtitle: "Cuatro atajos propios, distintos entre sí",
+    keywords: ["atajo", "teclado", "tecla", "combinación", "impr pant", "imprimir pantalla"],
+  },
+  {
+    id: "capture",
+    group: "prefs",
+    title: "Capturas y video",
+    subtitle: "Cómo se sacan, se graban y se guardan",
+    keywords: ["captura", "video", "grabación", "grabación hacia atrás", "replay", "audio", "recuadro", "copiar al soltar", "recuperación", "fps", "cursor"],
+  },
+  {
+    id: "sounds",
+    group: "prefs",
+    title: "Sonidos",
+    subtitle: "Inicio y fin de grabación",
+    keywords: ["sonido", "laboratorio", "volumen", "créditos", "pares"],
+  },
+  {
+    id: "dictionary",
+    group: "space",
+    title: "Diccionario personal",
+    subtitle: "Palabra detectada → corrección",
+    keywords: ["reglas", "corrección", "palabras", "reemplazo"],
+  },
+  {
+    id: "history",
+    group: "space",
+    title: "Historial",
+    subtitle: "Transcripciones, capturas y videos",
+    keywords: ["transcripciones", "capturas", "videos", "buscar"],
+  },
+  {
+    id: "clipboard",
+    group: "space",
+    title: "Portapapeles",
+    subtitle: "Lo que copiás, guardado en tu PC",
+    keywords: ["incógnito", "borrado", "capacidad", "estante", "panel", "fijado", "historial del portapapeles"],
+  },
+  {
+    id: "app",
+    group: "app",
+    title: "Aplicación",
+    subtitle: "Arranque, idioma y privacidad",
+    keywords: ["iniciar", "inicio", "arranque", "computadora", "idioma", "privacidad", "guía", "bienvenida"],
+  },
+  {
+    id: "updates",
+    group: "app",
+    title: "Actualizaciones",
+    subtitle: "Vos elegís cuándo instalar",
+    keywords: ["versión", "actualizar", "novedades", "reiniciar", "descargar"],
+  },
+  {
+    id: "diagnostics",
+    group: "app",
+    title: "Diagnóstico",
+    subtitle: "Vigilancia y registro de la sesión",
+    keywords: ["registro", "logs", "eventos", "reiniciar", "carpetas", "vigilancia", "errores"],
+  },
+];
+
+const ALIASES: Record<string, SectionId> = {
+  groq: "transcription",
+  dictation: "transcription",
+  voice: "transcription",
+  theme: "appearance",
+  folder: "appearance",
+  shortcuts: "hotkeys",
+  replay: "capture",
+  video: "capture",
+  recording: "capture",
+  media: "history",
+  about: "app",
+  autostart: "app",
+  update: "updates",
+  logs: "diagnostics",
+  diagnostic: "diagnostics",
+};
+
+export function resolveSection(id: string | null | undefined): SectionId | null {
+  if (!id) return null;
+  const key = id.trim().toLowerCase().split(/[#/?]/)[0];
+  if (SECTIONS.some((s) => s.id === key)) return key as SectionId;
+  return ALIASES[key] ?? null;
+}
+
+/** Lowercase, accent-free text for matching. */
+export function fold(s: string): string {
+  return s
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+/** Section ids matching the query, best first (title > subtitle > keyword). */
+export function searchSections(query: string): SectionId[] {
+  const q = fold(query);
+  if (!q) return SECTIONS.map((s) => s.id);
+  const terms = q.split(/\s+/);
+  const scored: { id: SectionId; score: number; order: number }[] = [];
+  SECTIONS.forEach((s, order) => {
+    const title = fold(s.title);
+    const sub = fold(s.subtitle);
+    const kws = s.keywords.map(fold);
+    let score = 0;
+    for (const t of terms) {
+      let best = 0;
+      if (title.startsWith(t)) best = 6;
+      else if (title.includes(t)) best = 5;
+      else if (kws.some((k) => k.startsWith(t))) best = 3;
+      else if (kws.some((k) => k.includes(t))) best = 2;
+      else if (sub.includes(t)) best = 1;
+      if (!best) return; // every term must match somewhere
+      score += best;
+    }
+    scored.push({ id: s.id, score, order });
+  });
+  return scored.sort((a, b) => b.score - a.score || a.order - b.order).map((x) => x.id);
+}

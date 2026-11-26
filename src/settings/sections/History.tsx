@@ -1,0 +1,225 @@
+import { Clock, MessageSquareText, Search, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { dictation } from "../../shared/api";
+import type { TranscriptItem } from "../../shared/types";
+import { Button, ConfirmButton, Group, IconButton, Segmented, Spinner, TextField, formatDuration, formatWhen } from "../../shared/ui";
+import { CopyButton, EmptyState, MediaGrid, Notice, SectionHeader, copyToClipboard } from "../parts";
+import { errorText, useSectionSave } from "../useSectionSave";
+
+const PAGE = 50;
+
+export function HistorySection() {
+  const sv = useSectionSave();
+  const [tab, setTab] = useState<"transcripts" | "media">("transcripts");
+  return (
+    <>
+      <SectionHeader id="history" save={sv} />
+      <div className="tabs-row">
+        <Segmented
+          label="Historial"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: "transcripts", label: "Transcripciones" },
+            { value: "media", label: "Capturas y videos" },
+          ]}
+        />
+      </div>
+      {tab === "transcripts" ? (
+        <Transcripts track={sv.track} />
+      ) : (
+        <Group>
+          <div className="group-pad">
+            <MediaGrid pageSize={24} pageable />
+          </div>
+        </Group>
+      )}
+    </>
+  );
+}
+
+function Transcripts({ track }: { track: <T>(p: Promise<T>) => Promise<T | undefined> }) {
+  const [query, setQuery] = useState("");
+  const [items, setItems] = useState<TranscriptItem[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const reqId = useRef(0);
+
+  const load = useCallback(async (q: string, offset: number) => {
+    const id = ++reqId.current;
+    setLoading(true);
+    try {
+      const r = await dictation.history(q, offset, PAGE);
+      if (id !== reqId.current) return; // a newer search won
+      setItems((prev) => (offset === 0 ? r.items : [...(prev ?? []), ...r.items]));
+      setTotal(r.total);
+      setError(null);
+    } catch (e) {
+      if (id === reqId.current) setError(errorText(e, "No se pudo leer el historial."));
+    } finally {
+      if (id === reqId.current) setLoading(false);
+    }
+  }, []);
+
+  // Debounced search; the first load is immediate.
+  const first = useRef(true);
+  useEffect(() => {
+    const delay = first.current ? 0 : 220;
+    first.current = false;
+    const t = window.setTimeout(() => void load(query.trim(), 0), delay);
+    return () => window.clearTimeout(t);
+  }, [query, load]);
+
+  const patch = (id: string, fn: (t: TranscriptItem) => TranscriptItem | null) =>
+    setItems((list) => list?.flatMap((t) => (t.id === id ? (fn(t) ? [fn(t)!] : []) : [t])) ?? null);
+
+  return (
+    <>
+      <Notice tone="info">
+        <Clock size={13} className="inline-icon" /> Las sesiones de audio y las transcripciones se borran solas a las 48 horas.
+      </Notice>
+      <Group
+        aside={
+          <TextField
+            lead={<Search size={14} />}
+            placeholder="Buscar en las transcripciones"
+            aria-label="Buscar en las transcripciones"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            suffix={
+              query ? (
+                <button type="button" className="field-eye" aria-label="Limpiar búsqueda" onClick={() => setQuery("")}>
+                  <X size={14} />
+                </button>
+              ) : loading ? (
+                <Spinner size={13} />
+              ) : undefined
+            }
+            style={{ width: 300 }}
+          />
+        }
+        title={items ? `${total} ${total === 1 ? "transcripción" : "transcripciones"}` : "Transcripciones"}
+      >
+        {error && !items ? (
+          <div className="group-pad">
+            <Notice tone="error" action={<Button size="s" onClick={() => void load(query.trim(), 0)}>Reintentar</Button>}>
+              {error}
+            </Notice>
+          </div>
+        ) : !items ? (
+          <p className="muted group-pad">Cargando…</p>
+        ) : !items.length ? (
+          query.trim() ? (
+            <EmptyState icon={<Search size={22} />} title={`Nada coincide con «${query.trim()}»`} action={<Button size="s" onClick={() => setQuery("")}>Limpiar búsqueda</Button>} />
+          ) : (
+            <EmptyState icon={<MessageSquareText size={22} />} title="Todavía no hay transcripciones" hint="Lo que dictes aparece acá durante 48 horas." />
+          )
+        ) : (
+          <div className="list">
+            {items.map((t) =>
+              open === t.id ? (
+                <TranscriptEditor
+                  key={t.id}
+                  item={t}
+                  track={track}
+                  onClose={() => setOpen(null)}
+                  onSaved={(text) => patch(t.id, (x) => ({ ...x, text }))}
+                  onDeleted={() => {
+                    patch(t.id, () => null);
+                    setTotal((n) => Math.max(0, n - 1));
+                    setOpen(null);
+                  }}
+                />
+              ) : (
+                <button key={t.id} type="button" className="list-row transcript-row" onClick={() => setOpen(t.id)}>
+                  <span className="transcript-row__text">{t.text || <em className="muted">Sin texto</em>}</span>
+                  <span className="transcript-row__meta">
+                    {formatWhen(t.createdAt)} · {formatDuration(t.durationMs)}
+                  </span>
+                </button>
+              ),
+            )}
+          </div>
+        )}
+        {items && items.length < total && (
+          <div className="load-more">
+            <Button loading={loading} onClick={() => void load(query.trim(), items.length)}>
+              Cargar 50 más
+            </Button>
+          </div>
+        )}
+      </Group>
+    </>
+  );
+}
+
+function TranscriptEditor({
+  item,
+  track,
+  onClose,
+  onSaved,
+  onDeleted,
+}: {
+  item: TranscriptItem;
+  track: <T>(p: Promise<T>) => Promise<T | undefined>;
+  onClose: () => void;
+  onSaved: (text: string) => void;
+  onDeleted: () => void;
+}) {
+  const [text, setText] = useState(item.text);
+  const [error, setError] = useState<string | null>(null);
+  const dirty = text !== item.text;
+  const save = async () => {
+    const ok = await track(dictation.historyUpdate(item.id, text));
+    if (ok) {
+      onSaved(text);
+      setError(null);
+    } else setError("No se pudieron guardar los cambios. Probá de nuevo.");
+  };
+  const remove = async () => {
+    const ok = await track(dictation.historyDelete(item.id));
+    if (ok) onDeleted();
+    else setError("No se pudo borrar. Probá de nuevo.");
+  };
+  return (
+    <div className="transcript-editor" onKeyDown={(e) => e.key === "Escape" && !dirty && onClose()}>
+      <div className="transcript-editor__head">
+        <span className="muted small">
+          {formatWhen(item.createdAt)} · {formatDuration(item.durationMs)} · {item.engine === "local" ? "Local" : "Groq"}
+        </span>
+        <IconButton size="s" label="Cerrar" onClick={onClose}>
+          <X size={15} />
+        </IconButton>
+      </div>
+      <textarea
+        className="textarea"
+        value={text}
+        autoFocus
+        rows={Math.min(12, Math.max(3, Math.ceil(text.length / 80)))}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === "s") {
+            e.preventDefault();
+            if (dirty) void save();
+          }
+        }}
+      />
+      {error && <span className="field-error">{error}</span>}
+      <div className="transcript-editor__actions">
+        <CopyButton onCopy={() => copyToClipboard(text)} />
+        <Button size="s" variant="primary" disabled={!dirty} onClick={() => void save()}>
+          Guardar cambios
+        </Button>
+        {dirty && (
+          <Button size="s" variant="ghost" onClick={() => setText(item.text)}>
+            Descartar cambios
+          </Button>
+        )}
+        <span className="grow" />
+        <ConfirmButton label="Borrar" confirmLabel="¿Borrar la transcripción?" onConfirm={() => void remove()} />
+      </div>
+    </div>
+  );
+}

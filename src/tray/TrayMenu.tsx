@@ -1,0 +1,301 @@
+// Custom tray menu (S3, L1 section 1). The window is prewarmed hidden; it
+// renders from state it already holds (status, update, version) and never
+// waits on an RPC when it opens (S0: tray click → menu visible ≤ 60 ms).
+
+import { ClipboardList, Download, FileAudio, Mic, Power, RefreshCw, Settings as SettingsIcon, Camera, Check, CircleAlert } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { app, capture, clipboard, dictation, recording, updates } from "../shared/api";
+import { useSettings } from "../shared/bootstrap";
+import { on, onSelf, type RpcError } from "../shared/rpc";
+import type { AppStatus, UpdateState } from "../shared/types";
+import { CinemaCamera, Keycaps, Logo, Spinner, StatusPill } from "../shared/ui";
+import { useBackgroundAccess } from "../settings/background";
+import { keyToNav, moveFocus } from "./menuNav";
+
+const IDLE: AppStatus = { dictation: "idle", video: false, replay: false, label: "ready" };
+
+type CheckNote = { tone: "ok" | "info" | "error"; text: string } | null;
+
+interface Item {
+  id: string;
+  run: () => void;
+  enabled: boolean;
+}
+
+declare global {
+  interface Window {
+    /** Last tray open timings (popup:opened → first frame), for latency checks. */
+    __ctTrayPerf?: number[];
+  }
+}
+
+function reportError(e: unknown) {
+  const msg = (e as RpcError)?.message || "No se pudo completar la acción. Probá de nuevo.";
+  void app.toast(msg, "error").catch(() => {});
+}
+
+export function TrayMenu() {
+  const [settings] = useSettings();
+  useBackgroundAccess(settings);
+  const [status, setStatus] = useState<AppStatus>(IDLE);
+  const [update, setUpdate] = useState<UpdateState | null>(null);
+  const [version, setVersion] = useState("");
+  const [active, setActive] = useState(-1);
+  const [note, setNote] = useState<CheckNote>(null);
+  const [checking, setChecking] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const noteTimer = useRef(0);
+  const lastHeight = useRef(0);
+
+  // Prewarm: fetch once while hidden, then stay live through events.
+  useEffect(() => {
+    void app.status().then(setStatus).catch(() => {});
+    void updates.state().then(setUpdate).catch(() => {});
+    void app.info().then((i) => setVersion(i.version)).catch(() => {});
+    const offs = [on<AppStatus>("status:changed", setStatus), on<UpdateState>("update:state", setUpdate)];
+    return () => offs.forEach((f) => f());
+  }, []);
+
+  // Opening: no RPC, only local resets + focus. Measures time to next frame.
+  useEffect(
+    () =>
+      onSelf("popup:opened", () => {
+        const t0 = performance.now();
+        setActive(-1);
+        rootRef.current?.focus({ preventScroll: true });
+        const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (!reduce) {
+          rootRef.current?.animate([{ transform: "translateY(5px)" }, { transform: "none" }], {
+            duration: 140,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          });
+        }
+        requestAnimationFrame(() => {
+          const perf = (window.__ctTrayPerf ??= []);
+          perf.push(Math.round(performance.now() - t0));
+          if (perf.length > 20) perf.shift();
+          if (import.meta.env.DEV) console.debug(`[tray] popup:opened → frame ${perf[perf.length - 1]} ms`);
+        });
+      }),
+    [],
+  );
+
+  // The window height follows the content (trayResize clamps 120–900).
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const report = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      if (h > 0 && h !== lastHeight.current) {
+        lastHeight.current = h;
+        void app.trayResize(h).catch(() => {});
+      }
+    };
+    report();
+    const ro = new ResizeObserver(report);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => () => window.clearTimeout(noteTimer.current), []);
+
+  const flash = useCallback((n: CheckNote) => {
+    setNote(n);
+    window.clearTimeout(noteTimer.current);
+    noteTimer.current = window.setTimeout(() => setNote(null), 4000);
+  }, []);
+
+  /** Hide first, then do the work (contracts: latency rules). */
+  const hideThen = (fn: () => Promise<unknown>) => () => {
+    void app.trayHide().catch(() => {});
+    fn().catch(reportError);
+  };
+
+  const phase = update?.phase ?? "idle";
+  const busyUpdate = phase === "downloading" || phase === "verifying" || phase === "installing";
+
+  const checkUpdates = async () => {
+    if (checking) return;
+    setChecking(true);
+    setNote(null);
+    try {
+      const s = await updates.check();
+      setUpdate(s);
+      if (s.phase === "upToDate") flash({ tone: "ok", text: "CaptionTool está al día" });
+      else if (s.phase === "unconfigured") flash({ tone: "info", text: "Las actualizaciones todavía no están configuradas" });
+      else if (s.phase === "error") flash({ tone: "error", text: "No se pudo buscar. Revisá tu conexión" });
+    } catch {
+      flash({ tone: "error", text: "No se pudo buscar. Revisá tu conexión" });
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const updateAction = () => {
+    if (phase === "available") {
+      void app.openSettings("updates").catch(reportError);
+      void updates.install().catch(reportError);
+    } else if (busyUpdate) {
+      void app.openSettings("updates").catch(reportError);
+    } else {
+      void checkUpdates();
+    }
+  };
+
+  const dictating = status.dictation === "recording" || status.dictation === "paused";
+  const transcribing = status.dictation === "transcribing";
+
+  const items: Item[] = [
+    { id: "dictation", enabled: true, run: hideThen(() => dictation.toggle()) },
+    { id: "record", enabled: true, run: hideThen(() => recording.toggle()) },
+    { id: "capture", enabled: true, run: hideThen(() => capture.start("image")) },
+    { id: "clipboard", enabled: true, run: hideThen(() => clipboard.togglePanel()) },
+    { id: "transcribe", enabled: true, run: hideThen(() => dictation.openTranscribeFile()) },
+    { id: "settings", enabled: true, run: () => void app.openSettings().catch(reportError) },
+    { id: "update", enabled: !checking, run: updateAction },
+    { id: "quit", enabled: true, run: () => void app.quit().catch(reportError) },
+  ];
+  const enabled = items.map((i) => i.enabled);
+  const indexOf = (id: string) => items.findIndex((i) => i.id === id);
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const intent = keyToNav(e.key, e.shiftKey);
+    if (!intent) return;
+    e.preventDefault();
+    if (intent === "close") void app.trayHide().catch(() => {});
+    else if (intent === "activate") {
+      if (active >= 0 && items[active]?.enabled) items[active].run();
+    } else setActive((a) => moveFocus(a, intent, enabled));
+  };
+
+  const bind = (id: string): Bound => {
+    const i = indexOf(id);
+    return {
+      id: `tray-${id}`,
+      role: "menuitem",
+      tabIndex: -1,
+      "aria-disabled": !items[i].enabled || undefined,
+      className: active === i ? "is-active" : "",
+      onPointerMove: () => active !== i && setActive(i),
+      onClick: () => items[i].enabled && items[i].run(),
+    };
+  };
+
+  const hk = settings.hotkeys;
+
+  return (
+    <div
+      ref={rootRef}
+      className="tray"
+      role="menu"
+      aria-label="Menú de CaptionTool"
+      tabIndex={-1}
+      aria-activedescendant={active >= 0 ? `tray-${items[active].id}` : undefined}
+      onKeyDown={onKeyDown}
+      onPointerLeave={() => setActive(-1)}
+    >
+      <header className="tray__head">
+        <Logo size={30} />
+        <div className="tray__brand">
+          <strong>CaptionTool</strong>
+          <span>{version ? `v${version}` : " "}</span>
+        </div>
+        <StatusPill label={status.label} />
+      </header>
+
+      <div className="tray__big">
+        <BigButton
+          {...bind("dictation")}
+          lit={dictating}
+          icon={<Mic size={20} />}
+          label={dictating ? "Terminar dictado" : transcribing ? "Transcribiendo…" : "Dictado"}
+          accel={hk.dictation}
+        />
+        <BigButton
+          {...bind("record")}
+          lit={status.video}
+          tone="video"
+          icon={<CinemaCamera size={22} recording={status.video} />}
+          label={status.video ? "Terminar video" : "Video"}
+          accel={hk.record}
+        />
+        <BigButton {...bind("capture")} icon={<Camera size={20} />} label="Captura" accel={hk.capture} />
+      </div>
+
+      <div className="tray__list">
+        <Row {...bind("clipboard")} icon={<ClipboardList size={17} />} label="Portapapeles" aside={<Keycaps accel={hk.clipboard} size="s" muted />} />
+        <Row {...bind("transcribe")} icon={<FileAudio size={17} />} label="Transcribir archivo…" />
+        <Row {...bind("settings")} icon={<SettingsIcon size={17} />} label="Configuración" />
+        <UpdateRow bind={bind("update")} update={update} checking={checking} note={note} />
+        <div className="tray__sep" role="separator" />
+        <Row {...bind("quit")} icon={<Power size={17} />} label="Salir de CaptionTool" danger />
+      </div>
+    </div>
+  );
+}
+
+/** Props every menu item receives from `bind()`. */
+interface Bound {
+  id: string;
+  role: "menuitem";
+  tabIndex: number;
+  "aria-disabled"?: boolean;
+  className: string;
+  onPointerMove: () => void;
+  onClick: () => void;
+}
+
+function BigButton({
+  lit,
+  tone,
+  icon,
+  label,
+  accel,
+  className,
+  ...rest
+}: Bound & { lit?: boolean; tone?: "video"; icon: ReactNode; label: string; accel: string }) {
+  return (
+    <button type="button" {...rest} className={`tray-big ${lit ? "is-lit" : ""} ${tone === "video" ? "tray-big--video" : ""} ${className}`}>
+      <span className="tray-big__icon">{icon}</span>
+      <span className="tray-big__label">{label}</span>
+      <Keycaps accel={accel} size="s" />
+    </button>
+  );
+}
+
+function Row({ icon, label, aside, danger, className, ...rest }: Bound & { icon: ReactNode; label: ReactNode; aside?: ReactNode; danger?: boolean }) {
+  return (
+    <button type="button" {...rest} className={`tray-row ${danger ? "tray-row--danger" : ""} ${className}`}>
+      <span className="tray-row__icon">{icon}</span>
+      <span className="tray-row__label">{label}</span>
+      {aside}
+    </button>
+  );
+}
+
+function UpdateRow({ bind, update, checking, note }: { bind: Bound; update: UpdateState | null; checking: boolean; note: CheckNote }) {
+  const phase = update?.phase ?? "idle";
+  if (phase === "available") {
+    return (
+      <Row
+        {...bind}
+        className={`${bind.className} tray-row--update`}
+        icon={<Download size={17} />}
+        label={`Actualizar CaptionTool${update?.version ? ` v${update.version}` : ""}`}
+        aside={<span className="tray-badge">Nueva</span>}
+      />
+    );
+  }
+  if (phase === "downloading") {
+    const pct = Math.round((update?.progress ?? 0) * 100);
+    return <Row {...bind} icon={<Spinner size={16} />} label={`Descargando actualización… ${pct} %`} />;
+  }
+  if (phase === "verifying") return <Row {...bind} icon={<Spinner size={16} />} label="Verificando la firma…" />;
+  if (phase === "installing") return <Row {...bind} icon={<Spinner size={16} />} label="Instalando actualización…" />;
+  if (checking || phase === "checking") return <Row {...bind} icon={<Spinner size={16} />} label="Buscando actualizaciones…" />;
+  if (note) {
+    const icon = note.tone === "ok" ? <Check size={17} /> : <CircleAlert size={17} />;
+    return <Row {...bind} className={`${bind.className} tray-row--note-${note.tone}`} icon={icon} label={note.text} />;
+  }
+  return <Row {...bind} icon={<RefreshCw size={17} />} label="Buscar actualizaciones" />;
+}

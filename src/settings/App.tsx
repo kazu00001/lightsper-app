@@ -1,0 +1,139 @@
+// Settings window (S4, L1 section 2): custom titlebar, liquid sidebar,
+// sections grouped in Preferencias / Tu espacio / Aplicación, autosave.
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
+import { flushSync } from "react-dom";
+import { useSettings } from "../shared/bootstrap";
+import { on } from "../shared/rpc";
+import { useBackgroundAccess } from "./background";
+import { SECTIONS, resolveSection, type SectionId } from "./sections";
+import { Sidebar } from "./Sidebar";
+import { Titlebar } from "./Titlebar";
+import { AppSection } from "./sections/AppSection";
+import { AppearanceSection } from "./sections/Appearance";
+import { CaptureSection } from "./sections/Capture";
+import { ClipboardSection } from "./sections/Clipboard";
+import { DiagnosticsSection } from "./sections/Diagnostics";
+import { DictionarySection } from "./sections/Dictionary";
+import { HistorySection } from "./sections/History";
+import { HotkeysSection } from "./sections/Hotkeys";
+import { SoundsSection } from "./sections/Sounds";
+import { TranscriptionSection } from "./sections/Transcription";
+import { UpdatesSection, useUpdateState } from "./sections/Updates";
+
+const VIEWS: Record<SectionId, ComponentType> = {
+  transcription: TranscriptionSection,
+  appearance: AppearanceSection,
+  hotkeys: HotkeysSection,
+  capture: CaptureSection,
+  sounds: SoundsSection,
+  dictionary: DictionarySection,
+  history: HistorySection,
+  clipboard: ClipboardSection,
+  app: AppSection,
+  updates: UpdatesSection,
+  diagnostics: DiagnosticsSection,
+};
+
+const LAST_KEY = "ct.settings.section";
+const SPRING = "cubic-bezier(0.34, 1.56, 0.64, 1)";
+
+function initialSection(): SectionId {
+  const params = new URLSearchParams(location.search);
+  const fromUrl = resolveSection(params.get("section") ?? location.hash.slice(1));
+  if (fromUrl) return fromUrl;
+  try {
+    return resolveSection(localStorage.getItem(LAST_KEY)) ?? "transcription";
+  } catch {
+    return "transcription";
+  }
+}
+
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+export function SettingsApp() {
+  const [settings, update] = useSettings();
+  const [section, setSection] = useState<SectionId>(initialSection);
+  const [collapsed, setCollapsed] = useState(settings.uiState.sidebarCollapsed);
+  const updateState = useUpdateState();
+  const sidebarRef = useRef<HTMLElement>(null);
+  const bgRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useBackgroundAccess(settings);
+
+  const go = useCallback((id: SectionId) => {
+    setSection(id);
+    try {
+      localStorage.setItem(LAST_KEY, id);
+    } catch {
+      /* private storage unavailable */
+    }
+  }, []);
+
+  useEffect(() => on<string>("settings:navigate", (id) => {
+    const s = resolveSection(id);
+    if (s) go(s);
+  }), [go]);
+
+  // New section: back to the top, quick fade (opacity/transform only).
+  useLayoutEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+    if (!reducedMotion()) {
+      scrollRef.current?.firstElementChild?.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], {
+        duration: 160,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      });
+    }
+  }, [section]);
+
+  // Liquid collapse: layout switches once, then FLIP with a springy overshoot.
+  const toggle = useCallback(() => {
+    const before = sidebarRef.current?.getBoundingClientRect().width ?? 0;
+    const next = !collapsed;
+    flushSync(() => setCollapsed(next));
+    const after = sidebarRef.current?.getBoundingClientRect().width ?? 0;
+    if (!reducedMotion() && before && after) {
+      bgRef.current?.animate([{ transform: `scaleX(${before / after})` }, { transform: "scaleX(1)" }], { duration: 460, easing: SPRING });
+      mainRef.current?.animate([{ transform: `translateX(${before - after}px)` }, { transform: "none" }], { duration: 460, easing: SPRING });
+      sidebarRef.current?.animate([{ opacity: 0.92 }, { opacity: 1 }], { duration: 260 });
+    }
+    void update({ uiState: { sidebarCollapsed: next } }).catch(() => {});
+  }, [collapsed, update]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (ctrl && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        if (collapsed) toggle();
+        requestAnimationFrame(() => searchRef.current?.focus());
+      } else if (ctrl && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        toggle();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [collapsed, toggle]);
+
+  const View = VIEWS[section];
+  const title = SECTIONS.find((s) => s.id === section)?.title;
+
+  return (
+    <div className="settings">
+      <Titlebar title={title} />
+      <div className={`settings__body ${collapsed ? "is-collapsed" : ""}`}>
+        <Sidebar ref={sidebarRef} bgRef={bgRef} searchRef={searchRef} active={section} collapsed={collapsed} update={updateState} onSelect={go} onToggle={toggle} />
+        <main ref={mainRef} className="settings__main">
+          <div ref={scrollRef} className="settings__scroll">
+            <div className="settings__content" key={section}>
+              <View />
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

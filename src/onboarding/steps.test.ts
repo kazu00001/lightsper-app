@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { buildSteps, canAdvance, initialFlow, flowReduce, progress } from "./steps";
+
+const ready = { groqReady: false, groqSkipped: false };
+
+describe("onboarding step machine", () => {
+  it("has the 7 spec steps in order on Windows", () => {
+    expect(buildSteps("windows")).toEqual(["groq", "voice", "hotkey", "paste", "autostart", "privacy", "done"]);
+  });
+
+  it("adds the permissions screen only on macOS, before the mic test", () => {
+    expect(buildSteps("macos")).toEqual(["permissions", "groq", "voice", "hotkey", "paste", "autostart", "privacy", "done"]);
+    expect(buildSteps("linux")).not.toContain("permissions");
+  });
+
+  it("starts on the language screen with no progress", () => {
+    const f = initialFlow(buildSteps("windows"));
+    expect(f.index).toBe(-1);
+    expect(progress(f)).toBe(0);
+  });
+
+  it("the Groq step needs a validated key or an explicit skip", () => {
+    expect(canAdvance("groq", ready)).toBe(false);
+    expect(canAdvance("groq", { ...ready, groqReady: true })).toBe(true);
+    expect(canAdvance("groq", { ...ready, groqSkipped: true })).toBe(true);
+    expect(canAdvance("voice", ready)).toBe(true);
+    expect(canAdvance("done", ready)).toBe(false);
+  });
+
+  it("moves forward and back, blocked where the step is not complete", () => {
+    let f = initialFlow(buildSteps("windows"));
+    f = flowReduce(f, { type: "next" }, ready);
+    expect(f.index).toBe(0);
+    f = flowReduce(f, { type: "next" }, ready);
+    expect(f.index).toBe(0); // groq not ready
+    f = flowReduce(f, { type: "next" }, { ...ready, groqSkipped: true });
+    expect(f.index).toBe(1);
+    expect(progress(f)).toBeCloseTo(2 / 7);
+    f = flowReduce(f, { type: "back" }, ready);
+    f = flowReduce(f, { type: "back" }, ready);
+    expect(f.index).toBe(-1);
+    f = flowReduce(f, { type: "back" }, ready);
+    expect(f.index).toBe(-1);
+  });
+
+  it("never runs past the last step, and records the direction for the transition", () => {
+    const steps = buildSteps("windows");
+    let f = { ...initialFlow(steps), index: steps.length - 1 };
+    f = flowReduce(f, { type: "next" }, ready);
+    expect(f.index).toBe(steps.length - 1);
+    expect(progress(f)).toBe(1);
+    f = flowReduce(f, { type: "back" }, ready);
+    expect(f.dir).toBe(-1);
+    f = flowReduce(f, { type: "next" }, ready);
+    expect(f.dir).toBe(1);
+  });
+
+  it("goto only jumps back to visited steps", () => {
+    let f = { ...initialFlow(buildSteps("windows")), index: 3, visited: 3 };
+    f = flowReduce(f, { type: "goto", index: 1 }, ready);
+    expect(f.index).toBe(1);
+    f = flowReduce(f, { type: "goto", index: 5 }, ready);
+    expect(f.index).toBe(1);
+  });
+});
