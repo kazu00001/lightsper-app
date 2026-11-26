@@ -1,0 +1,256 @@
+//! Window factory and popup behavior shared by every module.
+//!
+//! Rules that keep windows fast and flicker-free (S0):
+//! - every window is created hidden with the theme background color, so it
+//!   never flashes white;
+//! - frequently used windows are prewarmed at startup and only shown/hidden;
+//! - popups (tray menu, clipboard panel) hide on blur, and a click on the
+//!   icon/hotkey right after that blur does not reopen them.
+
+use parking_lot::Mutex;
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+use crate::platform::{self, Rect};
+
+#[derive(Clone)]
+pub struct WinOpts {
+    pub label: String,
+    /// Page file at the web root, e.g. `tray.html`. May carry a query string.
+    pub page: String,
+    pub title: String,
+    /// Logical size.
+    pub size: (f64, f64),
+    pub min_size: Option<(f64, f64)>,
+    pub transparent: bool,
+    pub decorations: bool,
+    pub always_on_top: bool,
+    pub skip_taskbar: bool,
+    pub focusable: bool,
+    pub resizable: bool,
+    pub shadow: bool,
+    /// Keep Tauri's file-drop handler (true) or let the page use HTML5 drag & drop (false).
+    pub file_drop: bool,
+    /// Hide from Alt+Tab.
+    pub tool_window: bool,
+    /// Exclude from screenshots/recordings.
+    pub exclude_from_capture: bool,
+}
+
+impl WinOpts {
+    pub fn new(label: &str, page: &str) -> Self {
+        Self {
+            label: label.into(),
+            page: page.into(),
+            title: "CaptionTool".into(),
+            size: (800.0, 600.0),
+            min_size: None,
+            transparent: false,
+            decorations: false,
+            always_on_top: false,
+            skip_taskbar: false,
+            focusable: true,
+            resizable: false,
+            shadow: true,
+            file_drop: false,
+            tool_window: false,
+            exclude_from_capture: false,
+        }
+    }
+
+    /// Frameless, transparent, topmost overlay-style window.
+    pub fn overlay(label: &str, page: &str) -> Self {
+        let mut o = Self::new(label, page);
+        o.transparent = true;
+        o.always_on_top = true;
+        o.skip_taskbar = true;
+        o.shadow = false;
+        o.tool_window = true;
+        o
+    }
+}
+
+/// Theme background color, so windows never flash white before first paint.
+pub fn theme_bg(app: &AppHandle) -> tauri::window::Color {
+    let theme = crate::settings::get(app).appearance.theme;
+    let (r, g, b) = match theme.as_str() {
+        "sand" => (0xEF, 0xE7, 0xDA),
+        "night" => (0x0E, 0x16, 0x27),
+        "forest" => (0x12, 0x1E, 0x18),
+        "graphite" => (0x19, 0x1A, 0x1D),
+        "slate" => (0xE8, 0xEC, 0xF1),
+        _ => (0x1D, 0x14, 0x1F),
+    };
+    tauri::window::Color(r, g, b, 255)
+}
+
+/// Create a hidden window (or return the existing one).
+pub fn build(app: &AppHandle, o: &WinOpts) -> tauri::Result<WebviewWindow> {
+    if let Some(w) = app.get_webview_window(&o.label) {
+        return Ok(w);
+    }
+    let mut b = WebviewWindowBuilder::new(app, &o.label, WebviewUrl::App(o.page.clone().into()))
+        .title(&o.title)
+        .inner_size(o.size.0, o.size.1)
+        .visible(false)
+        .decorations(o.decorations)
+        .transparent(o.transparent)
+        .always_on_top(o.always_on_top)
+        .skip_taskbar(o.skip_taskbar)
+        .focusable(o.focusable)
+        .resizable(o.resizable)
+        .shadow(o.shadow)
+        .focused(false);
+    if let Some((w, h)) = o.min_size {
+        b = b.min_inner_size(w, h);
+    }
+    if !o.transparent {
+        b = b.background_color(theme_bg(app));
+    }
+    if !o.file_drop {
+        b = b.disable_drag_drop_handler();
+    }
+    let w = b.build()?;
+    if o.tool_window {
+        platform::set_tool_window(&w);
+    }
+    if o.exclude_from_capture {
+        platform::exclude_from_capture(&w, true);
+    }
+    Ok(w)
+}
+
+// ------------------------------------------------------- show-when-ready ----
+
+static PENDING_SHOW: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+static READY: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+/// Show the window as soon as its page reports ready (first open), or now if
+/// it already rendered once.
+pub fn show_when_ready(w: &WebviewWindow) {
+    let label = w.label().to_string();
+    let ready = READY.lock().get_or_insert_with(HashSet::new).contains(&label);
+    if ready {
+        let _ = w.unminimize();
+        platform::show_and_focus(w);
+    } else {
+        PENDING_SHOW.lock().get_or_insert_with(HashSet::new).insert(label);
+    }
+}
+
+/// Called by every page once React rendered (`app.windowReady`).
+pub fn mark_ready(app: &AppHandle, label: &str) {
+    READY.lock().get_or_insert_with(HashSet::new).insert(label.to_string());
+    let pending = PENDING_SHOW.lock().get_or_insert_with(HashSet::new).remove(label);
+    if pending {
+        if let Some(w) = app.get_webview_window(label) {
+            platform::show_and_focus(&w);
+        }
+    }
+}
+
+pub fn is_ready(label: &str) -> bool {
+    READY.lock().get_or_insert_with(HashSet::new).contains(label)
+}
+
+/// A reloaded/recreated page must report ready again.
+pub fn forget_ready(label: &str) {
+    READY.lock().get_or_insert_with(HashSet::new).remove(label);
+}
+
+// ---------------------------------------------------------------- popups ----
+
+static BLUR_HIDDEN_AT: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
+static POPUPS: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+/// Mark a window as a popup: it hides when it loses focus.
+pub fn register_popup(label: &str) {
+    POPUPS.lock().get_or_insert_with(HashSet::new).insert(label.to_string());
+}
+
+/// Window-event hook (called from lib.rs for every window).
+pub fn on_focus_changed(w: &tauri::Window, focused: bool) {
+    let label = w.label().to_string();
+    let is_popup = POPUPS.lock().get_or_insert_with(HashSet::new).contains(&label);
+    if is_popup && !focused {
+        if w.is_visible().unwrap_or(false) {
+            let _ = w.hide();
+            BLUR_HIDDEN_AT.lock().get_or_insert_with(HashMap::new).insert(label, Instant::now());
+        }
+    }
+}
+
+/// Was this popup hidden by a blur in the last `ms` milliseconds? (The click
+/// on the tray icon blurs the menu first; that same click must not reopen it.)
+pub fn hidden_by_blur_recently(label: &str, ms: u64) -> bool {
+    BLUR_HIDDEN_AT
+        .lock()
+        .get_or_insert_with(HashMap::new)
+        .get(label)
+        .map(|t| t.elapsed() < Duration::from_millis(ms))
+        .unwrap_or(false)
+}
+
+/// Toggle a popup near the cursor. `size` is physical pixels.
+/// Returns true when it is now visible.
+pub fn toggle_popup_near_cursor(app: &AppHandle, label: &str, size_physical: (i32, i32)) -> bool {
+    let Some(w) = app.get_webview_window(label) else { return false };
+    if w.is_visible().unwrap_or(false) {
+        let _ = w.hide();
+        return false;
+    }
+    if hidden_by_blur_recently(label, 300) {
+        return false;
+    }
+    let cursor = platform::cursor_pos();
+    if let Some(m) = platform::monitor_at(cursor.0, cursor.1) {
+        let (x, y) = platform::place_near_cursor(cursor, m.rect, m.work, size_physical, (8.0 * m.scale) as i32);
+        platform::set_window_rect(&w, Rect::new(x, y, size_physical.0, size_physical.1));
+    }
+    let _ = tauri::Emitter::emit_to(&w, label, "popup:opened", ());
+    platform::show_and_focus(&w);
+    true
+}
+
+// ------------------------------------------------------- common windows ----
+
+pub fn settings_opts() -> WinOpts {
+    let mut o = WinOpts::new("settings", "settings.html");
+    o.title = "CaptionTool".into();
+    o.size = (1080.0, 720.0);
+    o.min_size = Some((880.0, 580.0));
+    o.resizable = true;
+    o
+}
+
+pub fn onboarding_opts() -> WinOpts {
+    let mut o = WinOpts::new("onboarding", "onboarding.html");
+    o.title = "CaptionTool".into();
+    o.size = (760.0, 560.0);
+    o
+}
+
+/// Open (or focus) the settings window, optionally on a section id.
+pub fn open_settings(app: &AppHandle, section: Option<String>) {
+    match build(app, &settings_opts()) {
+        Ok(w) => {
+            if let Some(s) = section {
+                let _ = tauri::Emitter::emit_to(&w, "settings", "settings:navigate", s);
+            }
+            let _ = w.center();
+            show_when_ready(&w);
+        }
+        Err(e) => log::error!("settings window: {e}"),
+    }
+}
+
+pub fn open_onboarding(app: &AppHandle) {
+    match build(app, &onboarding_opts()) {
+        Ok(w) => {
+            let _ = w.center();
+            show_when_ready(&w);
+        }
+        Err(e) => log::error!("onboarding window: {e}"),
+    }
+}

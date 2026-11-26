@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3A2342"/>
+      <stop offset="1" stop-color="#1A1020"/>
+    </linearGradient>
+    <linearGradient id="a" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F6E7FF"/>
+      <stop offset="1" stop-color="#C99BFF"/>
+    </linearGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#B57BFF"/>
+      <stop offset="1" stop-color="#6E36D6"/>
+    </linearGradient>
+    <linearGradient id="c" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8E55F0"/>
+      <stop offset="1" stop-color="#4B1FA8"/>
+    </linearGradient>
+  </defs>
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#bg)"/>
+  <g transform="translate(512 520)">
+    <polygon points="-250,-110 -130,-250 130,-250 250,-110 0,300" fill="url(#b)"/>
+    <polygon points="-250,-110 -130,-250 -60,-110" fill="url(#a)"/>
+    <polygon points="-130,-250 130,-250 60,-110 -60,-110" fill="#FBF3FF"/>
+    <polygon points="130,-250 250,-110 60,-110" fill="#E3C8FF"/>
+    <polygon points="-250,-110 -60,-110 0,300" fill="#A56CFA"/>
+    <polygon points="-60,-110 60,-110 0,300" fill="url(#c)"/>
+    <polygon points="60,-110 250,-110 0,300" fill="#5A28C2"/>
+    <polygon points="-250,-110 -130,-250 130,-250 250,-110 0,300" fill="none" stroke="#FBF3FF" stroke-opacity=".55" stroke-width="10" stroke-linejoin="round"/>
+  </g>
+</svg>

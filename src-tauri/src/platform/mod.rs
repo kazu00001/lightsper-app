@@ -1,0 +1,299 @@
+//! OS integration layer. All coordinates are physical pixels in the virtual
+//! desktop (the process is per-monitor DPI aware v2).
+//!
+//! Windows is implemented in `win.rs`; other platforms get `fallback.rs`
+//! (compiles, returns `Unsupported` / no-ops) until their native code lands.
+
+use serde::{Deserialize, Serialize};
+
+pub mod audio;
+pub mod kbhook;
+
+#[cfg(windows)]
+mod win;
+#[cfg(windows)]
+pub use win::*;
+
+#[cfg(not(windows))]
+mod fallback;
+#[cfg(not(windows))]
+pub use fallback::*;
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+impl Rect {
+    pub fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
+        Self { x, y, w, h }
+    }
+    pub fn right(&self) -> i32 {
+        self.x + self.w
+    }
+    pub fn bottom(&self) -> i32 {
+        self.y + self.h
+    }
+    pub fn contains(&self, px: i32, py: i32) -> bool {
+        px >= self.x && py >= self.y && px < self.right() && py < self.bottom()
+    }
+    pub fn intersect(&self, o: &Rect) -> Option<Rect> {
+        let x = self.x.max(o.x);
+        let y = self.y.max(o.y);
+        let r = self.right().min(o.right());
+        let b = self.bottom().min(o.bottom());
+        (r > x && b > y).then(|| Rect::new(x, y, r - x, b - y))
+    }
+    /// Round width/height down to even numbers (required by H.264 encoders).
+    pub fn even(&self) -> Rect {
+        Rect::new(self.x, self.y, self.w & !1, self.h & !1)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorInfo {
+    /// Stable for the session: GDI device name, e.g. `\\.\DISPLAY1`.
+    pub id: String,
+    /// Friendly name, e.g. "DELL U2720Q" (falls back to "Pantalla 1").
+    pub name: String,
+    /// Full monitor bounds.
+    pub rect: Rect,
+    /// Work area (monitor minus taskbar).
+    pub work: Rect,
+    /// DPI scale (1.0 = 96 dpi).
+    pub scale: f64,
+    pub primary: bool,
+    /// 0-based enumeration order.
+    pub index: usize,
+}
+
+/// Monitor that contains the point, or the primary one.
+pub fn monitor_at(x: i32, y: i32) -> Option<MonitorInfo> {
+    let all = monitors();
+    all.iter()
+        .find(|m| m.rect.contains(x, y))
+        .cloned()
+        .or_else(|| all.iter().find(|m| m.primary).cloned())
+        .or_else(|| all.first().cloned())
+}
+
+pub fn monitor_under_cursor() -> Option<MonitorInfo> {
+    let (x, y) = cursor_pos();
+    monitor_at(x, y)
+}
+
+pub fn primary_monitor() -> Option<MonitorInfo> {
+    let all = monitors();
+    all.iter().find(|m| m.primary).cloned().or_else(|| all.first().cloned())
+}
+
+/// A captured BGRA (top-down, stride = w*4) image.
+pub struct Bitmap {
+    pub w: u32,
+    pub h: u32,
+    pub bgra: Vec<u8>,
+}
+
+impl Bitmap {
+    /// Copy a sub-rectangle (clamped to the bitmap).
+    pub fn crop(&self, x: i32, y: i32, w: i32, h: i32) -> Bitmap {
+        let x0 = x.clamp(0, self.w as i32) as usize;
+        let y0 = y.clamp(0, self.h as i32) as usize;
+        let x1 = (x + w).clamp(0, self.w as i32) as usize;
+        let y1 = (y + h).clamp(0, self.h as i32) as usize;
+        let cw = x1.saturating_sub(x0);
+        let ch = y1.saturating_sub(y0);
+        let stride = self.w as usize * 4;
+        let mut out = Vec::with_capacity(cw * ch * 4);
+        for row in y0..y1 {
+            let start = row * stride + x0 * 4;
+            out.extend_from_slice(&self.bgra[start..start + cw * 4]);
+        }
+        Bitmap { w: cw as u32, h: ch as u32, bgra: out }
+    }
+
+    /// RGBA copy (for PNG encoding).
+    pub fn to_rgba(&self) -> Vec<u8> {
+        let mut out = self.bgra.clone();
+        for px in out.chunks_exact_mut(4) {
+            px.swap(0, 2);
+            px[3] = 255;
+        }
+        out
+    }
+
+    pub fn from_rgba(w: u32, h: u32, rgba: &[u8]) -> Bitmap {
+        let mut bgra = rgba.to_vec();
+        for px in bgra.chunks_exact_mut(4) {
+            px.swap(0, 2);
+        }
+        Bitmap { w, h, bgra }
+    }
+
+    /// Encode as PNG (fast compression — PNG size matters less than latency).
+    pub fn encode_png(&self) -> anyhow::Result<Vec<u8>> {
+        use image::ImageEncoder;
+        let mut out = Vec::new();
+        let enc = image::codecs::png::PngEncoder::new_with_quality(
+            &mut out,
+            image::codecs::png::CompressionType::Fast,
+            image::codecs::png::FilterType::Adaptive,
+        );
+        enc.write_image(&self.to_rgba(), self.w, self.h, image::ExtendedColorType::Rgba8)?;
+        Ok(out)
+    }
+
+    /// Uncompressed 32-bit top-down BMP — the fastest format for a webview to
+    /// decode (used to show the frozen screen instantly).
+    pub fn encode_bmp(&self) -> Vec<u8> {
+        bmp_from_bgra(self.w, self.h, &self.bgra)
+    }
+
+    /// Small PNG thumbnail that fits `max` × `max`.
+    pub fn thumbnail_png(&self, max: u32) -> anyhow::Result<Vec<u8>> {
+        let img = image::RgbaImage::from_raw(self.w, self.h, self.to_rgba())
+            .ok_or_else(|| anyhow::anyhow!("bad bitmap"))?;
+        let (tw, th) = fit(self.w, self.h, max);
+        let thumb = image::imageops::thumbnail(&img, tw, th);
+        let mut out = std::io::Cursor::new(Vec::new());
+        thumb.write_to(&mut out, image::ImageFormat::Png)?;
+        Ok(out.into_inner())
+    }
+}
+
+/// Fit `w`×`h` inside `max`×`max` keeping aspect ratio.
+pub fn fit(w: u32, h: u32, max: u32) -> (u32, u32) {
+    if w <= max && h <= max {
+        return (w.max(1), h.max(1));
+    }
+    if w >= h {
+        (max, ((h as u64 * max as u64) / w.max(1) as u64).max(1) as u32)
+    } else {
+        (((w as u64 * max as u64) / h.max(1) as u64).max(1) as u32, max)
+    }
+}
+
+/// Build a BMP file (BITMAPFILEHEADER + BITMAPINFOHEADER, 32 bpp, top-down).
+pub fn bmp_from_bgra(w: u32, h: u32, bgra: &[u8]) -> Vec<u8> {
+    let data_len = (w * h * 4) as usize;
+    let mut out = Vec::with_capacity(54 + data_len);
+    let file_size = 54 + data_len as u32;
+    out.extend_from_slice(b"BM");
+    out.extend_from_slice(&file_size.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&54u32.to_le_bytes());
+    out.extend_from_slice(&40u32.to_le_bytes());
+    out.extend_from_slice(&(w as i32).to_le_bytes());
+    out.extend_from_slice(&(-(h as i32)).to_le_bytes()); // top-down
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&32u16.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes()); // BI_RGB
+    out.extend_from_slice(&(data_len as u32).to_le_bytes());
+    out.extend_from_slice(&2835i32.to_le_bytes());
+    out.extend_from_slice(&2835i32.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&bgra[..data_len.min(bgra.len())]);
+    out
+}
+
+/// Place a popup of `size` next to the cursor, pushed inward according to
+/// where the taskbar is (work area vs monitor bounds). Pure for testing.
+pub fn place_near_cursor(cursor: (i32, i32), monitor: Rect, work: Rect, size: (i32, i32), gap: i32) -> (i32, i32) {
+    let (cx, cy) = cursor;
+    let (w, h) = size;
+    let clamp_x = |x: i32| x.clamp(work.x + gap, (work.right() - w - gap).max(work.x + gap));
+    let clamp_y = |y: i32| y.clamp(work.y + gap, (work.bottom() - h - gap).max(work.y + gap));
+    if work.bottom() < monitor.bottom() {
+        // Taskbar at the bottom.
+        (clamp_x(cx - w / 2), work.bottom() - h - gap)
+    } else if work.y > monitor.y {
+        // Taskbar at the top.
+        (clamp_x(cx - w / 2), work.y + gap)
+    } else if work.x > monitor.x {
+        // Taskbar on the left.
+        (work.x + gap, clamp_y(cy - h / 2))
+    } else if work.right() < monitor.right() {
+        // Taskbar on the right.
+        (work.right() - w - gap, clamp_y(cy - h / 2))
+    } else {
+        // Auto-hide taskbar: open above the cursor when possible.
+        let y = if cy - h - gap >= work.y { cy - h - gap } else { cy + gap };
+        (clamp_x(cx - w / 2), clamp_y(y))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MON: Rect = Rect { x: 0, y: 0, w: 1920, h: 1080 };
+
+    #[test]
+    fn bottom_taskbar_opens_above_it_and_stays_inside() {
+        let work = Rect::new(0, 0, 1920, 1032);
+        let (x, y) = place_near_cursor((1900, 1060), MON, work, (320, 400), 8);
+        assert_eq!(y, 1032 - 400 - 8);
+        assert_eq!(x, 1920 - 320 - 8);
+    }
+
+    #[test]
+    fn top_taskbar_opens_below_it() {
+        let work = Rect::new(0, 48, 1920, 1032);
+        let (_, y) = place_near_cursor((960, 20), MON, work, (320, 400), 8);
+        assert_eq!(y, 56);
+    }
+
+    #[test]
+    fn left_and_right_taskbars() {
+        let left = Rect::new(60, 0, 1860, 1080);
+        assert_eq!(place_near_cursor((30, 900), MON, left, (320, 400), 8), (68, 672));
+        let right = Rect::new(0, 0, 1860, 1080);
+        assert_eq!(place_near_cursor((1890, 100), MON, right, (320, 400), 8).0, 1860 - 320 - 8);
+    }
+
+    #[test]
+    fn second_monitor_offsets() {
+        let mon = Rect::new(1920, 0, 2560, 1440);
+        let work = Rect::new(1920, 0, 2560, 1392);
+        let (x, y) = place_near_cursor((1925, 1420), mon, work, (320, 400), 8);
+        assert_eq!(x, 1928);
+        assert_eq!(y, 1392 - 408);
+    }
+
+    #[test]
+    fn crop_and_even() {
+        let bmp = Bitmap { w: 4, h: 2, bgra: (0..32).collect() };
+        let c = bmp.crop(1, 1, 2, 5);
+        assert_eq!((c.w, c.h), (2, 1));
+        assert_eq!(c.bgra, vec![20, 21, 22, 23, 24, 25, 26, 27]);
+        assert_eq!(Rect::new(0, 0, 101, 57).even(), Rect::new(0, 0, 100, 56));
+    }
+
+    #[test]
+    fn rect_intersect() {
+        let a = Rect::new(0, 0, 100, 100);
+        assert_eq!(a.intersect(&Rect::new(50, 50, 100, 100)), Some(Rect::new(50, 50, 50, 50)));
+        assert_eq!(a.intersect(&Rect::new(100, 0, 10, 10)), None);
+    }
+
+    #[test]
+    fn bmp_header() {
+        let b = bmp_from_bgra(2, 1, &[1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(&b[..2], b"BM");
+        assert_eq!(b.len(), 54 + 8);
+        assert_eq!(i32::from_le_bytes(b[22..26].try_into().unwrap()), -1);
+    }
+
+    #[test]
+    fn fit_keeps_ratio() {
+        assert_eq!(fit(1920, 1080, 320), (320, 180));
+        assert_eq!(fit(100, 400, 200), (50, 200));
+        assert_eq!(fit(10, 10, 200), (10, 10));
+    }
+}
