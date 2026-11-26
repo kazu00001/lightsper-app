@@ -1,0 +1,198 @@
+//! Updates (S12): check at startup and every 30 minutes, the user decides when
+//! to install. Visible phases: checking → upToDate | available → downloading
+//! (progress, app stays usable) → verifying (signature) → installing → restart.
+
+use parking_lot::Mutex;
+use serde::Serialize;
+use serde_json::Value;
+use tauri::{AppHandle, Emitter};
+use tauri_plugin_updater::UpdaterExt;
+
+use crate::error::{ok, AppError, AppResult};
+
+pub const EVENT_STATE: &str = "update:state";
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateState {
+    /// "idle" | "unconfigured" | "checking" | "upToDate" | "available" |
+    /// "downloading" | "verifying" | "installing" | "error"
+    pub phase: &'static str,
+    pub current_version: String,
+    pub version: Option<String>,
+    pub notes: Option<String>,
+    pub date: Option<String>,
+    /// 0..1 while downloading.
+    pub progress: Option<f64>,
+    pub error: Option<String>,
+    pub checked_at: Option<i64>,
+}
+
+static STATE: Mutex<Option<UpdateState>> = Mutex::new(None);
+static BUSY: Mutex<bool> = Mutex::new(false);
+
+fn set(app: &AppHandle, f: impl FnOnce(&mut UpdateState)) {
+    let snapshot = {
+        let mut g = STATE.lock();
+        let s = g.get_or_insert_with(|| UpdateState {
+            phase: "idle",
+            current_version: app.package_info().version.to_string(),
+            ..Default::default()
+        });
+        f(s);
+        s.clone()
+    };
+    let _ = app.emit(EVENT_STATE, &snapshot);
+}
+
+pub fn state(app: &AppHandle) -> UpdateState {
+    let mut s = STATE.lock().clone().unwrap_or_default();
+    s.current_version = app.package_info().version.to_string();
+    if s.phase.is_empty() {
+        s.phase = "idle";
+    }
+    s
+}
+
+/// The release endpoint is still the placeholder → updates not configured.
+fn configured(app: &AppHandle) -> bool {
+    let cfg = app.config();
+    let raw = cfg.plugins.0.get("updater").cloned().unwrap_or(Value::Null);
+    let pubkey_ok = raw.get("pubkey").and_then(|v| v.as_str()).map(|k| !k.starts_with("REPLACE")).unwrap_or(false);
+    let endpoint_ok = raw
+        .get("endpoints")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().any(|e| e.as_str().map(|s| !s.contains("example.invalid")).unwrap_or(false)))
+        .unwrap_or(false);
+    pubkey_ok && endpoint_ok
+}
+
+pub async fn check(app: &AppHandle) -> UpdateState {
+    if !configured(app) {
+        set(app, |s| s.phase = "unconfigured");
+        return state(app);
+    }
+    if *BUSY.lock() {
+        return state(app);
+    }
+    set(app, |s| {
+        s.phase = "checking";
+        s.error = None;
+    });
+    let result = match app.updater() {
+        Ok(u) => u.check().await.map_err(|e| e.to_string()),
+        Err(e) => Err(e.to_string()),
+    };
+    match result {
+        Ok(Some(update)) => set(app, |s| {
+            s.phase = "available";
+            s.version = Some(update.version.clone());
+            s.notes = update.body.clone();
+            s.date = update.date.map(|d| d.to_string());
+            s.checked_at = Some(crate::db::now_ms());
+        }),
+        Ok(None) => set(app, |s| {
+            s.phase = "upToDate";
+            s.checked_at = Some(crate::db::now_ms());
+        }),
+        Err(e) => {
+            log::warn!("update check failed: {e}");
+            set(app, |s| {
+                s.phase = "error";
+                s.error = Some("No se pudo buscar actualizaciones. Revisá tu conexión.".into());
+            })
+        }
+    }
+    state(app)
+}
+
+/// Download (with progress), verify the signature, install and restart.
+/// Settings and history live in the app-data folder, which updates never touch.
+pub async fn install(app: &AppHandle) -> AppResult<()> {
+    if !configured(app) {
+        return Err(AppError::new("unconfigured", "Las actualizaciones todavía no están configuradas."));
+    }
+    {
+        let mut b = BUSY.lock();
+        if *b {
+            return Ok(());
+        }
+        *b = true;
+    }
+    let result: Result<(), String> = async {
+        let update = app
+            .updater()
+            .map_err(|e| e.to_string())?
+            .check()
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "No hay una versión nueva.".to_string())?;
+        set(app, |s| {
+            s.phase = "downloading";
+            s.progress = Some(0.0);
+        });
+        let mut received: u64 = 0;
+        let app2 = app.clone();
+        let app3 = app.clone();
+        // The plugin verifies the minisign signature before returning bytes.
+        let bytes = update
+            .download(
+                move |chunk, total| {
+                    received += chunk as u64;
+                    let p = total.map(|t| (received as f64 / t.max(1) as f64).min(1.0));
+                    set(&app2, |s| s.progress = p);
+                },
+                move || set(&app3, |s| s.phase = "verifying"),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        set(app, |s| s.phase = "installing");
+        crate::settings::flush(app);
+        update.install(bytes).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    .await;
+    *BUSY.lock() = false;
+    match result {
+        Ok(()) => {
+            app.restart();
+        }
+        Err(e) => {
+            log::error!("update install failed: {e}");
+            set(app, |s| {
+                s.phase = "error";
+                s.error = Some("La actualización falló. Tu configuración y tu historial siguen intactos.".into());
+            });
+            Err(AppError::new("update_failed", "La actualización falló").with_detail(e))
+        }
+    }
+}
+
+/// Background schedule: first check 15 s after startup, then every 30 min.
+pub fn schedule(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+        loop {
+            if crate::settings::get(&app).updates.auto_check {
+                let s = check(&app).await;
+                if s.phase == "unconfigured" {
+                    break;
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(30 * 60)).await;
+        }
+    });
+}
+
+pub async fn rpc(app: &AppHandle, method: &str, _a: Value) -> AppResult<Value> {
+    match method {
+        "state" => ok(state(app)),
+        "check" => ok(check(app).await),
+        "install" => {
+            install(app).await?;
+            ok(true)
+        }
+        _ => Err(AppError::unknown_method("updates", method)),
+    }
+}

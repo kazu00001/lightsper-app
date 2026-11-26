@@ -1,0 +1,568 @@
+//! Settings store: one JSON file, typed schema with defaults for every field,
+//! JSON merge-patch updates, live broadcast to Rust subscribers and to every
+//! window (`settings:changed`).
+//!
+//! Forward/backward compatible by construction: unknown fields are ignored and
+//! missing fields take their defaults, so upgrading never loses configuration.
+
+use parking_lot::RwLock;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::Path;
+use tauri::{AppHandle, Emitter, Manager};
+use tokio::sync::watch;
+
+use crate::error::{AppError, AppResult};
+
+pub const SETTINGS_VERSION: u32 = 1;
+pub const EVENT_CHANGED: &str = "settings:changed";
+
+// ---------------------------------------------------------------- schema ----
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    pub version: u32,
+    /// "es" | "en" — onboarding language.
+    pub ui_language: String,
+    pub onboarding_done: bool,
+    pub transcription: Transcription,
+    pub appearance: Appearance,
+    pub hotkeys: Hotkeys,
+    pub capture: CaptureSettings,
+    pub replay: ReplaySettings,
+    pub sounds: Sounds,
+    pub clipboard: ClipboardSettings,
+    pub app: AppSettings,
+    pub updates: Updates,
+    pub dev: Dev,
+    pub ui_state: UiState,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            version: SETTINGS_VERSION,
+            ui_language: "es".into(),
+            onboarding_done: false,
+            transcription: Default::default(),
+            appearance: Default::default(),
+            hotkeys: Default::default(),
+            capture: Default::default(),
+            replay: Default::default(),
+            sounds: Default::default(),
+            clipboard: Default::default(),
+            app: Default::default(),
+            updates: Default::default(),
+            dev: Default::default(),
+            ui_state: Default::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Transcription {
+    /// "groq" | "local"
+    pub engine: String,
+    /// "whisper-large-v3-turbo" | "whisper-large-v3"
+    pub groq_model: String,
+    /// "es" | "en" | "pt" | "auto"
+    pub language: String,
+    /// `None` = system default input device. Otherwise the device name.
+    pub mic_device: Option<String>,
+    pub auto_copy: bool,
+    pub auto_paste: bool,
+    /// Transcribe in background chunks while recording.
+    pub stream_chunks: bool,
+    /// Shorten long silences before upload.
+    pub trim_silence: bool,
+    /// whisper.cpp model id for the local engine: "base" | "small" | "large-v3-turbo".
+    pub local_model: String,
+}
+
+impl Default for Transcription {
+    fn default() -> Self {
+        Self {
+            engine: "groq".into(),
+            groq_model: "whisper-large-v3-turbo".into(),
+            language: "es".into(),
+            mic_device: None,
+            auto_copy: true,
+            auto_paste: true,
+            stream_chunks: true,
+            trim_silence: true,
+            local_model: "small".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Appearance {
+    /// "plum" (Ciruela) | "sand" (Arena) | "night" (Azul noche) | "forest" (Bosque)
+    /// | "graphite" (Grafito) | "slate" (Pizarra)
+    pub theme: String,
+    /// Absolute path of a custom background image.
+    pub custom_background: Option<String>,
+    /// "animated" | "metallic" | "realistic" | "pill"
+    pub folder_model: String,
+    /// HEX tint, `None` = model original color.
+    pub folder_color: Option<String>,
+    /// 0.6 ..= 1.25
+    pub folder_scale: f64,
+    /// "right" | "left" | "top" | "bottom"
+    pub controls_position: String,
+    /// "wave" | "stairs"
+    pub papers_motion: String,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            theme: "plum".into(),
+            custom_background: None,
+            folder_model: "animated".into(),
+            folder_color: None,
+            folder_scale: 1.0,
+            controls_position: "right".into(),
+            papers_motion: "wave".into(),
+        }
+    }
+}
+
+/// Accelerators use `Mod+Mod+Code` with KeyboardEvent.code names, e.g.
+/// `Alt+Shift+Space`, `Ctrl+Alt+KeyD`, `F9`, `PrintScreen`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Hotkeys {
+    pub dictation: String,
+    pub capture: String,
+    pub record: String,
+    pub clipboard: String,
+    pub replay: String,
+    /// Plain PrintScreen opens CaptionTool capture (Windows snip stays on Win+Shift+S).
+    pub print_screen_takeover: bool,
+}
+
+impl Default for Hotkeys {
+    fn default() -> Self {
+        Self {
+            dictation: "Alt+Shift+Space".into(),
+            capture: "Alt+Shift+KeyS".into(),
+            record: "Alt+Shift+KeyR".into(),
+            clipboard: "Alt+Shift+KeyV".into(),
+            replay: "Alt+Shift+KeyB".into(),
+            print_screen_takeover: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CaptureSettings {
+    pub copy_on_release: bool,
+    pub selection_color: String,
+    /// "none" | "mic" | "system" | "both"
+    pub video_audio: String,
+    pub video_mic_device: Option<String>,
+    pub video_system_device: Option<String>,
+    /// 24 | 30 | 60
+    pub video_fps: u32,
+    pub video_show_cursor: bool,
+    /// Last folder used by "Guardar".
+    pub last_save_dir: Option<String>,
+}
+
+impl Default for CaptureSettings {
+    fn default() -> Self {
+        Self {
+            copy_on_release: false,
+            selection_color: "#ffffff".into(),
+            video_audio: "mic".into(),
+            video_mic_device: None,
+            video_system_device: None,
+            video_fps: 30,
+            video_show_cursor: true,
+            last_save_dir: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ReplaySettings {
+    pub enabled: bool,
+    /// `None` = Videos/CaptionTool/Replays
+    pub folder: Option<String>,
+    /// 5 ..= 600
+    pub duration_secs: u32,
+    /// "none" | "system" | "mic" | "both"
+    pub audio: String,
+}
+
+impl Default for ReplaySettings {
+    fn default() -> Self {
+        Self { enabled: false, folder: None, duration_secs: 30, audio: "system".into() }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Sounds {
+    pub enabled: bool,
+    /// Sound pair id from `src/shared/sounds.ts`.
+    pub pair: String,
+    /// 0.0 ..= 1.0
+    pub volume: f64,
+}
+
+impl Default for Sounds {
+    fn default() -> Self {
+        Self { enabled: true, pair: "original".into(), volume: 0.6 }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ClipboardSettings {
+    pub incognito: bool,
+    /// "never" | "24h" | "48h" | "7d" | "30d"
+    pub retention: String,
+    pub clear_on_restart: bool,
+    /// 50 ..= 5000
+    pub max_items: u32,
+    /// HEX, `None` = theme surface.
+    pub panel_color: Option<String>,
+    pub transcribe_video_voice: bool,
+    pub include_transcript_on_copy: bool,
+}
+
+impl Default for ClipboardSettings {
+    fn default() -> Self {
+        Self {
+            incognito: false,
+            retention: "7d".into(),
+            clear_on_restart: false,
+            max_items: 500,
+            panel_color: None,
+            transcribe_video_voice: false,
+            include_transcript_on_copy: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AppSettings {
+    pub autostart: bool,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self { autostart: true }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Updates {
+    pub auto_check: bool,
+}
+
+impl Default for Updates {
+    fn default() -> Self {
+        Self { auto_check: true }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Dev {
+    /// Hidden prototypes mode (Apariencia).
+    pub prototypes: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct UiState {
+    pub sidebar_collapsed: bool,
+    /// Floating dictation folder position (physical px, virtual desktop).
+    pub folder_pos: Option<(i32, i32)>,
+    /// Capture tools bar orientation: "vertical" | "horizontal".
+    pub capture_toolbar_orientation: Option<String>,
+    pub capture_color: Option<String>,
+    pub capture_stroke: Option<f64>,
+}
+
+// ------------------------------------------------------------ validation ----
+
+fn one_of(v: &mut String, allowed: &[&str], default: &str) {
+    if !allowed.contains(&v.as_str()) {
+        *v = default.to_string();
+    }
+}
+
+fn hex_or_none(v: &mut Option<String>) {
+    if let Some(s) = v {
+        if !is_hex_color(s) {
+            *v = None;
+        }
+    }
+}
+
+pub fn is_hex_color(s: &str) -> bool {
+    let s = s.strip_prefix('#').unwrap_or("");
+    (s.len() == 6 || s.len() == 8) && s.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+impl Settings {
+    /// Clamp every field into its valid domain. Idempotent.
+    pub fn normalized(mut self) -> Self {
+        let d = Settings::default();
+        self.version = SETTINGS_VERSION;
+        one_of(&mut self.ui_language, &["es", "en"], "es");
+
+        let t = &mut self.transcription;
+        one_of(&mut t.engine, &["groq", "local"], "groq");
+        one_of(&mut t.groq_model, &["whisper-large-v3-turbo", "whisper-large-v3"], "whisper-large-v3-turbo");
+        one_of(&mut t.language, &["es", "en", "pt", "auto"], "es");
+        one_of(&mut t.local_model, &["base", "small", "large-v3-turbo"], "small");
+
+        let a = &mut self.appearance;
+        one_of(&mut a.theme, &["plum", "sand", "night", "forest", "graphite", "slate"], "plum");
+        one_of(&mut a.folder_model, &["animated", "metallic", "realistic", "pill"], "animated");
+        one_of(&mut a.controls_position, &["right", "left", "top", "bottom"], "right");
+        one_of(&mut a.papers_motion, &["wave", "stairs"], "wave");
+        hex_or_none(&mut a.folder_color);
+        if !a.folder_scale.is_finite() {
+            a.folder_scale = 1.0;
+        }
+        a.folder_scale = a.folder_scale.clamp(0.6, 1.25);
+
+        let c = &mut self.capture;
+        if !is_hex_color(&c.selection_color) {
+            c.selection_color = d.capture.selection_color.clone();
+        }
+        one_of(&mut c.video_audio, &["none", "mic", "system", "both"], "mic");
+        if ![24, 30, 60].contains(&c.video_fps) {
+            c.video_fps = 30;
+        }
+
+        let r = &mut self.replay;
+        r.duration_secs = r.duration_secs.clamp(5, 600);
+        one_of(&mut r.audio, &["none", "system", "mic", "both"], "system");
+
+        let s = &mut self.sounds;
+        if !s.volume.is_finite() {
+            s.volume = 0.6;
+        }
+        s.volume = s.volume.clamp(0.0, 1.0);
+
+        let cb = &mut self.clipboard;
+        one_of(&mut cb.retention, &["never", "24h", "48h", "7d", "30d"], "7d");
+        cb.max_items = cb.max_items.clamp(50, 5000);
+        hex_or_none(&mut cb.panel_color);
+
+        if let Some(o) = &mut self.ui_state.capture_toolbar_orientation {
+            if o != "vertical" && o != "horizontal" {
+                *o = "vertical".into();
+            }
+        }
+        self
+    }
+}
+
+// --------------------------------------------------------------- merging ----
+
+/// RFC 7386 JSON merge patch: objects merge recursively, `null` clears.
+pub fn merge_patch(target: &mut Value, patch: &Value) {
+    match patch {
+        Value::Object(p) => {
+            if !target.is_object() {
+                *target = Value::Object(Default::default());
+            }
+            let t = target.as_object_mut().expect("object");
+            for (k, v) in p {
+                if v.is_null() {
+                    // Clearing an Option field: keep the key with null so serde
+                    // sets None instead of falling back to a non-None default.
+                    t.insert(k.clone(), Value::Null);
+                } else {
+                    merge_patch(t.entry(k.clone()).or_insert(Value::Null), v);
+                }
+            }
+        }
+        _ => *target = patch.clone(),
+    }
+}
+
+/// Apply a patch to settings and return the normalized result.
+pub fn apply_patch(current: &Settings, patch: &Value) -> AppResult<Settings> {
+    if !patch.is_object() {
+        return Err(AppError::bad_args("settings patch must be an object"));
+    }
+    let mut v = serde_json::to_value(current).map_err(AppError::internal)?;
+    merge_patch(&mut v, patch);
+    let next: Settings = serde_json::from_value(v).map_err(AppError::bad_args)?;
+    Ok(next.normalized())
+}
+
+/// Parse a settings file body, tolerating older/newer versions.
+pub fn parse(body: &str) -> anyhow::Result<Settings> {
+    let raw: Value = serde_json::from_str(body)?;
+    let migrated = migrate(raw);
+    Ok(serde_json::from_value::<Settings>(migrated)?.normalized())
+}
+
+/// Version migrations. v0 (no version) → v1 is structural identity.
+fn migrate(raw: Value) -> Value {
+    // Future migrations go here, keyed on raw["version"].
+    raw
+}
+
+// ----------------------------------------------------------------- store ----
+
+pub struct SettingsState {
+    inner: RwLock<Settings>,
+    tx: watch::Sender<Settings>,
+}
+
+fn write_atomic(path: &Path, s: &Settings) -> std::io::Result<()> {
+    let tmp = path.with_extension("json.tmp");
+    let body = serde_json::to_vec_pretty(s).map_err(std::io::Error::other)?;
+    std::fs::write(&tmp, body)?;
+    std::fs::rename(&tmp, path)
+}
+
+/// Load from disk (or defaults) and register the store. Call once at startup.
+pub fn init(app: &AppHandle) -> Settings {
+    let path = crate::paths::settings_file(app);
+    let settings = match std::fs::read_to_string(&path) {
+        Ok(body) => match parse(&body) {
+            Ok(s) => s,
+            Err(e) => {
+                let backup = path.with_file_name(format!("settings.corrupt-{}.json", chrono::Local::now().format("%Y%m%d%H%M%S")));
+                let _ = std::fs::rename(&path, &backup);
+                log::error!("settings file unreadable ({e}); backed up to {}", backup.display());
+                Settings::default()
+            }
+        },
+        Err(_) => Settings::default(),
+    };
+    if let Err(e) = write_atomic(&path, &settings) {
+        log::warn!("could not write settings: {e}");
+    }
+    let (tx, _rx) = watch::channel(settings.clone());
+    app.manage(SettingsState { inner: RwLock::new(settings.clone()), tx });
+    settings
+}
+
+/// Current settings snapshot.
+pub fn get(app: &AppHandle) -> Settings {
+    app.state::<SettingsState>().inner.read().clone()
+}
+
+/// Subscribe to changes (Rust side). The receiver yields full snapshots.
+pub fn subscribe(app: &AppHandle) -> watch::Receiver<Settings> {
+    app.state::<SettingsState>().tx.subscribe()
+}
+
+/// Apply a merge patch, persist, broadcast. Returns the new settings.
+pub fn update(app: &AppHandle, patch: &Value) -> AppResult<Settings> {
+    let state = app.state::<SettingsState>();
+    let next = {
+        let mut guard = state.inner.write();
+        let next = apply_patch(&guard, patch)?;
+        if next == *guard {
+            return Ok(next);
+        }
+        write_atomic(&crate::paths::settings_file(app), &next)?;
+        *guard = next.clone();
+        next
+    };
+    let _ = state.tx.send(next.clone());
+    let _ = app.emit(EVENT_CHANGED, &next);
+    Ok(next)
+}
+
+/// Convenience: mutate with a closure (Rust callers).
+pub fn mutate(app: &AppHandle, f: impl FnOnce(&mut Settings)) -> AppResult<Settings> {
+    let mut s = get(app);
+    f(&mut s);
+    let patch = serde_json::to_value(&s).map_err(AppError::internal)?;
+    update(app, &patch)
+}
+
+pub async fn rpc(app: &AppHandle, method: &str, args: Value) -> AppResult<Value> {
+    match method {
+        "get" => crate::error::ok(get(app)),
+        "update" => crate::error::ok(update(app, &args)?),
+        "defaults" => crate::error::ok(Settings::default()),
+        _ => Err(AppError::unknown_method("settings", method)),
+    }
+}
+
+// ----------------------------------------------------------------- tests ----
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn missing_fields_take_defaults() {
+        let s = parse(r#"{"transcription":{"language":"en"}}"#).unwrap();
+        assert_eq!(s.transcription.language, "en");
+        assert_eq!(s.transcription.engine, "groq");
+        assert_eq!(s.hotkeys, Hotkeys::default());
+        assert_eq!(s.version, SETTINGS_VERSION);
+    }
+
+    #[test]
+    fn unknown_fields_are_ignored() {
+        let s = parse(r#"{"someFutureThing":true,"appearance":{"theme":"forest","x":1}}"#).unwrap();
+        assert_eq!(s.appearance.theme, "forest");
+    }
+
+    #[test]
+    fn invalid_values_are_normalized() {
+        let s = parse(r#"{"appearance":{"theme":"neon","folderScale":4.0,"folderColor":"red"},"replay":{"durationSecs":1},"sounds":{"volume":-3}}"#).unwrap();
+        assert_eq!(s.appearance.theme, "plum");
+        assert_eq!(s.appearance.folder_scale, 1.25);
+        assert_eq!(s.appearance.folder_color, None);
+        assert_eq!(s.replay.duration_secs, 5);
+        assert_eq!(s.sounds.volume, 0.0);
+    }
+
+    #[test]
+    fn patch_merges_nested_and_clears_with_null() {
+        let mut base = Settings::default();
+        base.appearance.folder_color = Some("#aa00ff".into());
+        let next = apply_patch(&base, &json!({"appearance":{"folderColor":null,"theme":"night"}})).unwrap();
+        assert_eq!(next.appearance.folder_color, None);
+        assert_eq!(next.appearance.theme, "night");
+        assert_eq!(next.appearance.folder_model, "animated");
+        assert_eq!(next.transcription, base.transcription);
+    }
+
+    #[test]
+    fn patch_rejects_wrong_types() {
+        let base = Settings::default();
+        assert!(apply_patch(&base, &json!({"replay":{"durationSecs":"long"}})).is_err());
+        assert!(apply_patch(&base, &json!([1, 2])).is_err());
+    }
+
+    #[test]
+    fn hex_color_check() {
+        assert!(is_hex_color("#ffffff"));
+        assert!(is_hex_color("#FFAA0080"));
+        assert!(!is_hex_color("ffffff"));
+        assert!(!is_hex_color("#fff"));
+        assert!(!is_hex_color("#gggggg"));
+    }
+}
+
+/// Settings are written synchronously on every update; nothing is buffered.
+/// Kept as an explicit call site before exit/restart/update.
+pub fn flush(_app: &AppHandle) {}

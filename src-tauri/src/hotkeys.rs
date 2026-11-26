@@ -1,0 +1,386 @@
+//! Global hotkeys (S11): five actions, validation rules, suspension while the
+//! user edits a hotkey, and the PrintScreen takeover.
+
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::Arc;
+use tauri::AppHandle;
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
+use crate::error::{args, ok, AppError, AppResult};
+use crate::platform;
+use crate::settings::{self, Hotkeys};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Action {
+    Dictation,
+    Capture,
+    Record,
+    Clipboard,
+    Replay,
+}
+
+impl Action {
+    pub const ALL: [Action; 5] = [Action::Dictation, Action::Capture, Action::Record, Action::Clipboard, Action::Replay];
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            Action::Dictation => "dictado",
+            Action::Capture => "captura de imagen",
+            Action::Record => "grabación de pantalla",
+            Action::Clipboard => "portapapeles",
+            Action::Replay => "grabación hacia atrás",
+        }
+    }
+
+    fn get(&self, h: &Hotkeys) -> String {
+        match self {
+            Action::Dictation => h.dictation.clone(),
+            Action::Capture => h.capture.clone(),
+            Action::Record => h.record.clone(),
+            Action::Clipboard => h.clipboard.clone(),
+            Action::Replay => h.replay.clone(),
+        }
+    }
+
+    fn patch_key(&self) -> &'static str {
+        match self {
+            Action::Dictation => "dictation",
+            Action::Capture => "capture",
+            Action::Record => "record",
+            Action::Clipboard => "clipboard",
+            Action::Replay => "replay",
+        }
+    }
+}
+
+/// shortcut id → action, for the currently registered set.
+static REGISTERED: Mutex<Option<HashMap<u32, Action>>> = Mutex::new(None);
+static SUSPENDED: Mutex<bool> = Mutex::new(false);
+
+// ------------------------------------------------------------ validation ----
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Invalid {
+    pub code: &'static str,
+    pub message: String,
+}
+
+fn invalid(code: &'static str, message: impl Into<String>) -> Invalid {
+    Invalid { code, message: message.into() }
+}
+
+/// Keys that type text: they need Ctrl, Alt or Win so the hotkey never
+/// swallows normal typing.
+fn types_text(code: Code) -> bool {
+    use Code::*;
+    let s = format!("{code:?}");
+    s.starts_with("Key")
+        || s.starts_with("Digit")
+        || matches!(
+            code,
+            Space | Enter | Tab | Backspace | Backquote | Minus | Equal | BracketLeft | BracketRight | Backslash
+                | Semicolon | Quote | Comma | Period | Slash | IntlBackslash
+        )
+}
+
+/// Canonical text form: `Ctrl+Alt+Shift+Super+Code`.
+pub fn canonical(s: &Shortcut) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if s.mods.contains(Modifiers::CONTROL) {
+        parts.push("Ctrl".into());
+    }
+    if s.mods.contains(Modifiers::ALT) {
+        parts.push("Alt".into());
+    }
+    if s.mods.contains(Modifiers::SHIFT) {
+        parts.push("Shift".into());
+    }
+    if s.mods.contains(Modifiers::SUPER) {
+        parts.push("Super".into());
+    }
+    parts.push(format!("{:?}", s.key));
+    parts.join("+")
+}
+
+pub fn parse(accel: &str) -> Result<Shortcut, Invalid> {
+    accel
+        .parse::<Shortcut>()
+        .map_err(|_| invalid("invalid", "Esa combinación no es válida."))
+}
+
+/// Pure checks (no OS registration): format, Escape, modifiers, duplicates.
+pub fn check(action: Action, accel: &str, current: &Hotkeys) -> Result<Shortcut, Invalid> {
+    let sc = parse(accel)?;
+    if sc.key == Code::Escape {
+        return Err(invalid("reserved_escape", "Escape queda reservado para salir."));
+    }
+    let strong = Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER;
+    if types_text(sc.key) && !sc.mods.intersects(strong) {
+        return Err(invalid("needs_modifier", "Agregá Ctrl, Alt o Win para no bloquear la escritura."));
+    }
+    let wanted = canonical(&sc);
+    for other in Action::ALL {
+        if other == action {
+            continue;
+        }
+        if let Ok(o) = parse(&other.get(current)) {
+            if canonical(&o) == wanted {
+                return Err(invalid("duplicate", format!("Ya lo usa el atajo de {}.", other.label())));
+            }
+        }
+    }
+    if current.print_screen_takeover && sc.key == Code::PrintScreen && sc.mods.is_empty() {
+        return Err(invalid("duplicate", "Impr Pant ya abre la captura."));
+    }
+    Ok(sc)
+}
+
+fn busy(app: &AppHandle) -> bool {
+    crate::dictation::is_busy(app) || crate::recording::is_busy(app)
+}
+
+// ---------------------------------------------------------- registration ----
+
+pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri_plugin_global_shortcut::Builder::new()
+        .with_handler(|app: &AppHandle, shortcut, event| {
+            if event.state != ShortcutState::Pressed {
+                return;
+            }
+            let action = REGISTERED.lock().as_ref().and_then(|m| m.get(&shortcut.id()).copied());
+            if let Some(action) = action {
+                let app = app.clone();
+                std::thread::spawn(move || run(&app, action));
+            }
+        })
+        .build()
+}
+
+/// Execute a hotkey action.
+pub fn run(app: &AppHandle, action: Action) {
+    log::info!("hotkey: {action:?}");
+    match action {
+        Action::Dictation => crate::dictation::toggle(app),
+        Action::Capture => crate::capture::start(app, crate::capture::CaptureMode::Image),
+        Action::Record => crate::recording::toggle(app),
+        Action::Clipboard => crate::clipboard::toggle_panel(app),
+        Action::Replay => crate::recording::replay_save(app),
+    }
+}
+
+/// (Re)register every hotkey from settings. Returns per-action errors.
+pub fn register_all(app: &AppHandle) -> Vec<(Action, Invalid)> {
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    let mut map = HashMap::new();
+    let mut errors = Vec::new();
+    if *SUSPENDED.lock() {
+        *REGISTERED.lock() = Some(map);
+        return errors;
+    }
+    let hk = settings::get(app).hotkeys;
+    for action in Action::ALL {
+        let accel = action.get(&hk);
+        if accel.trim().is_empty() {
+            continue;
+        }
+        match parse(&accel) {
+            Ok(sc) => match gs.register(sc) {
+                Ok(()) => {
+                    map.insert(sc.id(), action);
+                }
+                Err(e) => {
+                    log::warn!("hotkey {action:?} {accel}: {e}");
+                    errors.push((action, invalid("in_use", "Otra app ya usa ese atajo.")));
+                }
+            },
+            Err(e) => errors.push((action, e)),
+        }
+    }
+    *REGISTERED.lock() = Some(map);
+    apply_print_screen(app, hk.print_screen_takeover);
+    errors
+}
+
+/// Plain PrintScreen → CaptionTool capture through the keyboard observer.
+/// Windows' own screenshot stays reachable with Win+Shift+S.
+fn apply_print_screen(app: &AppHandle, on: bool) {
+    const VK_SNAPSHOT: u16 = 0x2C;
+    if !on || *SUSPENDED.lock() {
+        platform::kbhook::set_handler("printscreen", None);
+        return;
+    }
+    let app = app.clone();
+    platform::kbhook::set_handler(
+        "printscreen",
+        Some(Arc::new(move |ev: platform::kbhook::KeyEvent| {
+            if ev.vk != VK_SNAPSHOT {
+                return false;
+            }
+            // Ctrl/Alt/Win + PrtSc keep their Windows meaning.
+            let modded = [0x11u16, 0x12, 0x5B, 0x5C].iter().any(|vk| platform::key_down(*vk));
+            if modded {
+                return false;
+            }
+            if ev.down {
+                let app = app.clone();
+                std::thread::spawn(move || run(&app, Action::Capture));
+            }
+            true
+        })),
+    );
+}
+
+/// Try registering a shortcut that is not ours to see whether another app
+/// holds it. Leaves registrations as they were.
+fn in_use_by_other_app(app: &AppHandle, sc: Shortcut) -> bool {
+    let gs = app.global_shortcut();
+    if gs.is_registered(sc) {
+        return false; // ours
+    }
+    match gs.register(sc) {
+        Ok(()) => {
+            let _ = gs.unregister(sc);
+            false
+        }
+        Err(_) => true,
+    }
+}
+
+// ------------------------------------------------------------------ rpc ----
+
+#[derive(Deserialize)]
+struct SetArgs {
+    action: Action,
+    accel: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CheckResult {
+    ok: bool,
+    accel: Option<String>,
+    error: Option<Invalid>,
+}
+
+fn full_check(app: &AppHandle, action: Action, accel: &str) -> Result<String, Invalid> {
+    if busy(app) {
+        return Err(invalid("busy_recording", "Terminá la grabación para cambiar los atajos."));
+    }
+    let sc = check(action, accel, &settings::get(app).hotkeys)?;
+    if !platform::key_exists(&format!("{:?}", sc.key)) {
+        return Err(invalid("missing_key", "Esa tecla no existe en tu teclado."));
+    }
+    if in_use_by_other_app(app, sc) {
+        return Err(invalid("in_use", "Otra app ya usa ese atajo."));
+    }
+    Ok(canonical(&sc))
+}
+
+pub async fn rpc(app: &AppHandle, method: &str, a: Value) -> AppResult<Value> {
+    match method {
+        "validate" => {
+            let a: SetArgs = args(a)?;
+            match full_check(app, a.action, &a.accel) {
+                Ok(accel) => ok(CheckResult { ok: true, accel: Some(accel), error: None }),
+                Err(e) => ok(CheckResult { ok: false, accel: None, error: Some(e) }),
+            }
+        }
+        "set" => {
+            let a: SetArgs = args(a)?;
+            match full_check(app, a.action, &a.accel) {
+                Ok(accel) => {
+                    settings::update(app, &serde_json::json!({ "hotkeys": { a.action.patch_key(): accel } }))?;
+                    register_all(app);
+                    ok(CheckResult { ok: true, accel: Some(accel), error: None })
+                }
+                Err(e) => ok(CheckResult { ok: false, accel: None, error: Some(e) }),
+            }
+        }
+        // While a hotkey field is being edited, release ours so the user can
+        // press the current combination.
+        "suspend" => {
+            if busy(app) {
+                return Err(AppError::new("busy_recording", "Terminá la grabación para cambiar los atajos."));
+            }
+            *SUSPENDED.lock() = true;
+            register_all(app);
+            ok(true)
+        }
+        "resume" => {
+            *SUSPENDED.lock() = false;
+            let errors = register_all(app);
+            ok(errors.into_iter().map(|(a, e)| serde_json::json!({ "action": a, "error": e })).collect::<Vec<_>>())
+        }
+        "setPrintScreen" => {
+            #[derive(Deserialize)]
+            struct A {
+                enabled: bool,
+            }
+            let a: A = args(a)?;
+            settings::update(app, &serde_json::json!({ "hotkeys": { "printScreenTakeover": a.enabled } }))?;
+            register_all(app);
+            ok(true)
+        }
+        "status" => {
+            let errors = REGISTERED.lock().as_ref().map(|m| m.len()).unwrap_or(0);
+            ok(serde_json::json!({ "suspended": *SUSPENDED.lock(), "registered": errors }))
+        }
+        _ => Err(AppError::unknown_method("hotkeys", method)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escape_is_reserved() {
+        let e = check(Action::Capture, "Ctrl+Escape", &Hotkeys::default()).unwrap_err();
+        assert_eq!(e.code, "reserved_escape");
+    }
+
+    #[test]
+    fn duplicates_are_rejected_in_any_spelling() {
+        let hk = Hotkeys::default(); // capture = Alt+Shift+KeyS
+        let e = check(Action::Dictation, "Shift+Alt+S", &hk).unwrap_err();
+        assert_eq!(e.code, "duplicate");
+        assert!(e.message.contains("captura"));
+        // Same action may keep its own combination.
+        assert!(check(Action::Capture, "Alt+Shift+KeyS", &hk).is_ok());
+    }
+
+    #[test]
+    fn text_keys_need_a_strong_modifier() {
+        let hk = Hotkeys::default();
+        assert_eq!(check(Action::Dictation, "KeyA", &hk).unwrap_err().code, "needs_modifier");
+        assert_eq!(check(Action::Dictation, "Shift+Space", &hk).unwrap_err().code, "needs_modifier");
+        assert!(check(Action::Dictation, "F9", &hk).is_ok());
+        assert!(check(Action::Dictation, "Ctrl+Space", &hk).is_ok());
+    }
+
+    #[test]
+    fn canonical_form_is_stable() {
+        let sc = parse("shift+ctrl+KeyD").unwrap();
+        assert_eq!(canonical(&sc), "Ctrl+Shift+KeyD");
+        assert_eq!(canonical(&parse("Alt+Shift+Space").unwrap()), "Alt+Shift+Space");
+    }
+
+    #[test]
+    fn printscreen_conflicts_with_takeover() {
+        let mut hk = Hotkeys::default();
+        hk.print_screen_takeover = true;
+        assert_eq!(check(Action::Record, "PrintScreen", &hk).unwrap_err().code, "duplicate");
+        assert!(check(Action::Record, "Ctrl+PrintScreen", &hk).is_ok());
+    }
+
+    #[test]
+    fn garbage_is_invalid() {
+        assert_eq!(check(Action::Record, "Ctrl+Nope", &Hotkeys::default()).unwrap_err().code, "invalid");
+    }
+}

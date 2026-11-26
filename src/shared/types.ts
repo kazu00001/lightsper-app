@@ -1,0 +1,273 @@
+// Mirrors src-tauri/src/settings.rs (camelCase). Keep in sync.
+
+export type ThemeId = "plum" | "sand" | "night" | "forest" | "graphite" | "slate";
+export type FolderModel = "animated" | "metallic" | "realistic" | "pill";
+export type ControlsPosition = "right" | "left" | "top" | "bottom";
+export type PapersMotion = "wave" | "stairs";
+export type AudioSource = "none" | "mic" | "system" | "both";
+
+export interface Settings {
+  version: number;
+  uiLanguage: "es" | "en";
+  onboardingDone: boolean;
+  transcription: {
+    engine: "groq" | "local";
+    groqModel: "whisper-large-v3-turbo" | "whisper-large-v3";
+    language: "es" | "en" | "pt" | "auto";
+    micDevice: string | null;
+    autoCopy: boolean;
+    autoPaste: boolean;
+    streamChunks: boolean;
+    trimSilence: boolean;
+    localModel: "base" | "small" | "large-v3-turbo";
+  };
+  appearance: {
+    theme: ThemeId;
+    customBackground: string | null;
+    folderModel: FolderModel;
+    folderColor: string | null;
+    folderScale: number;
+    controlsPosition: ControlsPosition;
+    papersMotion: PapersMotion;
+  };
+  hotkeys: {
+    dictation: string;
+    capture: string;
+    record: string;
+    clipboard: string;
+    replay: string;
+    printScreenTakeover: boolean;
+  };
+  capture: {
+    copyOnRelease: boolean;
+    selectionColor: string;
+    videoAudio: AudioSource;
+    videoMicDevice: string | null;
+    videoSystemDevice: string | null;
+    videoFps: 24 | 30 | 60;
+    videoShowCursor: boolean;
+    lastSaveDir: string | null;
+  };
+  replay: {
+    enabled: boolean;
+    folder: string | null;
+    durationSecs: number;
+    audio: AudioSource;
+  };
+  sounds: { enabled: boolean; pair: string; volume: number };
+  clipboard: {
+    incognito: boolean;
+    retention: "never" | "24h" | "48h" | "7d" | "30d";
+    clearOnRestart: boolean;
+    maxItems: number;
+    panelColor: string | null;
+    transcribeVideoVoice: boolean;
+    includeTranscriptOnCopy: boolean;
+  };
+  app: { autostart: boolean };
+  updates: { autoCheck: boolean };
+  dev: { prototypes: boolean };
+  uiState: {
+    sidebarCollapsed: boolean;
+    folderPos: [number, number] | null;
+    captureToolbarOrientation: "vertical" | "horizontal" | null;
+    captureColor: string | null;
+    captureStroke: number | null;
+  };
+}
+
+export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object | null ? DeepPartial<T[K]> | null : T[K] };
+
+export interface AppError {
+  code: string;
+  message: string;
+  detail?: string;
+}
+
+export type StatusLabel = "ready" | "recording" | "paused" | "transcribing" | "video";
+
+export interface AppStatus {
+  dictation: "idle" | "recording" | "paused" | "transcribing";
+  video: boolean;
+  replay: boolean;
+  label: StatusLabel;
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface MonitorInfo {
+  id: string;
+  name: string;
+  rect: Rect;
+  work: Rect;
+  scale: number;
+  primary: boolean;
+  index: number;
+}
+
+export interface AudioDevice {
+  id: string;
+  name: string;
+  isDefault: boolean;
+}
+
+export interface MediaItem {
+  id: string;
+  kind: "image" | "video";
+  path: string;
+  thumb: string;
+  createdAt: number;
+  width: number;
+  height: number;
+  durationMs: number;
+  transcript: string | null;
+  hasAudio: boolean;
+  missing: boolean;
+}
+
+export interface UpdateState {
+  phase:
+    | "idle"
+    | "unconfigured"
+    | "checking"
+    | "upToDate"
+    | "available"
+    | "downloading"
+    | "verifying"
+    | "installing"
+    | "error";
+  currentVersion: string;
+  version: string | null;
+  notes: string | null;
+  date: string | null;
+  progress: number | null;
+  error: string | null;
+  checkedAt: number | null;
+}
+
+export interface LogLine {
+  ts: number;
+  level: string;
+  target: string;
+  message: string;
+}
+
+export type HotkeyAction = "dictation" | "capture" | "record" | "clipboard" | "replay";
+
+export interface HotkeyCheck {
+  ok: boolean;
+  accel: string | null;
+  error: { code: string; message: string } | null;
+}
+
+// ------------------------------------------------------------ dictation ----
+
+export type DictationPhase = "idle" | "recording" | "paused" | "transcribing" | "done" | "error";
+
+export interface DictationState {
+  phase: DictationPhase;
+  elapsedMs: number;
+  muted: boolean;
+  /** Last result text (phase "done"). */
+  text: string | null;
+  /** Error (phase "error"). */
+  error: AppError | null;
+  sessionId: string | null;
+}
+
+export interface TranscriptItem {
+  id: string;
+  text: string;
+  createdAt: number;
+  durationMs: number;
+  engine: string;
+  sessionId: string | null;
+}
+
+export interface DictRule {
+  id: string;
+  from: string;
+  to: string;
+  enabled: boolean;
+}
+
+export interface PendingAudio {
+  sessionId: string;
+  path: string;
+  createdAt: number;
+  durationMs: number;
+  error: string | null;
+}
+
+export interface LocalModelStatus {
+  installed: boolean;
+  model: string;
+  sizeBytes: number;
+  installing: boolean;
+  progress: number | null;
+  error: string | null;
+}
+
+// ------------------------------------------------------------ recording ----
+
+export interface RecordingState {
+  phase: "idle" | "starting" | "recording" | "paused" | "finishing";
+  elapsedMs: number;
+  drawMode: boolean;
+  rect: Rect | null;
+  monitorId: string | null;
+  /** Escape was pressed once; a second press within the window stops. */
+  escArmed: boolean;
+}
+
+export interface PendingVideo {
+  id: string;
+  createdAt: number;
+  segments: number;
+  sizeBytes: number;
+}
+
+export interface ToolStatus {
+  ready: boolean;
+  downloading: boolean;
+  progress: number | null;
+  error: string | null;
+  encoder: string | null;
+}
+
+// ------------------------------------------------------------ clipboard ----
+
+export type ClipKind = "text" | "link" | "image" | "video" | "file";
+
+export interface ClipItem {
+  id: string;
+  kind: ClipKind;
+  /** Text content, link URL, or file name list for files. */
+  text: string | null;
+  /** Absolute file paths (images are stored as PNG files). */
+  paths: string[];
+  /** `http://ct.localhost/clipboard/thumb/<id>` or null. */
+  thumbUrl: string | null;
+  createdAt: number;
+  lastUsedAt: number;
+  pinned: boolean;
+  sourceApp: string | null;
+  sizeBytes: number;
+  width: number | null;
+  height: number | null;
+  transcript: string | null;
+}
+
+export interface ShelfItem {
+  id: string;
+  kind: "file" | "text" | "image";
+  text: string | null;
+  path: string | null;
+  name: string;
+  addedAt: number;
+}

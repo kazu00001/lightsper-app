@@ -1,0 +1,3 @@
+[build]
+# The session folder path is long; keep build artifacts under MAX_PATH.
+target-dir = "C:/Users/franc/.cache/ctt"

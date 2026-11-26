@@ -1,0 +1,775 @@
+//! Windows implementation of the platform layer.
+
+#![allow(clippy::missing_safety_doc)]
+
+use super::{Bitmap, MonitorInfo, Rect};
+use anyhow::{anyhow, bail, Result};
+use std::ffi::c_void;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use tauri::{Runtime, WebviewWindow};
+use windows::core::{BOOL, PCWSTR, PWSTR};
+use windows::Win32::Devices::Display::*;
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::DataExchange::*;
+use windows::Win32::System::Memory::*;
+use windows::Win32::System::Ole::{CF_DIBV5, CF_HDROP, CF_UNICODETEXT};
+use windows::Win32::System::Threading::*;
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Shell::{ShellExecuteW, DROPFILES};
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn from_wide(buf: &[u16]) -> String {
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    String::from_utf16_lossy(&buf[..end])
+}
+
+// ------------------------------------------------------------- monitors ----
+
+fn rect_of(r: &RECT) -> Rect {
+    Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top)
+}
+
+/// GDI device name (`\\.\DISPLAY1`) → friendly monitor name.
+fn friendly_names() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    unsafe {
+        let mut np = 0u32;
+        let mut nm = 0u32;
+        if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut np, &mut nm) != ERROR_SUCCESS {
+            return out;
+        }
+        let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); np as usize];
+        let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); nm as usize];
+        if QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut np, paths.as_mut_ptr(), &mut nm, modes.as_mut_ptr(), None)
+            != ERROR_SUCCESS
+        {
+            return out;
+        }
+        paths.truncate(np as usize);
+        for p in &paths {
+            let mut src = DISPLAYCONFIG_SOURCE_DEVICE_NAME::default();
+            src.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+            src.header.size = std::mem::size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32;
+            src.header.adapterId = p.sourceInfo.adapterId;
+            src.header.id = p.sourceInfo.id;
+            if DisplayConfigGetDeviceInfo(&mut src.header) != 0 {
+                continue;
+            }
+            let mut tgt = DISPLAYCONFIG_TARGET_DEVICE_NAME::default();
+            tgt.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+            tgt.header.size = std::mem::size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32;
+            tgt.header.adapterId = p.targetInfo.adapterId;
+            tgt.header.id = p.targetInfo.id;
+            if DisplayConfigGetDeviceInfo(&mut tgt.header) != 0 {
+                continue;
+            }
+            let gdi = from_wide(&src.viewGdiDeviceName);
+            let name = from_wide(&tgt.monitorFriendlyDeviceName);
+            if !name.trim().is_empty() {
+                out.push((gdi, name));
+            }
+        }
+    }
+    out
+}
+
+unsafe extern "system" fn enum_monitor(hmon: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
+    let list = &mut *(data.0 as *mut Vec<(HMONITOR, MONITORINFOEXW)>);
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+    if GetMonitorInfoW(hmon, &mut info.monitorInfo as *mut MONITORINFO).as_bool() {
+        list.push((hmon, info));
+    }
+    BOOL(1)
+}
+
+pub fn monitors() -> Vec<MonitorInfo> {
+    let mut raw: Vec<(HMONITOR, MONITORINFOEXW)> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(enum_monitor), LPARAM(&mut raw as *mut _ as isize));
+    }
+    let names = friendly_names();
+    let mut out: Vec<MonitorInfo> = raw
+        .iter()
+        .enumerate()
+        .map(|(i, (hmon, info))| {
+            let id = from_wide(&info.szDevice);
+            let mut dx = 96u32;
+            let mut dy = 96u32;
+            unsafe {
+                let _ = GetDpiForMonitor(*hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+            }
+            let name = names
+                .iter()
+                .find(|(g, _)| g.eq_ignore_ascii_case(&id))
+                .map(|(_, n)| n.clone())
+                .unwrap_or_else(|| format!("Pantalla {}", i + 1));
+            MonitorInfo {
+                id,
+                name,
+                rect: rect_of(&info.monitorInfo.rcMonitor),
+                work: rect_of(&info.monitorInfo.rcWork),
+                scale: dx as f64 / 96.0,
+                primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
+                index: i,
+            }
+        })
+        .collect();
+    // Same friendly name twice (two identical monitors) → add the number.
+    let dupes: Vec<String> = out
+        .iter()
+        .filter(|m| out.iter().filter(|o| o.name == m.name).count() > 1)
+        .map(|m| m.name.clone())
+        .collect();
+    for m in out.iter_mut() {
+        if dupes.contains(&m.name) {
+            m.name = format!("{} ({})", m.name, m.index + 1);
+        }
+    }
+    out
+}
+
+pub fn cursor_pos() -> (i32, i32) {
+    let mut p = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut p);
+    }
+    (p.x, p.y)
+}
+
+pub fn virtual_screen() -> Rect {
+    unsafe {
+        Rect::new(
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        )
+    }
+}
+
+// --------------------------------------------------------------- screen ----
+
+/// Grab a rectangle of the screen (physical px) with one BitBlt.
+/// `CAPTUREBLT` includes layered windows (menus, tooltips) like Lightshot.
+pub fn capture_rect(r: Rect) -> Result<Bitmap> {
+    if r.w <= 0 || r.h <= 0 {
+        bail!("empty capture rect");
+    }
+    unsafe {
+        let screen = GetDC(None);
+        if screen.is_invalid() {
+            bail!("GetDC failed");
+        }
+        let mem = CreateCompatibleDC(Some(screen));
+        let mut bmi = BITMAPINFO::default();
+        bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+        bmi.bmiHeader.biWidth = r.w;
+        bmi.bmiHeader.biHeight = -r.h; // top-down
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB.0;
+        let mut bits: *mut c_void = std::ptr::null_mut();
+        let dib = CreateDIBSection(Some(screen), &bmi, DIB_RGB_COLORS, &mut bits, None, 0);
+        let dib = match dib {
+            Ok(d) => d,
+            Err(e) => {
+                let _ = DeleteDC(mem);
+                ReleaseDC(None, screen);
+                bail!("CreateDIBSection: {e}");
+            }
+        };
+        let old = SelectObject(mem, HGDIOBJ(dib.0));
+        let blt = BitBlt(mem, 0, 0, r.w, r.h, Some(screen), r.x, r.y, SRCCOPY | CAPTUREBLT);
+        let len = (r.w * r.h * 4) as usize;
+        let mut bgra = vec![0u8; len];
+        if blt.is_ok() && !bits.is_null() {
+            std::ptr::copy_nonoverlapping(bits as *const u8, bgra.as_mut_ptr(), len);
+        }
+        SelectObject(mem, old);
+        let _ = DeleteObject(HGDIOBJ(dib.0));
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        blt.map_err(|e| anyhow!("BitBlt: {e}"))?;
+        // GDI leaves alpha at 0; make it opaque.
+        for px in bgra.chunks_exact_mut(4) {
+            px[3] = 255;
+        }
+        Ok(Bitmap { w: r.w as u32, h: r.h as u32, bgra })
+    }
+}
+
+/// Grab the whole virtual desktop in one call — every monitor frozen at the
+/// same instant. Returns the bitmap and its virtual-desktop origin.
+pub fn capture_virtual_screen() -> Result<(Rect, Bitmap)> {
+    let vs = virtual_screen();
+    Ok((vs, capture_rect(vs)?))
+}
+
+// -------------------------------------------------------------- windows ----
+
+pub fn hwnd_of<R: Runtime>(w: &WebviewWindow<R>) -> isize {
+    w.hwnd().map(|h| h.0 as isize).unwrap_or(0)
+}
+
+fn h(v: isize) -> HWND {
+    HWND(v as *mut c_void)
+}
+
+pub fn foreground_window() -> isize {
+    unsafe { GetForegroundWindow().0 as isize }
+}
+
+pub fn window_exists(hwnd: isize) -> bool {
+    hwnd != 0 && unsafe { IsWindow(Some(h(hwnd))).as_bool() }
+}
+
+/// Executable name of the process owning `hwnd`, e.g. `chrome.exe`.
+pub fn window_process_name(hwnd: isize) -> Option<String> {
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h(hwnd), Some(&mut pid));
+        if pid == 0 {
+            return None;
+        }
+        let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = vec![0u16; 1024];
+        let mut size = buf.len() as u32;
+        let res = QueryFullProcessImageNameW(proc, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut size);
+        let _ = CloseHandle(proc);
+        res.ok()?;
+        let full = String::from_utf16_lossy(&buf[..size as usize]);
+        Path::new(&full).file_name().map(|s| s.to_string_lossy().to_string())
+    }
+}
+
+pub fn window_title(hwnd: isize) -> String {
+    unsafe {
+        let mut buf = vec![0u16; 512];
+        let n = GetWindowTextW(h(hwnd), &mut buf);
+        String::from_utf16_lossy(&buf[..n.max(0) as usize])
+    }
+}
+
+fn key_input(vk: VIRTUAL_KEY, up: bool) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    }
+}
+
+fn send(inputs: &[INPUT]) {
+    unsafe {
+        SendInput(inputs, std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+/// Bring `hwnd` to the foreground reliably (works around the foreground lock
+/// without flashing the taskbar or activating menu bars).
+pub fn focus_window(hwnd: isize) -> bool {
+    if !window_exists(hwnd) {
+        return false;
+    }
+    unsafe {
+        let target = h(hwnd);
+        if IsIconic(target).as_bool() {
+            let _ = ShowWindow(target, SW_RESTORE);
+        }
+        if GetForegroundWindow() == target {
+            return true;
+        }
+        let fg = GetForegroundWindow();
+        let fg_thread = GetWindowThreadProcessId(fg, None);
+        let me = GetCurrentThreadId();
+        let attached = fg_thread != 0 && fg_thread != me && AttachThreadInput(me, fg_thread, true).as_bool();
+        let _ = BringWindowToTop(target);
+        let mut ok = SetForegroundWindow(target).as_bool();
+        if attached {
+            let _ = AttachThreadInput(me, fg_thread, false);
+        }
+        if !ok {
+            // Alt + an unassigned key: grants foreground rights without
+            // toggling the target's menu bar (plain Alt would).
+            send(&[
+                key_input(VK_MENU, false),
+                key_input(VIRTUAL_KEY(0xE8), false),
+                key_input(VIRTUAL_KEY(0xE8), true),
+                key_input(VK_MENU, true),
+            ]);
+            ok = SetForegroundWindow(target).as_bool();
+        }
+        ok || GetForegroundWindow() == target
+    }
+}
+
+fn ex_style(hwnd: isize) -> isize {
+    unsafe { GetWindowLongPtrW(h(hwnd), GWL_EXSTYLE) }
+}
+
+fn set_ex_style(hwnd: isize, style: isize) {
+    unsafe {
+        SetWindowLongPtrW(h(hwnd), GWL_EXSTYLE, style);
+    }
+}
+
+/// Clicking the window never steals focus from the app the user is typing in.
+pub fn set_no_activate<R: Runtime>(w: &WebviewWindow<R>, on: bool) {
+    let hwnd = hwnd_of(w);
+    if hwnd == 0 {
+        return;
+    }
+    let s = ex_style(hwnd);
+    let flag = WS_EX_NOACTIVATE.0 as isize;
+    set_ex_style(hwnd, if on { s | flag } else { s & !flag });
+}
+
+/// Hide from Alt+Tab and the taskbar.
+pub fn set_tool_window<R: Runtime>(w: &WebviewWindow<R>) {
+    let hwnd = hwnd_of(w);
+    if hwnd == 0 {
+        return;
+    }
+    let s = ex_style(hwnd);
+    set_ex_style(hwnd, (s | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize));
+}
+
+/// Show topmost without activating (dictation folder, toasts, recording bar).
+pub fn show_no_activate<R: Runtime>(w: &WebviewWindow<R>) {
+    let hwnd = hwnd_of(w);
+    if hwnd == 0 {
+        let _ = w.show();
+        return;
+    }
+    unsafe {
+        let _ = ShowWindow(h(hwnd), SW_SHOWNOACTIVATE);
+        let _ = SetWindowPos(
+            h(hwnd),
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+    }
+}
+
+/// Show, raise and focus one of our windows (capture overlay, panels).
+pub fn show_and_focus<R: Runtime>(w: &WebviewWindow<R>) {
+    let _ = w.show();
+    let hwnd = hwnd_of(w);
+    if hwnd != 0 {
+        focus_window(hwnd);
+    }
+    let _ = w.set_focus();
+}
+
+/// Keep the window out of screenshots and recordings (WDA_EXCLUDEFROMCAPTURE).
+pub fn exclude_from_capture<R: Runtime>(w: &WebviewWindow<R>, on: bool) {
+    let hwnd = hwnd_of(w);
+    if hwnd == 0 {
+        return;
+    }
+    unsafe {
+        let _ = SetWindowDisplayAffinity(h(hwnd), if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE });
+    }
+}
+
+/// Move/resize in physical pixels without activating.
+pub fn set_window_rect<R: Runtime>(w: &WebviewWindow<R>, r: Rect) {
+    let hwnd = hwnd_of(w);
+    if hwnd == 0 {
+        let _ = w.set_position(tauri::PhysicalPosition::new(r.x, r.y));
+        let _ = w.set_size(tauri::PhysicalSize::new(r.w as u32, r.h as u32));
+        return;
+    }
+    unsafe {
+        let _ = SetWindowPos(h(hwnd), None, r.x, r.y, r.w, r.h, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
+// ---------------------------------------------------------------- input ----
+
+const MODIFIERS: [VIRTUAL_KEY; 7] = [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_LMENU, VK_RMENU];
+
+fn modifier_down() -> Option<VIRTUAL_KEY> {
+    MODIFIERS.iter().copied().find(|vk| unsafe { (GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000) != 0 })
+}
+
+/// Wait until the user releases hotkey modifiers (so our Ctrl+V does not
+/// become Ctrl+Alt+Shift+V). Returns false on timeout.
+pub fn wait_modifiers_released(timeout: Duration) -> bool {
+    let start = Instant::now();
+    while modifier_down().is_some() {
+        if start.elapsed() > timeout {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    true
+}
+
+/// Send exactly one Ctrl+V to the focused control.
+pub fn send_paste() {
+    if !wait_modifiers_released(Duration::from_millis(1200)) {
+        // Still held: lift them logically so the paste is a clean Ctrl+V.
+        let ups: Vec<INPUT> = MODIFIERS.iter().map(|vk| key_input(*vk, true)).collect();
+        send(&ups);
+    }
+    send(&[
+        key_input(VK_CONTROL, false),
+        key_input(VK_V, false),
+        key_input(VK_V, true),
+        key_input(VK_CONTROL, true),
+    ]);
+}
+
+/// Virtual key for a KeyboardEvent.code name (the same table global-hotkey uses).
+pub fn vk_for_code(code: &str) -> Option<u16> {
+    let c = code;
+    if let Some(l) = c.strip_prefix("Key") {
+        let ch = l.chars().next()?;
+        if l.len() == 1 && ch.is_ascii_uppercase() {
+            return Some(ch as u16);
+        }
+    }
+    if let Some(d) = c.strip_prefix("Digit") {
+        let n: u16 = d.parse().ok()?;
+        return (n <= 9).then_some(0x30 + n);
+    }
+    if let Some(d) = c.strip_prefix("Numpad") {
+        if let Ok(n) = d.parse::<u16>() {
+            return (n <= 9).then_some(0x60 + n);
+        }
+    }
+    if let Some(f) = c.strip_prefix('F') {
+        if let Ok(n) = f.parse::<u16>() {
+            return (1..=24).contains(&n).then_some(0x70 + n - 1);
+        }
+    }
+    Some(match c {
+        "Space" => 0x20,
+        "Enter" => 0x0D,
+        "Tab" => 0x09,
+        "Backspace" => 0x08,
+        "Delete" => 0x2E,
+        "Insert" => 0x2D,
+        "Home" => 0x24,
+        "End" => 0x23,
+        "PageUp" => 0x21,
+        "PageDown" => 0x22,
+        "ArrowUp" => 0x26,
+        "ArrowDown" => 0x28,
+        "ArrowLeft" => 0x25,
+        "ArrowRight" => 0x27,
+        "PrintScreen" => 0x2C,
+        "ScrollLock" => 0x91,
+        "Pause" => 0x13,
+        "Escape" => 0x1B,
+        "Backquote" => 0xC0,
+        "Minus" => 0xBD,
+        "Equal" => 0xBB,
+        "BracketLeft" => 0xDB,
+        "BracketRight" => 0xDD,
+        "Backslash" => 0xDC,
+        "Semicolon" => 0xBA,
+        "Quote" => 0xDE,
+        "Comma" => 0xBC,
+        "Period" => 0xBE,
+        "Slash" => 0xBF,
+        "IntlBackslash" => 0xE2,
+        "NumpadAdd" => 0x6B,
+        "NumpadSubtract" => 0x6D,
+        "NumpadMultiply" => 0x6A,
+        "NumpadDivide" => 0x6F,
+        "NumpadDecimal" => 0x6E,
+        _ => return None,
+    })
+}
+
+/// Does the current keyboard layout have a physical key for this code's
+/// virtual key? (Layout-dependent keys like Backquote can be missing.)
+pub fn key_exists(code: &str) -> bool {
+    let Some(vk) = vk_for_code(code) else { return false };
+    unsafe {
+        let layout = GetKeyboardLayout(0);
+        MapVirtualKeyExW(vk as u32, MAPVK_VK_TO_VSC, Some(layout)) != 0
+    }
+}
+
+/// Is a physical key currently held? (`vk` virtual key code)
+pub fn key_down(vk: u16) -> bool {
+    unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 }
+}
+
+// ------------------------------------------------------------ clipboard ----
+
+fn open_clipboard() -> Result<()> {
+    // Another app may hold the clipboard for a few ms; retry briefly.
+    for _ in 0..25 {
+        if unsafe { OpenClipboard(None) }.is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    bail!("the clipboard is busy")
+}
+
+struct ClipboardGuard;
+
+impl Drop for ClipboardGuard {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseClipboard();
+        }
+    }
+}
+
+fn register_format(name: &str) -> u32 {
+    let w = wide(name);
+    unsafe { RegisterClipboardFormatW(PCWSTR(w.as_ptr())) }
+}
+
+unsafe fn put_bytes(format: u32, bytes: &[u8]) -> Result<()> {
+    let mem = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1))?;
+    let ptr = GlobalLock(mem) as *mut u8;
+    if ptr.is_null() {
+        let _ = GlobalFree(Some(mem));
+        bail!("GlobalLock failed");
+    }
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len());
+    let _ = GlobalUnlock(mem);
+    if SetClipboardData(format, Some(HANDLE(mem.0))).is_err() {
+        let _ = GlobalFree(Some(mem));
+        bail!("SetClipboardData failed for format {format}");
+    }
+    Ok(())
+}
+
+/// Marks content as transient: our own history listener and Windows clipboard
+/// history both skip it (used for paste-and-restore).
+unsafe fn mark_transient() -> Result<()> {
+    put_bytes(register_format("ExcludeClipboardContentFromMonitorProcessing"), &[0])?;
+    put_bytes(register_format("CanIncludeInClipboardHistory"), &0u32.to_le_bytes())?;
+    put_bytes(register_format("CanUploadToCloudClipboard"), &0u32.to_le_bytes())?;
+    Ok(())
+}
+
+fn utf16_bytes(text: &str) -> Vec<u8> {
+    text.encode_utf16().chain(std::iter::once(0)).flat_map(|c| c.to_le_bytes()).collect()
+}
+
+/// Public name of the "transient" marker format (for listeners).
+pub fn transient_format_names() -> [&'static str; 2] {
+    ["ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory"]
+}
+
+pub fn clipboard_set_text(text: &str, transient: bool) -> Result<()> {
+    open_clipboard()?;
+    let _g = ClipboardGuard;
+    unsafe {
+        EmptyClipboard()?;
+        put_bytes(CF_UNICODETEXT.0 as u32, &utf16_bytes(text))?;
+        if transient {
+            mark_transient()?;
+        }
+    }
+    Ok(())
+}
+
+/// DIBV5 bytes (bottom-up, 32 bpp BGRA with alpha mask) for an image.
+fn dibv5(bmp: &Bitmap) -> Vec<u8> {
+    let w = bmp.w as usize;
+    let hgt = bmp.h as usize;
+    let mut header = BITMAPV5HEADER::default();
+    header.bV5Size = std::mem::size_of::<BITMAPV5HEADER>() as u32;
+    header.bV5Width = bmp.w as i32;
+    header.bV5Height = bmp.h as i32; // bottom-up: the most compatible layout
+    header.bV5Planes = 1;
+    header.bV5BitCount = 32;
+    header.bV5Compression = BI_BITFIELDS;
+    header.bV5SizeImage = (w * hgt * 4) as u32;
+    header.bV5RedMask = 0x00FF_0000;
+    header.bV5GreenMask = 0x0000_FF00;
+    header.bV5BlueMask = 0x0000_00FF;
+    header.bV5AlphaMask = 0xFF00_0000;
+    header.bV5CSType = 0x7352_4742; // 'sRGB'
+    header.bV5Intent = 4; // LCS_GM_IMAGES
+    let hsize = std::mem::size_of::<BITMAPV5HEADER>();
+    let mut out = Vec::with_capacity(hsize + w * hgt * 4);
+    let hb = unsafe { std::slice::from_raw_parts(&header as *const _ as *const u8, hsize) };
+    out.extend_from_slice(hb);
+    let stride = w * 4;
+    for row in (0..hgt).rev() {
+        out.extend_from_slice(&bmp.bgra[row * stride..row * stride + stride]);
+    }
+    out
+}
+
+pub fn clipboard_set_image(bmp: &Bitmap, transient: bool) -> Result<()> {
+    let dib = dibv5(bmp);
+    open_clipboard()?;
+    let _g = ClipboardGuard;
+    unsafe {
+        EmptyClipboard()?;
+        put_bytes(CF_DIBV5.0 as u32, &dib)?;
+        if transient {
+            mark_transient()?;
+        }
+    }
+    Ok(())
+}
+
+fn dropfiles(paths: &[PathBuf]) -> Vec<u8> {
+    let header = DROPFILES {
+        pFiles: std::mem::size_of::<DROPFILES>() as u32,
+        pt: POINT::default(),
+        fNC: BOOL(0),
+        fWide: BOOL(1),
+    };
+    let hsize = std::mem::size_of::<DROPFILES>();
+    let mut out = unsafe { std::slice::from_raw_parts(&header as *const _ as *const u8, hsize) }.to_vec();
+    for p in paths {
+        for c in p.as_os_str().to_string_lossy().encode_utf16().chain(std::iter::once(0)) {
+            out.extend_from_slice(&c.to_le_bytes());
+        }
+    }
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out
+}
+
+/// Files on the clipboard (paste in Explorer, chats, mail…), optionally with a
+/// text alternative (video transcript).
+pub fn clipboard_set_files(paths: &[PathBuf], text: Option<&str>, transient: bool) -> Result<()> {
+    if paths.is_empty() {
+        bail!("no files");
+    }
+    let drop = dropfiles(paths);
+    open_clipboard()?;
+    let _g = ClipboardGuard;
+    unsafe {
+        EmptyClipboard()?;
+        put_bytes(CF_HDROP.0 as u32, &drop)?;
+        put_bytes(register_format("Preferred DropEffect"), &1u32.to_le_bytes())?; // DROPEFFECT_COPY
+        if let Some(t) = text.filter(|t| !t.trim().is_empty()) {
+            put_bytes(CF_UNICODETEXT.0 as u32, &utf16_bytes(t))?;
+        }
+        if transient {
+            mark_transient()?;
+        }
+    }
+    Ok(())
+}
+
+/// Copy of the clipboard's HGLOBAL-backed formats (enough to restore text,
+/// images, files, HTML and RTF after a paste).
+pub struct ClipSnapshot(Vec<(u32, Vec<u8>)>);
+
+const SKIP_FORMATS: [u32; 4] = [
+    2,  // CF_BITMAP (GDI handle, synthesized from DIB)
+    3,  // CF_METAFILEPICT
+    14, // CF_ENHMETAFILE
+    9,  // CF_PALETTE
+];
+
+pub fn clipboard_snapshot() -> Option<ClipSnapshot> {
+    open_clipboard().ok()?;
+    let _g = ClipboardGuard;
+    let mut out = Vec::new();
+    unsafe {
+        let has_v5 = IsClipboardFormatAvailable(CF_DIBV5.0 as u32).is_ok();
+        let mut fmt = 0u32;
+        loop {
+            fmt = EnumClipboardFormats(fmt);
+            if fmt == 0 {
+                break;
+            }
+            // Skip GDI-handle formats and the DIB that Windows synthesizes
+            // from DIBV5 (restoring both would duplicate the image).
+            if SKIP_FORMATS.contains(&fmt) || (fmt == 8 && has_v5) {
+                continue;
+            }
+            let Ok(handle) = GetClipboardData(fmt) else { continue };
+            let mem = HGLOBAL(handle.0);
+            let size = GlobalSize(mem);
+            if size == 0 || size > 256 * 1024 * 1024 {
+                continue;
+            }
+            let ptr = GlobalLock(mem) as *const u8;
+            if ptr.is_null() {
+                continue;
+            }
+            let bytes = std::slice::from_raw_parts(ptr, size).to_vec();
+            let _ = GlobalUnlock(mem);
+            out.push((fmt, bytes));
+        }
+    }
+    Some(ClipSnapshot(out))
+}
+
+/// Put a snapshot back. Restored content is marked transient so it does not
+/// re-enter the clipboard history as a "new" item.
+pub fn clipboard_restore(snap: &ClipSnapshot) -> Result<()> {
+    open_clipboard()?;
+    let _g = ClipboardGuard;
+    unsafe {
+        EmptyClipboard()?;
+        for (fmt, bytes) in &snap.0 {
+            let _ = put_bytes(*fmt, bytes);
+        }
+        mark_transient()?;
+    }
+    Ok(())
+}
+
+pub fn clipboard_sequence() -> u32 {
+    unsafe { GetClipboardSequenceNumber() }
+}
+
+// ---------------------------------------------------------------- shell ----
+
+fn shell_execute(verb: &str, file: &Path) -> Result<()> {
+    let v = wide(verb);
+    let f = wide(&file.to_string_lossy());
+    let r = unsafe { ShellExecuteW(None, PCWSTR(v.as_ptr()), PCWSTR(f.as_ptr()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+    if (r.0 as isize) <= 32 {
+        bail!("ShellExecute {verb} failed ({})", r.0 as isize);
+    }
+    Ok(())
+}
+
+pub fn open_path(path: &Path) -> Result<()> {
+    shell_execute("open", path)
+}
+
+/// Open Explorer with the file selected.
+pub fn reveal_path(path: &Path) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    if path.is_dir() {
+        return open_path(path);
+    }
+    std::process::Command::new("explorer.exe")
+        .raw_arg(format!("/select,\"{}\"", path.display()))
+        .spawn()?;
+    Ok(())
+}
+
+/// Send an image/document to the default print dialog.
+pub fn print_file(path: &Path) -> Result<()> {
+    shell_execute("print", path)
+}

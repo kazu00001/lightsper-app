@@ -1,0 +1,61 @@
+//! Audio device lists (cpal). Inputs = microphones, outputs = devices whose
+//! sound can be recorded through WASAPI loopback ("sonido del sistema").
+
+use cpal::traits::{DeviceTrait, HostTrait};
+use serde::Serialize;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDevice {
+    /// Device name; also the id stored in settings.
+    pub id: String,
+    pub name: String,
+    pub is_default: bool,
+}
+
+fn list(devices: impl Iterator<Item = cpal::Device>, default_name: Option<String>) -> Vec<AudioDevice> {
+    let mut out: Vec<AudioDevice> = devices
+        .filter_map(|d| d.name().ok())
+        .map(|name| AudioDevice { is_default: Some(&name) == default_name.as_ref(), id: name.clone(), name })
+        .collect();
+    out.dedup_by(|a, b| a.id == b.id);
+    out
+}
+
+pub fn list_inputs() -> Vec<AudioDevice> {
+    let host = cpal::default_host();
+    let default = host.default_input_device().and_then(|d| d.name().ok());
+    host.input_devices().map(|it| list(it, default)).unwrap_or_default()
+}
+
+pub fn list_outputs() -> Vec<AudioDevice> {
+    let host = cpal::default_host();
+    let default = host.default_output_device().and_then(|d| d.name().ok());
+    host.output_devices().map(|it| list(it, default)).unwrap_or_default()
+}
+
+/// Resolve a stored device name to an input device (fallback: default).
+pub fn input_device(name: Option<&str>) -> Option<cpal::Device> {
+    let host = cpal::default_host();
+    if let Some(n) = name {
+        if let Ok(mut it) = host.input_devices() {
+            if let Some(d) = it.find(|d| d.name().map(|x| x == n).unwrap_or(false)) {
+                return Some(d);
+            }
+        }
+    }
+    host.default_input_device()
+}
+
+/// Resolve a stored device name to an output device (fallback: default).
+pub fn output_device(name: Option<&str>) -> Option<cpal::Device> {
+    let host = cpal::default_host();
+    if let Some(n) = name {
+        if let Ok(mut it) = host.output_devices() {
+            if let Some(d) = it.find(|d| d.name().map(|x| x == n).unwrap_or(false)) {
+                return Some(d);
+            }
+        }
+    }
+    host.default_output_device()
+}
