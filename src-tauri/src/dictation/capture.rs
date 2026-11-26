@@ -2,24 +2,18 @@
 //!
 //! Latency (S0): the audio thread resolves the device and warms WASAPI at
 //! startup, so opening a stream on the hotkey costs one `build_input_stream`
-//! (~20–50 ms). After a session the stream stays open for `WARM_GRACE` so
-//! back-to-back dictations start instantly, with a 200 ms pre-roll so words
-//! spoken together with the hotkey are kept. The audio callback only copies
-//! samples; all processing happens on the session thread.
+//! (~20–50 ms). The stream is opened when a session starts and closed as soon
+//! as it ends, so the microphone is never live outside a dictation. The audio
+//! callback only copies samples; all processing happens on the session thread.
 
-use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use cpal::traits::{DeviceTrait, StreamTrait};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
-
-/// Keep the stream open this long after a session (instant restart).
-const WARM_GRACE: Duration = Duration::from_secs(20);
-const PREROLL_SECS: f32 = 0.2;
 
 pub struct Shared {
     capturing: AtomicBool,
@@ -28,7 +22,6 @@ pub struct Shared {
     peak_bits: AtomicU32,
     rate: AtomicU32,
     buf: Mutex<Vec<f32>>,
-    preroll: Mutex<VecDeque<f32>>,
     first_sample: Mutex<Option<Instant>>,
     error: Mutex<Option<String>>,
 }
@@ -41,7 +34,6 @@ static SHARED: Lazy<Arc<Shared>> = Lazy::new(|| {
         peak_bits: AtomicU32::new(0),
         rate: AtomicU32::new(48_000),
         buf: Mutex::new(Vec::new()),
-        preroll: Mutex::new(VecDeque::new()),
         first_sample: Mutex::new(None),
         error: Mutex::new(None),
     })
@@ -54,7 +46,7 @@ enum Msg {
         device: Option<String>,
         reply: mpsc::Sender<Result<u32, String>>,
     },
-    /// Session ended: keep the stream warm for a while.
+    /// Session ended: close the stream (microphone off).
     Release,
     /// Device setting changed: drop the cached device and stream.
     Reset,
@@ -77,15 +69,9 @@ fn on_samples(sh: &Shared, mono: &[f32]) {
     if mono.is_empty() {
         return;
     }
+    // Paused, or between end() and the stream closing: discard.
     if !sh.capturing.load(Ordering::Acquire) {
-        let mut p = sh.preroll.lock();
-        if !sh.capturing.load(Ordering::Acquire) {
-            let cap = (sh.rate.load(Ordering::Relaxed) as f32 * PREROLL_SECS) as usize;
-            p.extend(mono.iter().copied());
-            let extra = p.len().saturating_sub(cap);
-            p.drain(..extra);
-            return;
-        }
+        return;
     }
     if !sh.got_first.swap(true, Ordering::AcqRel) {
         *sh.first_sample.lock() = Some(Instant::now());
@@ -166,22 +152,16 @@ fn resolve(name: Option<&str>, cache: &mut Option<(String, cpal::Device)>) -> Op
 fn audio_thread(rx: mpsc::Receiver<Msg>) {
     let mut stream: Option<(cpal::Stream, Option<String>, u32)> = None;
     let mut cache: Option<(String, cpal::Device)> = None;
-    let mut idle_since: Option<Instant> = None;
-    loop {
-        let wait = match (&stream, idle_since) {
-            (Some(_), Some(t)) => WARM_GRACE.saturating_sub(t.elapsed()),
-            _ => Duration::from_secs(3600),
-        };
-        match rx.recv_timeout(wait) {
-            Ok(Msg::Prewarm(name)) => {
+    while let Ok(msg) = rx.recv() {
+        match msg {
+            Msg::Prewarm(name) => {
                 let t0 = Instant::now();
                 if let Some(d) = resolve(name.as_deref(), &mut cache) {
                     let _ = d.default_input_config();
                 }
                 log::info!("mic prewarm in {} ms", t0.elapsed().as_millis());
             }
-            Ok(Msg::Open { device, reply }) => {
-                idle_since = None;
+            Msg::Open { device, reply } => {
                 let healthy = SHARED.error.lock().is_none();
                 if let Some((_, key, rate)) = &stream {
                     if *key == device && healthy {
@@ -212,19 +192,17 @@ fn audio_thread(rx: mpsc::Receiver<Msg>) {
                     }
                 }
             }
-            Ok(Msg::Release) => idle_since = Some(Instant::now()),
-            Ok(Msg::Reset) => {
+            Msg::Release => {
+                // A new session may already be capturing (its Open is queued
+                // right behind this Release): close only when idle.
+                if !SHARED.capturing.load(Ordering::Acquire) {
+                    stream = None;
+                }
+            }
+            Msg::Reset => {
                 stream = None;
                 cache = None;
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                if !SHARED.capturing.load(Ordering::Acquire) && idle_since.map(|t| t.elapsed() >= WARM_GRACE).unwrap_or(false) {
-                    stream = None;
-                    idle_since = None;
-                    SHARED.preroll.lock().clear();
-                }
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
     }
 }
@@ -247,13 +225,8 @@ pub fn begin(device: Option<String>) -> mpsc::Receiver<Result<u32, String>> {
     sh.peak_bits.store(0, Ordering::Relaxed);
     sh.got_first.store(false, Ordering::Relaxed);
     *sh.first_sample.lock() = None;
-    {
-        let mut buf = sh.buf.lock();
-        buf.clear();
-        let mut pre = sh.preroll.lock();
-        buf.extend(pre.drain(..));
-        sh.capturing.store(true, Ordering::Release);
-    }
+    sh.buf.lock().clear();
+    sh.capturing.store(true, Ordering::Release);
     let (tx, rx) = mpsc::channel();
     send(Msg::Open { device, reply: tx });
     rx
@@ -264,8 +237,6 @@ pub fn set_paused(paused: bool) {
     if paused {
         sh.capturing.store(false, Ordering::Release);
     } else {
-        let _g = sh.buf.lock();
-        sh.preroll.lock().clear();
         sh.capturing.store(true, Ordering::Release);
     }
 }
@@ -274,7 +245,7 @@ pub fn set_muted(m: bool) {
     SHARED.muted.store(m, Ordering::Relaxed);
 }
 
-/// Stop capturing (stream stays warm for `WARM_GRACE`).
+/// Stop capturing and close the microphone stream.
 pub fn end() {
     SHARED.capturing.store(false, Ordering::Release);
     send(Msg::Release);
