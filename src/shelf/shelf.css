@@ -1,0 +1,180 @@
+/* Shelf window ("Estante"). Theme variables only. */
+
+.sh {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+
+.sh-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+.sh-title {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: var(--fs-m);
+  color: var(--text);
+}
+.sh-title svg {
+  color: var(--accent);
+  pointer-events: none;
+}
+.sh-count {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  line-height: 18px;
+}
+
+.sh-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.sh-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 6px 0 8px;
+  border-radius: var(--r-m);
+  cursor: grab;
+}
+.sh-item:hover {
+  background: var(--surface-2);
+}
+.sh-item:active {
+  cursor: grabbing;
+}
+.sh-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-s);
+  background: var(--surface-2);
+  color: var(--text-2);
+  overflow: hidden;
+}
+.sh-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  -webkit-user-drag: none;
+}
+.sh-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--fs-s);
+}
+.sh-actions {
+  flex: none;
+  display: flex;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity var(--dur-fast);
+}
+.sh-item:hover .sh-actions,
+.sh-item:focus-within .sh-actions {
+  opacity: 1;
+}
+
+.sh-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 28px 20px;
+  text-align: center;
+  font-size: var(--fs-s);
+  color: var(--text-3);
+}
+.sh-empty strong {
+  color: var(--text);
+  font-size: var(--fs-m);
+}
+.sh-drop {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 6px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--r-l);
+  color: var(--accent);
+}
+
+.sh-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 38px;
+  padding: 0 6px 0 12px;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.sh-hint,
+.sh-error {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sh-error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.sh-overlay {
+  position: absolute;
+  inset: 6px;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: var(--r-l);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+  pointer-events: none;
+  animation: sh-in var(--dur-fast) var(--ease-out);
+}
+@keyframes sh-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sh-overlay {
+    animation: none;
+  }
+  .sh-actions {
+    transition: none;
+  }
+}

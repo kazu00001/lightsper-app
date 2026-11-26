@@ -1,4 +1,5 @@
-// Placeholder entry — replaced by the module owner.
+// Shelf window (label `shelf`): holds files, images and text to drag later.
 import { mount } from "../shared/bootstrap";
+import { Shelf } from "./Shelf";
 
-mount(<div style={{ padding: 24 }}>shelf</div>, { transparent: true });
+void mount(<Shelf />);

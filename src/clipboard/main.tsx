@@ -1,4 +1,5 @@
-// Placeholder entry — replaced by the module owner.
+// Clipboard panel window (label `clipboard`, prewarmed, hides on blur).
 import { mount } from "../shared/bootstrap";
+import { Panel } from "./Panel";
 
-mount(<div style={{ padding: 24 }}>clipboard</div>, { transparent: true });
+void mount(<Panel />);
