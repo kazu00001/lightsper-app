@@ -1,0 +1,430 @@
+/* Capture overlay. Theme colors come from theme.css variables; the scrims
+   and the selection chrome are neutral on purpose (they sit on top of any
+   screenshot), and --cap-sel is the user's selection color from settings.
+   Only transform/opacity animate; nothing runs while idle. */
+
+.cap-root {
+  --cap-scrim: rgba(0, 0, 0, 0.42);
+  --cap-scrim-strong: rgba(0, 0, 0, 0.66);
+  --cap-scrim-light: rgba(0, 0, 0, 0.34);
+  --cap-ink: rgba(0, 0, 0, 0.45);
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.cap-frame {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+.cap-root.is-visible .cap-frame[src] {
+  visibility: visible;
+}
+
+.cap-dim,
+.cap-dim-full,
+.cap-canvas,
+.cap-sel,
+.cap-size,
+.cap-hint,
+.cap-video-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+/* Everything outside the selection is dimmed by one solid spread shadow. */
+.cap-dim {
+  box-shadow: 0 0 0 100000px var(--cap-dim);
+}
+.cap-dim-full {
+  inset: 0;
+  background: var(--cap-dim);
+}
+.cap-dim-full.is-hover {
+  box-shadow: inset 0 0 0 3px var(--cap-sel);
+}
+
+.cap-sel {
+  outline: 1px solid var(--cap-sel);
+  box-shadow: 0 0 0 2px var(--cap-ink);
+}
+.cap-handle {
+  position: absolute;
+  left: -4.5px;
+  top: -4.5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--cap-sel);
+  box-shadow:
+    0 0 0 1px var(--cap-ink),
+    0 1px 3px var(--cap-ink);
+}
+
+.cap-size {
+  padding: 3px 7px;
+  border-radius: var(--r-xs);
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cap-hint {
+  top: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--glass);
+  color: var(--text-2);
+  box-shadow: var(--shadow);
+  font-size: var(--fs-s);
+  white-space: nowrap;
+  animation: cap-fade 180ms var(--ease-out) both;
+}
+.cap-hint--editor {
+  color: var(--text);
+  font-weight: 600;
+}
+.cap-hint-sep {
+  margin: 0 4px;
+  color: var(--text-3);
+}
+.cap-root kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* ------------------------------------------------------------ video picker */
+
+.cap-video-card {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: 440px;
+  padding: 22px 28px 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-l);
+  background: var(--glass);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  text-align: center;
+  animation: cap-fade 200ms var(--ease-out) both;
+}
+.cap-video-title {
+  font-size: var(--fs-xl);
+  font-weight: 650;
+}
+.cap-video-sub {
+  color: var(--text-2);
+}
+.cap-video-name {
+  margin-top: 2px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-s);
+  font-weight: 600;
+}
+.cap-video-keys {
+  margin-top: 4px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+/* --------------------------------------------------------------- text tool */
+
+.cap-text {
+  position: absolute;
+  left: 0;
+  top: 0;
+  min-width: 48px;
+  min-height: 1em;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  outline: 1px dashed var(--cap-sel);
+  background: transparent;
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+  field-sizing: content;
+  cursor: text;
+}
+.cap-text::placeholder {
+  color: inherit;
+  opacity: 0.5;
+}
+
+/* ---------------------------------------------------------------- toolbars */
+
+.cap-dock {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  cursor: default;
+}
+.cap-dock.is-placed {
+  visibility: visible;
+}
+
+.cap-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-m);
+  background: var(--glass);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  animation: cap-in 150ms var(--ease-out) both;
+}
+.cap-bar.is-vertical {
+  flex-direction: column;
+}
+.cap-sep {
+  flex: none;
+  background: var(--line-strong);
+}
+.is-vertical > .cap-sep {
+  width: 20px;
+  height: 1px;
+  margin: 3px 0;
+}
+.is-horizontal > .cap-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 3px;
+}
+
+.cap-grip {
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-xs);
+  color: var(--text-3);
+  cursor: grab;
+}
+.cap-grip:active {
+  cursor: grabbing;
+}
+.is-vertical > .cap-grip {
+  width: 32px;
+  height: 14px;
+}
+.is-horizontal > .cap-grip {
+  width: 14px;
+  height: 32px;
+}
+
+.cap-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.cap-btn:disabled:hover {
+  background: transparent;
+}
+.cap-btn--primary {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.cap-btn--primary:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.cap-rot-45 {
+  transform: rotate(-45deg);
+}
+.cap-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.25),
+    0 0 0 1.5px var(--line-strong);
+}
+.cap-stroke-dot {
+  display: block;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* ----------------------------------------------------------------- popovers */
+
+.cap-pop-anchor {
+  position: relative;
+  display: grid;
+}
+.cap-pop {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-m);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  animation: cap-fade 120ms var(--ease-out) both;
+}
+.cap-pop--left {
+  right: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  flex-direction: column;
+}
+.cap-pop--right {
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  flex-direction: column;
+}
+.cap-pop--top {
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+.cap-pop--bottom {
+  top: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+.cap-pop--grid {
+  display: grid;
+  grid-template-columns: repeat(3, 32px);
+}
+.cap-pop--colors {
+  display: grid;
+  grid-template-columns: repeat(3, 26px);
+  gap: 7px;
+  padding: 9px;
+}
+.cap-color {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+.cap-color.is-active {
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.25),
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--accent);
+}
+.cap-color--custom {
+  overflow: visible;
+  background: conic-gradient(#f33, #fc0, #3c6, #0cf, #36f, #c3f, #f33);
+}
+.cap-color--custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* ----------------------------------------------------------------- tooltips */
+
+[data-tip] {
+  position: relative;
+}
+[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  z-index: 3;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+[data-tip]:hover::after {
+  opacity: 1;
+  transition-delay: 380ms;
+}
+.cap-pop [data-tip]::after,
+.cap-pop-anchor:has(.cap-pop) > [data-tip]::after {
+  display: none;
+}
+[data-tip-side="left"]::after {
+  right: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+[data-tip-side="right"]::after {
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+[data-tip-side="top"]::after {
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+[data-tip-side="bottom"]::after {
+  top: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+@keyframes cap-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+@keyframes cap-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cap-bar,
+  .cap-pop,
+  .cap-hint,
+  .cap-video-card {
+    animation: none;
+  }
+  [data-tip]::after {
+    transition: none;
+  }
+}

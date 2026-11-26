@@ -1,13 +1,40 @@
-//! STUB of the capture module — the public API other modules rely on.
-//! The real module (src/capture/) must keep every signature below.
+//! Capture module (writer A): Lightshot-style screenshots, the image editor
+//! and the "¿Qué querés grabar?" picker for screen recordings.
+//!
+//! Hotkey path (S0, ≤ 120 ms): one BitBlt of the whole virtual desktop →
+//! `capture:begin` to every prewarmed overlay → move + show. Each page then
+//! loads its monitor's crop from `ct://capture/frame/<i>?gen=<n>` (raw BMP,
+//! the fastest format for the webview to decode) and reports `overlayReady`.
+//! Showing before the frame arrives is invisible: until it paints, the
+//! transparent overlay shows the live screen, which is the frozen frame.
+//!
+//! Close path: park the overlays off-screen (synchronous, instant), tell the
+//! pages to clear (`capture:end`), hide once they painted the empty state or
+//! after 100 ms. A cleared page means the next show never flashes the last
+//! capture. Copy/save/print hide first and do the work afterwards.
+//!
+//! Module events (Rust → overlay pages):
+//! - `capture:begin` `Begin` — a session starts on this overlay;
+//! - `capture:end` `{ gen }` — clear and stay idle;
+//! - `capture:claim` `{ gen, monitor }` — another monitor took the selection.
 
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::PathBuf;
-use tauri::{AppHandle, WebviewWindow};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, WebviewWindow};
 
-use crate::error::{AppError, AppResult};
+use crate::error::{args, ok, AppError, AppResult};
+use crate::platform::{self, Bitmap, MonitorInfo, Rect};
 use crate::rpc::ProtoResponse;
+
+mod frame;
+mod output;
+mod overlay;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,38 +45,644 @@ pub enum CaptureMode {
     Video,
 }
 
+const EV_BEGIN: &str = "capture:begin";
+const EV_END: &str = "capture:end";
+const EV_CLAIM: &str = "capture:claim";
+const HIDE_FALLBACK: Duration = Duration::from_millis(100);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Kind {
+    Image,
+    Video,
+    Editor,
+}
+
+struct View {
+    monitor: MonitorInfo,
+    /// Source rect of this view inside the session bitmap.
+    src: Rect,
+}
+
+struct Session {
+    gen: u64,
+    kind: Kind,
+    bitmap: Option<Arc<Bitmap>>,
+    views: Vec<View>,
+    /// Monitor index whose overlay takes keyboard focus.
+    focus: usize,
+    started: Instant,
+    prev_focus: isize,
+    /// Editor mode: the file being edited.
+    source: Option<PathBuf>,
+    visible_logged: bool,
+}
+
+impl Session {
+    fn view(&self, monitor: usize) -> AppResult<&View> {
+        self.views
+            .iter()
+            .find(|v| v.monitor.index == monitor)
+            .ok_or_else(|| AppError::bad_args(format!("no view for monitor {monitor}")))
+    }
+}
+
+static SESSION: Mutex<Option<Session>> = Mutex::new(None);
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Overlays parked off screen while the session lives on (save dialog, flatten).
+static DISMISSED: AtomicBool = AtomicBool::new(false);
+const ESC_GUARD: &str = "capture-esc";
+static GEN: AtomicU64 = AtomicU64::new(0);
+/// Serializes `start` (double hotkey presses arrive on separate threads).
+static STARTING: Mutex<()> = Mutex::new(());
+/// Overlay label → generation it last showed. A delayed hide only runs if
+/// no newer session showed the window meanwhile.
+static SHOWN: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+/// Cached monitor list + the virtual-screen rect it was read for.
+static MONITORS: Mutex<Option<(Rect, Vec<MonitorInfo>)>> = Mutex::new(None);
+
+fn closed() -> AppError {
+    AppError::new("capture_closed", "La captura ya se cerró.")
+}
+
+fn with_session<T>(gen: u64, f: impl FnOnce(&mut Session) -> AppResult<T>) -> AppResult<T> {
+    let mut g = SESSION.lock();
+    match g.as_mut() {
+        Some(s) if s.gen == gen => f(s),
+        _ => Err(closed()),
+    }
+}
+
+/// Monitors, re-read only when the virtual desktop changed (cheap check).
+fn monitors_cached() -> Vec<MonitorInfo> {
+    let vs = platform::virtual_screen();
+    if let Some((r, m)) = MONITORS.lock().as_ref() {
+        if *r == vs && !m.is_empty() {
+            return m.clone();
+        }
+    }
+    let m = platform::monitors();
+    *MONITORS.lock() = Some((vs, m.clone()));
+    m
+}
+
+/// After a session: refresh names/DPI in the background and prewarm
+/// overlays for monitors that appeared.
+fn refresh_monitors_soon(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        let m = platform::monitors();
+        *MONITORS.lock() = Some((platform::virtual_screen(), m.clone()));
+        if ACTIVE.load(Ordering::SeqCst) {
+            return;
+        }
+        for mon in &m {
+            if overlay::get(&app, mon.index).is_none() {
+                overlay::ensure(&app, mon);
+            }
+        }
+    });
+}
+
+// ------------------------------------------------------------ public API ----
+
 /// Create tables, load state. Called once in setup.
 pub fn init(_app: &AppHandle) -> anyhow::Result<()> {
     Ok(())
 }
 
 /// Create the hidden overlay windows (one per monitor) so the first capture is instant.
-pub fn prewarm(_app: &AppHandle) {}
+pub fn prewarm(app: &AppHandle) {
+    let t = Instant::now();
+    let mons = monitors_cached();
+    for m in &mons {
+        overlay::ensure(app, m);
+    }
+    log::info!("capture: {} overlays prewarmed in {} ms", mons.len(), t.elapsed().as_millis());
+}
 
 /// Freeze every monitor and show the selection overlay.
-pub fn start(app: &AppHandle, _mode: CaptureMode) {
-    crate::toast::error(app, "La captura no está disponible en esta compilación.");
+pub fn start(app: &AppHandle, mode: CaptureMode) {
+    let Some(_guard) = STARTING.try_lock() else { return };
+    if ACTIVE.load(Ordering::SeqCst) {
+        refocus(app);
+        return;
+    }
+    let t0 = Instant::now();
+    let prev = platform::foreground_window();
+    let mons = monitors_cached();
+    if mons.is_empty() {
+        crate::toast::error(app, "No se encontró ninguna pantalla. Probá de nuevo.");
+        return;
+    }
+    let t_mon = t0.elapsed().as_secs_f64() * 1000.0;
+    match mode {
+        CaptureMode::Image => {
+            let (origin, bmp) = match platform::capture_virtual_screen() {
+                Ok(v) => v,
+                Err(e) => {
+                    log::error!("capture: {e:#}");
+                    crate::toast::error(app, "No se pudo capturar la pantalla. Probá de nuevo.");
+                    return;
+                }
+            };
+            log::info!(
+                "latency: capture bitblt {}x{} {:.1}ms (monitors {:.1}ms)",
+                bmp.w,
+                bmp.h,
+                t0.elapsed().as_secs_f64() * 1000.0,
+                t_mon
+            );
+            let views =
+                mons.into_iter().map(|m| View { src: frame::relative_to(m.rect, origin), monitor: m }).collect();
+            open_session(app, Kind::Image, Some(Arc::new(bmp)), views, prev, t0, None);
+        }
+        CaptureMode::Video => {
+            let views = mons.into_iter().map(|m| View { src: m.rect, monitor: m }).collect();
+            open_session(app, Kind::Video, None, views, prev, t0, None);
+        }
+    }
 }
 
 /// Open an existing image file in the capture editor (clipboard panel "Editar").
-pub fn open_image_editor(app: &AppHandle, _path: PathBuf) {
-    crate::toast::error(app, "El editor no está disponible en esta compilación.");
+pub fn open_image_editor(app: &AppHandle, path: PathBuf) {
+    if ACTIVE.load(Ordering::SeqCst) {
+        crate::toast::error(app, "Cerrá la captura actual y probá de nuevo.");
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let t0 = Instant::now();
+        let prev = platform::foreground_window();
+        let img = match image::open(&path) {
+            Ok(i) => i.to_rgba8(),
+            Err(e) => {
+                log::warn!("capture editor: {}: {e}", path.display());
+                crate::toast::error(&app, "No se pudo abrir la imagen. Revisá que el archivo exista.");
+                return;
+            }
+        };
+        let bmp = Bitmap::from_rgba(img.width(), img.height(), img.as_raw());
+        let (cx, cy) = platform::cursor_pos();
+        let mons = monitors_cached();
+        let Some(m) = mons.iter().find(|m| m.rect.contains(cx, cy)).or_else(|| mons.first()).cloned() else {
+            return;
+        };
+        let src = Rect::new(0, 0, bmp.w as i32, bmp.h as i32);
+        let _guard = STARTING.lock();
+        if ACTIVE.load(Ordering::SeqCst) {
+            return;
+        }
+        open_session(&app, Kind::Editor, Some(Arc::new(bmp)), vec![View { monitor: m, src }], prev, t0, Some(path));
+    });
 }
 
-/// An overlay is currently on screen.
+/// An overlay is currently on screen (or a save dialog of a capture is open).
 pub fn is_active(_app: &AppHandle) -> bool {
-    false
+    ACTIVE.load(Ordering::SeqCst)
 }
 
-pub async fn rpc(_app: &AppHandle, _window: &WebviewWindow, method: &str, _args: Value) -> AppResult<Value> {
-    Err(AppError::unknown_method("capture", method))
+// --------------------------------------------------------------- session ----
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Begin<'a> {
+    gen: u64,
+    mode: Kind,
+    monitor: usize,
+    monitor_name: &'a str,
+    monitor_count: usize,
+    primary: bool,
+    scale: f64,
+    /// Physical size of this view's image (none in video mode).
+    image: Option<(u32, u32)>,
+    /// `ct` path of the frame, e.g. `capture/frame/0?gen=3`.
+    frame_path: Option<String>,
+    focused: bool,
+    /// Cursor in physical px relative to the monitor.
+    cursor: (i32, i32),
+    /// Editor mode: file name shown in the UI.
+    source_name: Option<String>,
 }
 
-pub async fn rpc_bin(_app: &AppHandle, _window: &WebviewWindow, method: &str, _args: Value, _body: Vec<u8>) -> AppResult<Value> {
-    Err(AppError::unknown_method("capture", method))
+fn begin_payload(s: &Session, v: &View, cursor: (i32, i32)) -> Value {
+    let has_image = s.bitmap.is_some();
+    let b = Begin {
+        gen: s.gen,
+        mode: s.kind,
+        monitor: v.monitor.index,
+        monitor_name: &v.monitor.name,
+        monitor_count: s.views.len(),
+        primary: v.monitor.primary,
+        scale: v.monitor.scale,
+        image: has_image.then_some((v.src.w as u32, v.src.h as u32)),
+        frame_path: has_image.then(|| format!("capture/frame/{}?gen={}", v.monitor.index, s.gen)),
+        focused: v.monitor.index == s.focus,
+        cursor: (cursor.0 - v.monitor.rect.x, cursor.1 - v.monitor.rect.y),
+        source_name: s.source.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()),
+    };
+    serde_json::to_value(b).unwrap_or(Value::Null)
 }
 
-/// `http://ct.localhost/capture/<path>`
-pub fn protocol(_app: &AppHandle, _path: &str) -> Option<ProtoResponse> {
-    None
+fn open_session(
+    app: &AppHandle,
+    kind: Kind,
+    bitmap: Option<Arc<Bitmap>>,
+    views: Vec<View>,
+    prev_focus: isize,
+    started: Instant,
+    source: Option<PathBuf>,
+) {
+    let gen = GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let cursor = platform::cursor_pos();
+    let focus = views
+        .iter()
+        .find(|v| v.monitor.rect.contains(cursor.0, cursor.1))
+        .or(views.first())
+        .map(|v| v.monitor.index)
+        .unwrap_or(0);
+    let session = Session { gen, kind, bitmap, views, focus, started, prev_focus, source, visible_logged: false };
+    let targets: Vec<(MonitorInfo, Value)> =
+        session.views.iter().map(|v| (v.monitor.clone(), begin_payload(&session, v, cursor))).collect();
+    *SESSION.lock() = Some(session);
+    ACTIVE.store(true, Ordering::SeqCst);
+    {
+        let mut shown = SHOWN.lock();
+        let shown = shown.get_or_insert_with(HashMap::new);
+        for (m, _) in &targets {
+            shown.insert(overlay::label(m.index), gen);
+        }
+    }
+    DISMISSED.store(false, Ordering::SeqCst);
+    let mut focus_window = None;
+    let mut hwnds = Vec::new();
+    for (m, payload) in targets {
+        let Some(w) = overlay::ensure(app, &m) else { continue };
+        let _ = app.emit_to(overlay::label(m.index).as_str(), EV_BEGIN, payload);
+        overlay::place(&w, m.rect);
+        platform::show_no_activate(&w);
+        hwnds.push(platform::hwnd_of(&w));
+        if m.index == focus {
+            focus_window = Some(w);
+        }
+    }
+    if let Some(w) = focus_window {
+        platform::show_and_focus(&w);
+    }
+    log::info!("latency: capture hotkey->shown {:.1}ms ({kind:?})", started.elapsed().as_secs_f64() * 1000.0);
+    install_escape_guard(app, gen, hwnds);
+}
+
+/// Escape must always close the overlay, even when Windows refused to give it
+/// the keyboard focus. When an overlay is focused the page handles Escape
+/// itself (first Escape may only drop the tool), so the key passes through.
+fn install_escape_guard(app: &AppHandle, gen: u64, overlays: Vec<isize>) {
+    const VK_ESCAPE: u16 = 0x1B;
+    let app = app.clone();
+    platform::kbhook::set_handler(
+        ESC_GUARD,
+        Some(Arc::new(move |ev: platform::kbhook::KeyEvent| {
+            if ev.vk != VK_ESCAPE || !ev.down || DISMISSED.load(Ordering::SeqCst) {
+                return false;
+            }
+            if overlays.contains(&platform::foreground_window()) {
+                return false;
+            }
+            let app = app.clone();
+            std::thread::spawn(move || end(&app, gen, true));
+            true
+        })),
+    );
+}
+
+fn refocus(app: &AppHandle) {
+    if DISMISSED.load(Ordering::SeqCst) {
+        return; // a save dialog owns the focus
+    }
+    let focus = SESSION.lock().as_ref().map(|s| s.focus);
+    if let Some(w) = focus.and_then(|i| overlay::get(app, i)) {
+        platform::show_and_focus(&w);
+    }
+}
+
+/// Is `hwnd` a visible window worth giving the focus back to?
+fn restorable(hwnd: isize) -> bool {
+    if !platform::window_exists(hwnd) {
+        return false;
+    }
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+        return IsWindowVisible(HWND(hwnd as *mut std::ffi::c_void)).as_bool();
+    }
+    #[allow(unreachable_code)]
+    true
+}
+
+fn restore_focus(hwnd: isize) {
+    if restorable(hwnd) {
+        platform::focus_window(hwnd);
+    }
+}
+
+/// Take every overlay of the session off screen (state kept).
+fn dismiss(app: &AppHandle, gen: u64, give_back_focus: bool) -> AppResult<()> {
+    let (rects, prev) = with_session(gen, |s| {
+        Ok((s.views.iter().map(|v| (v.monitor.index, v.monitor.rect)).collect::<Vec<_>>(), s.prev_focus))
+    })?;
+    DISMISSED.store(true, Ordering::SeqCst);
+    for (i, r) in rects {
+        if let Some(w) = overlay::get(app, i) {
+            overlay::park(&w, r);
+        }
+    }
+    if give_back_focus {
+        restore_focus(prev);
+    }
+    Ok(())
+}
+
+/// Bring dismissed overlays back (save dialog cancelled, copy failed).
+fn restore(app: &AppHandle, gen: u64) {
+    let Ok((rects, focus)) = with_session(gen, |s| {
+        Ok((s.views.iter().map(|v| (v.monitor.index, v.monitor.rect)).collect::<Vec<_>>(), s.focus))
+    }) else {
+        return;
+    };
+    DISMISSED.store(false, Ordering::SeqCst);
+    for (i, r) in rects {
+        if let Some(w) = overlay::get(app, i) {
+            overlay::place(&w, r);
+            platform::show_no_activate(&w);
+            if i == focus {
+                platform::show_and_focus(&w);
+            }
+        }
+    }
+}
+
+/// End the session: park, clear, then hide (on confirmation or after 100 ms).
+fn end(app: &AppHandle, gen: u64, give_back_focus: bool) {
+    let session = {
+        let mut g = SESSION.lock();
+        match g.as_ref() {
+            Some(s) if s.gen == gen => g.take(),
+            _ => None,
+        }
+    };
+    let Some(s) = session else { return };
+    ACTIVE.store(false, Ordering::SeqCst);
+    platform::kbhook::set_handler(ESC_GUARD, None);
+    for v in &s.views {
+        if let Some(w) = overlay::get(app, v.monitor.index) {
+            overlay::park(&w, v.monitor.rect);
+            let _ = app.emit_to(overlay::label(v.monitor.index).as_str(), EV_END, json!({ "gen": gen }));
+        }
+    }
+    if give_back_focus {
+        restore_focus(s.prev_focus);
+    }
+    let pending: Vec<(usize, Rect)> = s.views.iter().map(|v| (v.monitor.index, v.monitor.rect)).collect();
+    let app2 = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(HIDE_FALLBACK);
+        for (i, r) in pending {
+            hide_if_due(&app2, i, r, gen);
+        }
+    });
+    refresh_monitors_soon(app);
+}
+
+/// Hide overlay `index` unless a newer session showed it meanwhile.
+fn hide_if_due(app: &AppHandle, index: usize, monitor: Rect, gen: u64) {
+    let Some(w) = overlay::get(app, index) else { return };
+    let label = overlay::label(index);
+    let _ = app.run_on_main_thread(move || {
+        let mut shown = SHOWN.lock();
+        let shown = shown.get_or_insert_with(HashMap::new);
+        if shown.get(&label) == Some(&gen) {
+            shown.remove(&label);
+            overlay::hide_and_rehome(&w, monitor);
+        }
+    });
+}
+
+fn monitor_rect_of(index: usize) -> Option<Rect> {
+    MONITORS.lock().as_ref().and_then(|(_, m)| m.iter().find(|m| m.index == index).map(|m| m.rect))
+}
+
+// ------------------------------------------------------------------- rpc ----
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GenArg {
+    gen: u64,
+    #[serde(default)]
+    monitor: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DismissArgs {
+    gen: u64,
+    #[serde(default)]
+    key_ms: f64,
+    #[serde(default)]
+    restore_focus: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OutputArgs {
+    gen: u64,
+    monitor: usize,
+    action: output::Action,
+    /// Selection in image px relative to the view.
+    rect: Rect,
+    #[serde(default)]
+    key_ms: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PixelsArgs {
+    gen: u64,
+    action: output::Action,
+    w: u32,
+    h: u32,
+    #[serde(default)]
+    key_ms: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct VideoArgs {
+    gen: u64,
+    monitor: usize,
+    /// Physical px relative to the monitor; ignored for full screen.
+    rect: Option<Rect>,
+    full_screen: bool,
+}
+
+pub async fn rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value) -> AppResult<Value> {
+    match method {
+        "start" => {
+            #[derive(Deserialize)]
+            struct A {
+                #[serde(default = "image_mode")]
+                mode: CaptureMode,
+            }
+            fn image_mode() -> CaptureMode {
+                CaptureMode::Image
+            }
+            let a: A = args(a)?;
+            if window.label() == "tray" {
+                crate::tray::hide_menu(app);
+            }
+            let app = app.clone();
+            std::thread::spawn(move || start(&app, a.mode));
+            ok(true)
+        }
+        // Page (re)loaded: catch up with a session that began before it listened.
+        "current" => {
+            let a: GenArg = args(a)?;
+            let cursor = platform::cursor_pos();
+            let g = SESSION.lock();
+            let payload = g.as_ref().and_then(|s| s.view(a.monitor).ok().map(|v| begin_payload(s, v, cursor)));
+            ok(payload)
+        }
+        "overlayReady" => {
+            let a: GenArg = args(a)?;
+            let _ = with_session(a.gen, |s| {
+                let ms = s.started.elapsed().as_secs_f64() * 1000.0;
+                if a.monitor == s.focus && !s.visible_logged {
+                    s.visible_logged = true;
+                    log::info!("latency: capture hotkey->visible {ms:.0}ms (frame painted, monitor {})", a.monitor);
+                } else {
+                    log::info!("latency: capture monitor {} painted at {ms:.0}ms", a.monitor);
+                }
+                Ok(())
+            });
+            ok(true)
+        }
+        "overlayCleared" => {
+            let a: GenArg = args(a)?;
+            if let Some(r) = monitor_rect_of(a.monitor) {
+                hide_if_due(app, a.monitor, r, a.gen);
+            }
+            ok(true)
+        }
+        "claim" => {
+            let a: GenArg = args(a)?;
+            let others = with_session(a.gen, |s| {
+                Ok(s.views.iter().map(|v| v.monitor.index).filter(|i| *i != a.monitor).collect::<Vec<_>>())
+            })?;
+            for i in others {
+                let _ =
+                    app.emit_to(overlay::label(i).as_str(), EV_CLAIM, json!({ "gen": a.gen, "monitor": a.monitor }));
+            }
+            ok(true)
+        }
+        "cancel" => {
+            let a: GenArg = args(a)?;
+            end(app, a.gen, true);
+            ok(true)
+        }
+        "dismiss" => {
+            let a: DismissArgs = args(a)?;
+            let t = Instant::now();
+            dismiss(app, a.gen, a.restore_focus)?;
+            log::info!("latency: capture key->overlay gone {:.0}ms", a.key_ms + t.elapsed().as_secs_f64() * 1000.0);
+            ok(true)
+        }
+        "restore" => {
+            let a: GenArg = args(a)?;
+            restore(app, a.gen);
+            ok(true)
+        }
+        // Rect-only fast path: crop the frozen bitmap in Rust.
+        "output" => {
+            let a: OutputArgs = args(a)?;
+            let t = Instant::now();
+            let (bitmap, src) = with_session(a.gen, |s| Ok((s.bitmap.clone(), s.view(a.monitor)?.src)))?;
+            let bitmap = bitmap.ok_or_else(|| AppError::bad_args("no frame in this session"))?;
+            let crop = frame::sel_to_src(src, a.rect)
+                .ok_or_else(|| AppError::new("empty_selection", "Elegí un área antes de continuar."))?;
+            dismiss(app, a.gen, a.action == output::Action::Copy)?;
+            log::info!("latency: capture key->overlay gone {:.0}ms", a.key_ms + t.elapsed().as_secs_f64() * 1000.0);
+            let bmp = tauri::async_runtime::spawn_blocking(move || bitmap.crop(crop.x, crop.y, crop.w, crop.h))
+                .await
+                .map_err(AppError::internal)?;
+            output::deliver(app, a.gen, a.action, Arc::new(bmp), output::Timing { since: t, key_ms: a.key_ms }).await
+        }
+        "pickVideo" => {
+            let a: VideoArgs = args(a)?;
+            let m = with_session(a.gen, |s| Ok(s.view(a.monitor)?.monitor.clone()))?;
+            let rect = if a.full_screen {
+                m.rect
+            } else {
+                let r = a.rect.ok_or_else(|| AppError::bad_args("rect"))?;
+                Rect::new(m.rect.x + r.x, m.rect.y + r.y, r.w, r.h)
+                    .intersect(&m.rect)
+                    .map(|r| r.even())
+                    .filter(|r| r.w >= 16 && r.h >= 16)
+                    .ok_or_else(|| {
+                        AppError::new("area_too_small", "El área es muy chica. Arrastrá un recuadro más grande.")
+                    })?
+            };
+            end(app, a.gen, true);
+            let target = crate::recording::StartTarget { monitor_id: m.id.clone(), rect, full_screen: a.full_screen };
+            log::info!("capture: recording target {:?} on {}", target.rect, m.name);
+            let app = app.clone();
+            std::thread::spawn(move || crate::recording::start_with(&app, target));
+            ok(true)
+        }
+        _ => Err(AppError::unknown_method("capture", method)),
+    }
+}
+
+/// `outputPixels`: the page flattened annotations into RGBA (`w`×`h`×4).
+pub async fn rpc_bin(
+    app: &AppHandle,
+    _window: &WebviewWindow,
+    method: &str,
+    a: Value,
+    body: Vec<u8>,
+) -> AppResult<Value> {
+    match method {
+        "outputPixels" => {
+            let t = Instant::now();
+            let a: PixelsArgs = args(a)?;
+            if a.w == 0 || a.h == 0 || body.len() != (a.w as usize) * (a.h as usize) * 4 {
+                return Err(AppError::bad_args(format!("{} bytes for {}x{}", body.len(), a.w, a.h)));
+            }
+            with_session(a.gen, |_| Ok(()))?;
+            let bmp = tauri::async_runtime::spawn_blocking(move || Bitmap::from_rgba(a.w, a.h, &body))
+                .await
+                .map_err(AppError::internal)?;
+            output::deliver(app, a.gen, a.action, Arc::new(bmp), output::Timing { since: t, key_ms: a.key_ms }).await
+        }
+        _ => Err(AppError::unknown_method("capture", method)),
+    }
+}
+
+/// `http://ct.localhost/capture/frame/<index>?gen=<n>` → raw BMP of that view.
+pub fn protocol(_app: &AppHandle, path: &str) -> Option<ProtoResponse> {
+    let (index, gen) = frame::parse_frame_path(path)?;
+    let (bitmap, src, started) = {
+        let g = SESSION.lock();
+        let s = g.as_ref().filter(|s| s.gen == gen)?;
+        (s.bitmap.clone()?, s.view(index).ok()?.src, s.started)
+    };
+    let t = Instant::now();
+    let body = frame::bmp_crop(&bitmap, src);
+    log::info!(
+        "latency: capture frame {index} encoded {:.1}ms, served at {:.0}ms ({} KB)",
+        t.elapsed().as_secs_f64() * 1000.0,
+        started.elapsed().as_secs_f64() * 1000.0,
+        body.len() / 1024
+    );
+    Some(ProtoResponse::new(body, "image/bmp"))
 }
