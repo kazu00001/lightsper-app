@@ -1,4 +1,8 @@
-// Placeholder entry — replaced by the module owner.
 import { mount } from "../shared/bootstrap";
+import "./trimmer.css";
+import { Trimmer } from "./Trimmer";
 
-mount(<div style={{ padding: 24 }}>trimmer</div>, { transparent: false });
+// trimmer.html?id=<id>&path=<url-encoded absolute path>
+const params = new URLSearchParams(window.location.search);
+
+mount(<Trimmer path={params.get("path") ?? ""} />, { transparent: false });

@@ -1,0 +1,152 @@
+/* Recording frame. The border sits OUTSIDE the recorded area (box-shadow
+   style ring around it), so it never shows in the video. */
+
+body {
+  background: transparent;
+}
+
+.rf-draw {
+  position: fixed;
+  pointer-events: none;
+  cursor: crosshair;
+}
+
+.rf-draw.is-on {
+  pointer-events: auto;
+}
+
+.rf-frame {
+  position: fixed;
+  pointer-events: none;
+}
+
+/* 2 px ring starting 1 px outside the area. */
+.rf-border {
+  position: absolute;
+  inset: -3px;
+  border: 2px solid var(--st-recording);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.rf-frame.is-dragging .rf-border {
+  border-style: dashed;
+}
+
+.rf-grip {
+  position: absolute;
+  pointer-events: auto;
+}
+
+/* Edges: 14 px band outside + 4 px inside (matches the Rust hover band). */
+.rf-grip--n,
+.rf-grip--s {
+  left: 10px;
+  right: 10px;
+  height: 18px;
+  cursor: ns-resize;
+}
+.rf-grip--n {
+  top: -14px;
+}
+.rf-grip--s {
+  bottom: -14px;
+}
+.rf-grip--e,
+.rf-grip--w {
+  top: 10px;
+  bottom: 10px;
+  width: 18px;
+  cursor: ew-resize;
+}
+.rf-grip--e {
+  right: -14px;
+}
+.rf-grip--w {
+  left: -14px;
+}
+
+/* Corners: round handles on the ring. */
+.rf-grip--ne,
+.rf-grip--nw,
+.rf-grip--se,
+.rf-grip--sw {
+  width: 20px;
+  height: 20px;
+}
+.rf-grip--ne,
+.rf-grip--nw,
+.rf-grip--se,
+.rf-grip--sw {
+  display: grid;
+  place-items: center;
+}
+.rf-grip--ne::after,
+.rf-grip--nw::after,
+.rf-grip--se::after,
+.rf-grip--sw::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--st-recording);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.rf-grip--nw {
+  left: -13px;
+  top: -13px;
+  cursor: nwse-resize;
+}
+.rf-grip--se {
+  right: -13px;
+  bottom: -13px;
+  cursor: nwse-resize;
+}
+.rf-grip--ne {
+  right: -13px;
+  top: -13px;
+  cursor: nesw-resize;
+}
+.rf-grip--sw {
+  left: -13px;
+  bottom: -13px;
+  cursor: nesw-resize;
+}
+
+/* Move grip: a pill centered on the top edge, outside the area. */
+.rf-move {
+  position: absolute;
+  top: -14px;
+  left: 50%;
+  width: 52px;
+  height: 12px;
+  margin-left: -26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--st-recording);
+  pointer-events: auto;
+  cursor: move;
+  display: grid;
+  place-items: center;
+}
+.rf-move span {
+  width: 22px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--bg);
+  opacity: 0.8;
+}
+
+.rf-size {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 8px);
+  padding: 2px 8px;
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
