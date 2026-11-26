@@ -1,4 +1,5 @@
-// Placeholder entry — replaced by the module owner.
 import { mount } from "../shared/bootstrap";
+import "./recbar.css";
+import { RecBar } from "./RecBar";
 
-mount(<div style={{ padding: 24 }}>recbar</div>, { transparent: true });
+mount(<RecBar />, { transparent: true });

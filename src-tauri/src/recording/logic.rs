@@ -1,0 +1,189 @@
+//! Small pure rules: double Escape, silence padding, area geometry.
+
+use crate::platform::Rect;
+
+// ------------------------------------------------------------- escape ----
+
+/// Two Escape presses within this window stop the recording.
+pub const ESC_WINDOW_MS: u64 = 700;
+
+/// "Escape necesita dos pulsaciones seguidas": a held key (auto-repeat) is
+/// one press; a second press needs a release in between.
+#[derive(Debug, Default)]
+pub struct EscDetector {
+    held: bool,
+    armed_at: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EscOutcome {
+    Ignored,
+    Armed,
+    Stop,
+}
+
+impl EscDetector {
+    pub fn key(&mut self, down: bool, now_ms: u64) -> EscOutcome {
+        if !down {
+            self.held = false;
+            return EscOutcome::Ignored;
+        }
+        if self.held {
+            return EscOutcome::Ignored;
+        }
+        self.held = true;
+        if self.armed(now_ms) {
+            self.armed_at = None;
+            EscOutcome::Stop
+        } else {
+            self.armed_at = Some(now_ms);
+            EscOutcome::Armed
+        }
+    }
+
+    /// Still armed at `now_ms`?
+    pub fn armed(&self, now_ms: u64) -> bool {
+        self.armed_at
+            .map(|t| now_ms.saturating_sub(t) <= ESC_WINDOW_MS)
+            .unwrap_or(false)
+    }
+}
+
+// ------------------------------------------------------- silence pad ----
+
+/// Frames of silence to write so the audio stream keeps up with the clock.
+///
+/// WASAPI loopback delivers nothing while no app plays sound, and a mic can
+/// stall; without padding the audio track would be shorter than the video
+/// and drift. We pad only when more than `slack_ms` behind and fill up to
+/// `keep_ms` behind the clock, leaving room for late device buffers.
+pub fn silence_frames(
+    written_frames: u64,
+    elapsed_ms: u64,
+    rate: u32,
+    slack_ms: u64,
+    keep_ms: u64,
+) -> u64 {
+    let rate = rate as u64;
+    let expected = elapsed_ms * rate / 1000;
+    let slack = slack_ms * rate / 1000;
+    let keep = keep_ms * rate / 1000;
+    if written_frames + slack >= expected {
+        return 0;
+    }
+    expected.saturating_sub(keep).saturating_sub(written_frames)
+}
+
+// ----------------------------------------------------------- geometry ----
+
+/// Smallest recordable area (physical px).
+pub const MIN_AREA: i32 = 64;
+
+/// Keep the area inside its monitor, at least `MIN_AREA`, even-sized.
+pub fn clamp_area(r: Rect, monitor: Rect) -> Rect {
+    let w = r.w.clamp(MIN_AREA.min(monitor.w), monitor.w);
+    let h = r.h.clamp(MIN_AREA.min(monitor.h), monitor.h);
+    let x = r.x.clamp(monitor.x, monitor.right() - w);
+    let y = r.y.clamp(monitor.y, monitor.bottom() - h);
+    Rect::new(x, y, w, h).even()
+}
+
+/// Where the recording bar goes: centered below the area, else above it,
+/// else inside the bottom edge. Always inside the monitor work area.
+pub fn place_bar(area: Rect, work: Rect, bar: (i32, i32), gap: i32) -> (i32, i32) {
+    let (bw, bh) = bar;
+    let x = (area.x + area.w / 2 - bw / 2)
+        .clamp(work.x + gap, (work.right() - bw - gap).max(work.x + gap));
+    let below = area.bottom() + gap;
+    let above = area.y - gap - bh;
+    let y = if below + bh <= work.bottom() {
+        below
+    } else if above >= work.y {
+        above
+    } else {
+        area.bottom().min(work.bottom()) - gap - bh
+    };
+    (x, y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn double_escape_stops() {
+        let mut d = EscDetector::default();
+        assert_eq!(d.key(true, 1000), EscOutcome::Armed);
+        assert!(d.armed(1100));
+        assert_eq!(d.key(false, 1050), EscOutcome::Ignored);
+        assert_eq!(d.key(true, 1300), EscOutcome::Stop);
+        assert!(!d.armed(1301));
+    }
+
+    #[test]
+    fn auto_repeat_is_one_press() {
+        let mut d = EscDetector::default();
+        assert_eq!(d.key(true, 1000), EscOutcome::Armed);
+        assert_eq!(d.key(true, 1030), EscOutcome::Ignored);
+        assert_eq!(d.key(true, 1060), EscOutcome::Ignored);
+    }
+
+    #[test]
+    fn slow_second_press_rearms() {
+        let mut d = EscDetector::default();
+        d.key(true, 1000);
+        d.key(false, 1100);
+        assert!(!d.armed(1000 + ESC_WINDOW_MS + 1));
+        assert_eq!(d.key(true, 1000 + ESC_WINDOW_MS + 1), EscOutcome::Armed);
+    }
+
+    #[test]
+    fn pads_only_when_behind() {
+        // 1 s elapsed at 48 kHz, nothing written: fill to 20 ms behind.
+        assert_eq!(silence_frames(0, 1000, 48_000, 60, 20), 48_000 - 960);
+        // 30 ms behind: within slack, no padding.
+        assert_eq!(silence_frames(48_000 - 1440, 1000, 48_000, 60, 20), 0);
+        // Ahead of the clock: never negative.
+        assert_eq!(silence_frames(60_000, 1000, 48_000, 60, 20), 0);
+    }
+
+    #[test]
+    fn area_is_clamped_even_and_inside() {
+        let mon = Rect::new(1920, 0, 2560, 1440);
+        assert_eq!(
+            clamp_area(Rect::new(2000, 100, 801, 451), mon),
+            Rect::new(2000, 100, 800, 450)
+        );
+        assert_eq!(
+            clamp_area(Rect::new(4400, 1400, 300, 300), mon),
+            Rect::new(4180, 1140, 300, 300)
+        );
+        assert_eq!(
+            clamp_area(Rect::new(1800, -20, 10, 10), mon),
+            Rect::new(1920, 0, 64, 64)
+        );
+        assert_eq!(clamp_area(Rect::new(0, 0, 9999, 9999), mon), mon);
+    }
+
+    #[test]
+    fn bar_goes_below_then_above_then_inside() {
+        let work = Rect::new(0, 0, 1920, 1040);
+        assert_eq!(
+            place_bar(Rect::new(100, 100, 800, 400), work, (300, 50), 10),
+            (350, 510)
+        );
+        assert_eq!(
+            place_bar(Rect::new(100, 600, 800, 420), work, (300, 50), 10),
+            (350, 540)
+        );
+        assert_eq!(
+            place_bar(Rect::new(0, 0, 1920, 1080), work, (300, 50), 10),
+            (810, 980)
+        );
+        // Clamped horizontally.
+        assert_eq!(
+            place_bar(Rect::new(1800, 100, 100, 100), work, (300, 50), 10).0,
+            1610
+        );
+    }
+}

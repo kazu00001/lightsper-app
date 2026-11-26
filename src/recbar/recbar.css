@@ -1,0 +1,133 @@
+/* Recording controls bar. Colors from theme tokens only. */
+
+#root {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.rb {
+  /* Natural width: the window is resized to fit (barSize), never the reverse. */
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 48px;
+  padding: 0 8px 0 12px;
+  margin: 1px;
+  border-radius: var(--r-l);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
+}
+
+.rb__time {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 92px;
+}
+
+.rb__clock {
+  font-size: var(--fs-l);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  color: var(--text);
+}
+
+.rb__clock.is-paused {
+  color: var(--st-paused);
+}
+
+.rb__status {
+  font-size: var(--fs-s);
+  color: var(--text-2);
+  padding: 0 4px;
+}
+
+.rb__status.is-esc {
+  color: var(--st-recording);
+  font-weight: 600;
+}
+
+.rb__sep {
+  width: 1px;
+  height: 22px;
+  margin: 0 4px;
+  background: var(--line-strong);
+}
+
+.rb .ct-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.rb__stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px 0 9px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: var(--st-recording);
+  color: var(--accent-ink);
+  font-weight: 600;
+  font-size: var(--fs-s);
+  transition: filter var(--dur-fast), transform var(--dur-fast);
+}
+
+.rb__stop:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.rb__stop:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.rb__stop:disabled {
+  opacity: 0.5;
+}
+
+.rb__discard {
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 600;
+  font-size: var(--fs-s);
+}
+
+.rb__pens {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 2px 0 4px;
+}
+
+.rb__pen {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  box-shadow: 0 0 0 1px var(--line-strong);
+  transition: transform var(--dur-fast);
+}
+
+.rb__pen.is-on {
+  border-color: var(--surface);
+  box-shadow: 0 0 0 2px var(--text);
+  transform: scale(1.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rb__stop,
+  .rb__pen {
+    transition: none;
+  }
+}

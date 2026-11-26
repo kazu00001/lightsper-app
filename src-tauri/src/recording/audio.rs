@@ -1,0 +1,460 @@
+//! Audio capture for recordings: cpal (WASAPI; an output device opened as an
+//! input is loopback = "sonido del sistema") → f32le → named pipe → ffmpeg.
+//!
+//! A/V sync: ffmpeg timestamps raw PCM by sample count, starting when it
+//! reads the first byte, while `ddagrab` stamps video from its first frame.
+//! ffmpeg opens the pipes (inputs) before it starts grabbing, so writing at
+//! once would put the audio ~100–300 ms early. Each feed therefore writes a
+//! 2 ms primer (so ffmpeg can finish opening the input), then waits for the
+//! [`Gate`], which the segment opens when the first video frame reaches the
+//! encoder (`-debug_ts` line). Samples captured before that are dropped.
+//! After the gate, silence is padded whenever the device falls behind the
+//! clock (loopback delivers nothing while no app plays sound), so the audio
+//! track always tracks wall-clock time and never drifts from the video.
+
+use cpal::traits::{DeviceTrait, StreamTrait};
+use parking_lot::{Condvar, Mutex};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{sync_channel, RecvTimeoutError, SyncSender};
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use super::args::AudioInput;
+use super::logic::silence_frames;
+use super::pipe::{self, PipeServer};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    Mic,
+    System,
+}
+
+impl Kind {
+    fn tag(self) -> &'static str {
+        match self {
+            Kind::Mic => "mic",
+            Kind::System => "sys",
+        }
+    }
+}
+
+/// Which sources a setting ("none" | "mic" | "system" | "both") asks for.
+pub fn sources(
+    setting: &str,
+    mic: Option<String>,
+    system: Option<String>,
+) -> Vec<(Kind, Option<String>)> {
+    match setting {
+        "mic" => vec![(Kind::Mic, mic)],
+        "system" => vec![(Kind::System, system)],
+        "both" => vec![(Kind::Mic, mic), (Kind::System, system)],
+        _ => Vec::new(),
+    }
+}
+
+// ------------------------------------------------------------------ gate ----
+
+#[derive(Clone, Default)]
+pub struct Gate(Arc<(Mutex<Option<Instant>>, Condvar)>);
+
+impl Gate {
+    pub fn open(&self, at: Instant) {
+        let (m, c) = &*self.0;
+        let mut g = m.lock();
+        if g.is_none() {
+            *g = Some(at);
+        }
+        c.notify_all();
+    }
+
+    #[cfg(test)]
+    pub fn opened_at(&self) -> Option<Instant> {
+        *self.0 .0.lock()
+    }
+
+    /// Wait until opened (or `timeout`, then treat "now" as the start).
+    fn wait(&self, timeout: Duration, stop: &AtomicBool) -> Instant {
+        let (m, c) = &*self.0;
+        let deadline = Instant::now() + timeout;
+        let mut g = m.lock();
+        while g.is_none() && !stop.load(Ordering::Relaxed) && Instant::now() < deadline {
+            c.wait_for(&mut g, Duration::from_millis(20));
+        }
+        g.unwrap_or_else(Instant::now)
+    }
+}
+
+// --------------------------------------------------------- device format ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Format {
+    pub rate: u32,
+    pub channels: u16,
+}
+
+type Key = (Kind, Option<String>);
+static FORMATS: Mutex<Option<HashMap<Key, Format>>> = Mutex::new(None);
+
+fn device(kind: Kind, name: Option<&str>) -> Option<cpal::Device> {
+    match kind {
+        Kind::Mic => crate::platform::audio::input_device(name),
+        Kind::System => crate::platform::audio::output_device(name),
+    }
+}
+
+fn config(kind: Kind, d: &cpal::Device) -> Option<cpal::SupportedStreamConfig> {
+    match kind {
+        Kind::Mic => d.default_input_config().ok(),
+        Kind::System => d.default_output_config().ok(),
+    }
+}
+
+fn resolve(kind: Kind, name: Option<&str>) -> Option<Format> {
+    let d = device(kind, name)?;
+    let c = config(kind, &d)?;
+    Some(Format {
+        rate: c.sample_rate().0,
+        channels: c.channels(),
+    })
+}
+
+/// Resolve device formats in the background so starting a recording never
+/// waits for WASAPI device enumeration.
+pub fn warm(list: Vec<Key>) {
+    std::thread::Builder::new()
+        .name("rec-audio-warm".into())
+        .spawn(move || {
+            for (kind, name) in list {
+                if let Some(f) = resolve(kind, name.as_deref()) {
+                    FORMATS
+                        .lock()
+                        .get_or_insert_with(HashMap::new)
+                        .insert((kind, name), f);
+                }
+            }
+        })
+        .ok();
+}
+
+/// Cached format, or resolve now (slower first start).
+pub fn format_for(kind: Kind, name: Option<&str>) -> Option<Format> {
+    let key = (kind, name.map(str::to_string));
+    if let Some(f) = FORMATS
+        .lock()
+        .get_or_insert_with(HashMap::new)
+        .get(&key)
+        .copied()
+    {
+        return Some(f);
+    }
+    let f = resolve(kind, name)?;
+    FORMATS
+        .lock()
+        .get_or_insert_with(HashMap::new)
+        .insert(key, f);
+    Some(f)
+}
+
+// --------------------------------------------------------------- wav tee ----
+
+/// Copy of the microphone written next to the segments, used for the video
+/// transcript ("Voz de los videos") so system sound never reaches Groq.
+pub type WavTee = Arc<Mutex<Option<hound::WavWriter<std::io::BufWriter<std::fs::File>>>>>;
+
+pub fn wav_tee(path: &std::path::Path, f: Format) -> Option<WavTee> {
+    let spec = hound::WavSpec {
+        channels: f.channels,
+        sample_rate: f.rate,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    hound::WavWriter::create(path, spec)
+        .ok()
+        .map(|w| Arc::new(Mutex::new(Some(w))))
+}
+
+pub fn close_tee(t: &WavTee) {
+    if let Some(w) = t.lock().take() {
+        let _ = w.finalize();
+    }
+}
+
+// ------------------------------------------------------------------ feed ----
+
+#[derive(Debug, Clone, Default)]
+pub struct FeedStats {
+    pub kind: Option<Kind>,
+    pub written_frames: u64,
+    pub padded_frames: u64,
+    pub rate: u32,
+    /// Pipe connected → gate opened.
+    pub gate_wait_ms: u64,
+    /// Audio duration minus wall-clock duration since the gate (ms).
+    pub drift_ms: i64,
+    pub error: Option<String>,
+}
+
+pub struct Feed {
+    pub input: AudioInput,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<FeedStats>>,
+}
+
+impl Feed {
+    /// Create the pipe and start capturing. The format must be known up front
+    /// because it goes on ffmpeg's command line.
+    pub fn start(
+        kind: Kind,
+        name: Option<String>,
+        fmt: Format,
+        gate: Gate,
+        tee: Option<WavTee>,
+    ) -> std::io::Result<Feed> {
+        let pipe = PipeServer::create(kind.tag())?;
+        let input = AudioInput {
+            pipe: pipe.name.clone(),
+            rate: fmt.rate,
+            channels: fmt.channels,
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop2 = stop.clone();
+        let thread = std::thread::Builder::new()
+            .name(format!("rec-audio-{}", kind.tag()))
+            .spawn(move || run(kind, name, fmt, pipe, gate, stop2, tee))?;
+        Ok(Feed {
+            input,
+            stop,
+            thread: Some(thread),
+        })
+    }
+
+    /// Stop writing; ffmpeg sees EOF on this input.
+    pub fn signal_stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+        pipe::unblock(&self.input.pipe);
+    }
+
+    pub fn join(mut self) -> FeedStats {
+        self.signal_stop();
+        self.thread
+            .take()
+            .and_then(|t| t.join().ok())
+            .unwrap_or_default()
+    }
+}
+
+impl Drop for Feed {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+fn build<T>(
+    d: &cpal::Device,
+    cfg: &cpal::StreamConfig,
+    tx: SyncSender<Vec<f32>>,
+) -> Result<cpal::Stream, String>
+where
+    T: cpal::SizedSample,
+    f32: cpal::FromSample<T>,
+{
+    d.build_input_stream(
+        cfg,
+        move |data: &[T], _: &cpal::InputCallbackInfo| {
+            let v: Vec<f32> = data
+                .iter()
+                .map(|s| <f32 as cpal::FromSample<T>>::from_sample_(*s))
+                .collect();
+            // Never block the audio callback; a full queue drops one buffer
+            // and the padding keeps the timeline.
+            let _ = tx.try_send(v);
+        },
+        |e| log::warn!("recording audio: {e}"),
+        None,
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn open_stream(
+    kind: Kind,
+    name: Option<&str>,
+    want: Format,
+    tx: SyncSender<Vec<f32>>,
+) -> Result<(cpal::Stream, u16), String> {
+    let d = device(kind, name).ok_or("sin dispositivo")?;
+    let c = config(kind, &d).ok_or("sin configuración")?;
+    if c.sample_rate().0 != want.rate {
+        return Err(format!(
+            "frecuencia cambió ({} → {})",
+            want.rate,
+            c.sample_rate().0
+        ));
+    }
+    let cfg: cpal::StreamConfig = c.config();
+    use cpal::SampleFormat as F;
+    let s = match c.sample_format() {
+        F::F32 => build::<f32>(&d, &cfg, tx),
+        F::F64 => build::<f64>(&d, &cfg, tx),
+        F::I16 => build::<i16>(&d, &cfg, tx),
+        F::I32 => build::<i32>(&d, &cfg, tx),
+        F::U16 => build::<u16>(&d, &cfg, tx),
+        F::U8 => build::<u8>(&d, &cfg, tx),
+        F::I8 => build::<i8>(&d, &cfg, tx),
+        other => Err(format!("formato no soportado {other:?}")),
+    }?;
+    s.play().map_err(|e| e.to_string())?;
+    Ok((s, c.channels()))
+}
+
+/// Remap interleaved samples from `from` to `to` channels (mono ↔ stereo, or
+/// keep the first channels / repeat the last).
+fn remap(buf: &[f32], from: u16, to: u16) -> Vec<f32> {
+    if from == to || from == 0 {
+        return buf.to_vec();
+    }
+    let (from, to) = (from as usize, to as usize);
+    let mut out = Vec::with_capacity(buf.len() / from * to);
+    for frame in buf.chunks_exact(from) {
+        if to == 1 {
+            out.push(frame.iter().sum::<f32>() / from as f32);
+        } else {
+            for c in 0..to {
+                out.push(frame[c.min(from - 1)]);
+            }
+        }
+    }
+    out
+}
+
+fn to_bytes(buf: &[f32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(buf.len() * 4);
+    for s in buf {
+        out.extend_from_slice(&s.to_le_bytes());
+    }
+    out
+}
+
+fn run(
+    kind: Kind,
+    name: Option<String>,
+    fmt: Format,
+    pipe: PipeServer,
+    gate: Gate,
+    stop: Arc<AtomicBool>,
+    tee: Option<WavTee>,
+) -> FeedStats {
+    let ch = fmt.channels as usize;
+    let mut st = FeedStats {
+        kind: Some(kind),
+        rate: fmt.rate,
+        ..Default::default()
+    };
+    let (tx, rx) = sync_channel::<Vec<f32>>(512);
+    // A failing device still feeds silence so the recording keeps its audio
+    // track and its timing.
+    let (_stream, dev_ch) = match open_stream(kind, name.as_deref(), fmt, tx) {
+        Ok(s) => (Some(s.0), s.1),
+        Err(e) => {
+            log::warn!("recording audio {kind:?}: {e}; writing silence");
+            st.error = Some(e);
+            FORMATS
+                .lock()
+                .get_or_insert_with(HashMap::new)
+                .remove(&(kind, name.clone()));
+            (None, fmt.channels)
+        }
+    };
+
+    let t_wait = Instant::now();
+    if pipe.connect().is_err() || stop.load(Ordering::Relaxed) {
+        return st;
+    }
+    let connected = Instant::now();
+    log::debug!(
+        "recording audio {kind:?}: pipe connected after {} ms",
+        (connected - t_wait).as_millis()
+    );
+
+    let write = |samples: &[f32], st: &mut FeedStats| -> bool {
+        if let Some(t) = &tee {
+            if let Some(w) = t.lock().as_mut() {
+                for s in samples {
+                    let _ = w.write_sample(*s);
+                }
+            }
+        }
+        st.written_frames += (samples.len() / ch.max(1)) as u64;
+        pipe.write_all(&to_bytes(samples)).is_ok()
+    };
+
+    // Primer: 2 ms of silence lets ffmpeg finish probing this input.
+    let primer = (fmt.rate as usize / 500).max(1) * ch;
+    if !write(&vec![0.0; primer], &mut st) {
+        return st;
+    }
+    let primer_frames = st.written_frames;
+
+    let t0 = gate.wait(Duration::from_secs(5), &stop);
+    st.gate_wait_ms = t0.saturating_duration_since(connected).as_millis() as u64;
+    // Drop everything captured before the first video frame.
+    while rx.try_recv().is_ok() {}
+
+    let mut ok = true;
+    while ok && !stop.load(Ordering::Relaxed) {
+        match rx.recv_timeout(Duration::from_millis(20)) {
+            Ok(buf) => {
+                let buf = remap(&buf, dev_ch, fmt.channels);
+                ok = write(&buf, &mut st);
+            }
+            Err(RecvTimeoutError::Timeout) | Err(RecvTimeoutError::Disconnected) => {}
+        }
+        let elapsed = t0.elapsed().as_millis() as u64;
+        let pad = silence_frames(st.written_frames - primer_frames, elapsed, fmt.rate, 60, 20);
+        if ok && pad > 0 {
+            st.padded_frames += pad;
+            ok = write(&vec![0.0; pad as usize * ch], &mut st);
+        }
+    }
+    let audio_ms = (st.written_frames - primer_frames) as i64 * 1000 / fmt.rate.max(1) as i64;
+    st.drift_ms = audio_ms - t0.elapsed().as_millis() as i64;
+    st
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sources_from_setting() {
+        assert!(sources("none", None, None).is_empty());
+        assert_eq!(
+            sources("mic", Some("A".into()), None),
+            vec![(Kind::Mic, Some("A".into()))]
+        );
+        assert_eq!(
+            sources("both", None, Some("S".into())),
+            vec![(Kind::Mic, None), (Kind::System, Some("S".into()))]
+        );
+    }
+
+    #[test]
+    fn remap_channels() {
+        assert_eq!(remap(&[1.0, 3.0, 5.0, 7.0], 2, 1), vec![2.0, 6.0]);
+        assert_eq!(remap(&[1.0, 2.0], 1, 2), vec![1.0, 1.0, 2.0, 2.0]);
+        assert_eq!(remap(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 6, 2), vec![1.0, 2.0]);
+        assert_eq!(remap(&[1.0], 1, 1), vec![1.0]);
+    }
+
+    #[test]
+    fn gate_opens_once() {
+        let g = Gate::default();
+        let t = Instant::now();
+        g.open(t);
+        g.open(t + Duration::from_secs(1));
+        assert_eq!(g.opened_at(), Some(t));
+        let stop = AtomicBool::new(false);
+        assert_eq!(g.wait(Duration::from_millis(1), &stop), t);
+    }
+}

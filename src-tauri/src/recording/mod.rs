@@ -1,12 +1,41 @@
-//! STUB of the recording module — the public API other modules rely on.
-//! The real module (src/recording/) must keep every signature below.
+//! Screen recording (S7), video trimming and the replay buffer (S8).
+//!
+//! Layout:
+//! - `tools`    ffmpeg download/verify + encoder probe (background, at init)
+//! - `session`  one recording: segments, controls, double Escape, stop
+//! - `segment`  one ffmpeg capture process + audio feeds + fallbacks
+//! - `audio`    cpal → named pipe → ffmpeg, A/V gate and silence padding
+//! - `finish`   concat → clipboard → history → transcript; recovery
+//! - `replay`   "Grabación hacia atrás" ring buffer
+//! - `trim`     trimmer window and cuts
+//! - `ui`       `recbar` / `recframe` windows
+//! - pure, unit-tested rules: `args`, `encoder`, `dxgi`, `logic`, `manifest`, `ring`, `trim_plan`
 
+mod args;
+mod audio;
+mod dxgi;
+mod encoder;
+mod finish;
+mod logic;
+mod manifest;
+mod pipe;
+mod proc;
+mod replay;
+mod ring;
+mod segment;
+mod session;
+mod tools;
+mod trim;
+mod trim_plan;
+mod ui;
+
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::path::PathBuf;
 use tauri::{AppHandle, WebviewWindow};
 
-use crate::error::{AppError, AppResult};
+use crate::error::{args as parse_args, ok, AppError, AppResult};
 use crate::platform::Rect;
 
 /// What to record, chosen in the capture overlay (video mode).
@@ -20,36 +49,331 @@ pub struct StartTarget {
     pub full_screen: bool,
 }
 
-pub fn init(_app: &AppHandle) -> anyhow::Result<()> {
+// ------------------------------------------------------------ DXGI cache ----
+
+static DXGI: Mutex<Option<Vec<dxgi::DxgiOutput>>> = Mutex::new(None);
+
+/// DXGI outputs, enumerated at prewarm and refreshed when a monitor is missing.
+fn dxgi_outputs() -> Vec<dxgi::DxgiOutput> {
+    if let Some(v) = DXGI.lock().clone() {
+        let monitors = crate::platform::monitors();
+        if monitors
+            .iter()
+            .all(|m| dxgi::find_output(&v, &m.id).is_some())
+        {
+            return v;
+        }
+    }
+    let v = dxgi::enumerate();
+    *DXGI.lock() = Some(v.clone());
+    v
+}
+
+// -------------------------------------------------------------- lifecycle ----
+
+pub fn init(app: &AppHandle) -> anyhow::Result<()> {
+    tools::ensure(app);
+    watch_settings(app);
+    // A crash mid-recording leaves its segments behind: tell the user once.
+    let app = app.clone();
+    std::thread::Builder::new()
+        .name("rec-pending".into())
+        .spawn(move || {
+            let n = manifest::pending(&crate::paths::recordings_work_dir(&app), None).len();
+            if n > 0 {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                crate::toast::show(
+                    &app,
+                    "Quedó un video sin guardar. Recuperalo en Configuración › Capturas y video.",
+                    crate::toast::Kind::Info,
+                );
+            }
+        })
+        .ok();
     Ok(())
 }
 
 /// Create hidden recording bar/frame windows; start the replay buffer if enabled.
-pub fn prewarm(_app: &AppHandle) {}
+pub fn prewarm(app: &AppHandle) {
+    ui::prewarm(app);
+    warm_devices(app);
+    std::thread::Builder::new()
+        .name("rec-dxgi-warm".into())
+        .spawn(|| {
+            let v = dxgi::enumerate();
+            *DXGI.lock() = Some(v);
+        })
+        .ok();
+    // The replay buffer starts when ffmpeg is ready (see `on_tools_ready`).
+    if tools::get().is_some() {
+        replay::sync(app);
+    }
+}
+
+fn warm_devices(app: &AppHandle) {
+    let s = crate::settings::get(app);
+    let mut list = audio::sources(
+        "both",
+        s.capture.video_mic_device.clone(),
+        s.capture.video_system_device.clone(),
+    );
+    if s.capture.video_mic_device.is_some() || s.capture.video_system_device.is_some() {
+        list.extend(audio::sources("both", None, None));
+    }
+    audio::warm(list);
+}
+
+fn on_tools_ready(app: &AppHandle) {
+    replay::sync(app);
+}
+
+fn watch_settings(app: &AppHandle) {
+    let mut rx = crate::settings::subscribe(app);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut prev = rx.borrow().clone();
+        while rx.changed().await.is_ok() {
+            let next = rx.borrow().clone();
+            if next.replay != prev.replay || next.capture != prev.capture {
+                if next.capture.video_mic_device != prev.capture.video_mic_device
+                    || next.capture.video_system_device != prev.capture.video_system_device
+                {
+                    warm_devices(&app);
+                }
+                replay::sync(&app);
+            }
+            prev = next;
+        }
+    });
+}
+
+fn tools_not_ready_toast(app: &AppHandle) {
+    let st = tools::status();
+    let text = match (st.downloading, st.progress, &st.error) {
+        (true, Some(p), _) => format!("Preparando el grabador de video… {} %", (p * 100.0).round()),
+        (_, _, Some(_)) => "No se pudo preparar el grabador de video. Reintentá desde Configuración › Capturas y video.".to_string(),
+        _ => "Preparando el grabador de video… probá en unos segundos.".to_string(),
+    };
+    if st.error.is_some() {
+        crate::toast::error(app, &text);
+        tools::install(app);
+    } else {
+        crate::toast::show(app, &text, crate::toast::Kind::Info);
+    }
+}
+
+// ------------------------------------------------------------- public API ----
 
 /// Global hotkey: stop and save when recording, otherwise open the area picker.
 pub fn toggle(app: &AppHandle) {
-    crate::toast::error(app, "La grabación no está disponible en esta compilación.");
+    let st = session::state();
+    match st.phase {
+        session::Phase::Recording | session::Phase::Paused | session::Phase::Starting => {
+            session::stop(app)
+        }
+        session::Phase::Finishing => {}
+        session::Phase::Idle => {
+            if tools::get().is_none() {
+                tools_not_ready_toast(app);
+                return;
+            }
+            crate::capture::start(app, crate::capture::CaptureMode::Video);
+        }
+    }
 }
 
 /// Called by the capture overlay when the user released the selection.
-pub fn start_with(app: &AppHandle, _target: StartTarget) {
-    crate::toast::error(app, "La grabación no está disponible en esta compilación.");
+pub fn start_with(app: &AppHandle, target: StartTarget) {
+    session::start_with(app, target);
 }
 
 /// Replay-buffer hotkey: save the last N seconds and open the trimmer.
 pub fn replay_save(app: &AppHandle) {
-    crate::toast::error(app, "La grabación hacia atrás no está disponible en esta compilación.");
+    replay::save(app);
 }
 
 /// Open the trimmer for a video file.
-pub fn open_trimmer(_app: &AppHandle, _path: PathBuf) {}
+pub fn open_trimmer(app: &AppHandle, path: PathBuf) {
+    trim::open(app, path);
+}
 
 /// A screen recording is running (including paused/finishing).
 pub fn is_busy(_app: &AppHandle) -> bool {
-    false
+    session::is_busy()
 }
 
-pub async fn rpc(_app: &AppHandle, _window: &WebviewWindow, method: &str, _args: Value) -> AppResult<Value> {
-    Err(AppError::unknown_method("recording", method))
+// -------------------------------------------------------------------- RPC ----
+
+#[derive(Deserialize)]
+struct PathArg {
+    path: PathBuf,
+}
+
+#[derive(Deserialize)]
+struct IdArg {
+    id: String,
+}
+
+pub async fn rpc(
+    app: &AppHandle,
+    _window: &WebviewWindow,
+    method: &str,
+    a: Value,
+) -> AppResult<Value> {
+    match method {
+        "toggle" => {
+            let app = app.clone();
+            std::thread::spawn(move || toggle(&app));
+            ok(true)
+        }
+        "startWith" => {
+            let t: StartTarget = parse_args(a)?;
+            let app = app.clone();
+            std::thread::spawn(move || start_with(&app, t));
+            ok(true)
+        }
+        "pause" => {
+            session::pause(app);
+            ok(true)
+        }
+        "resume" => {
+            session::resume(app);
+            ok(true)
+        }
+        "stop" => {
+            session::stop(app);
+            ok(true)
+        }
+        "cancel" => {
+            session::cancel(app);
+            ok(true)
+        }
+        "snapshot" => {
+            session::snapshot(app);
+            ok(true)
+        }
+        "setDrawMode" => {
+            #[derive(Deserialize)]
+            struct A {
+                on: bool,
+            }
+            let x: A = parse_args(a)?;
+            session::set_draw(app, x.on);
+            ok(true)
+        }
+        "moveArea" => {
+            #[derive(Deserialize)]
+            struct A {
+                rect: Rect,
+            }
+            let x: A = parse_args(a)?;
+            session::move_area(app, x.rect);
+            ok(true)
+        }
+        "state" => ok(session::state()),
+        "pendingList" => {
+            let root = crate::paths::recordings_work_dir(app);
+            let active = session::active_id();
+            ok(tauri::async_runtime::spawn_blocking(move || {
+                manifest::pending(&root, active.as_deref())
+            })
+            .await
+            .unwrap_or_default())
+        }
+        "recover" => {
+            let x: IdArg = parse_args(a)?;
+            check_id(&x.id)?;
+            let app2 = app.clone();
+            let path = tauri::async_runtime::spawn_blocking(move || finish::recover(&app2, &x.id))
+                .await
+                .map_err(AppError::internal)?
+                .map_err(|e| AppError::new("recover_failed", e))?;
+            finish::copy_video(app, &path);
+            ok(json!({ "path": path }))
+        }
+        "discard" => {
+            let x: IdArg = parse_args(a)?;
+            check_id(&x.id)?;
+            if session::active_id().as_deref() == Some(x.id.as_str()) {
+                return Err(AppError::new(
+                    "busy_recording",
+                    "Ese video se está grabando ahora.",
+                ));
+            }
+            session::remove_dir(&crate::paths::recordings_work_dir(app).join(&x.id));
+            ok(true)
+        }
+        "openTrimmer" => {
+            let x: PathArg = parse_args(a)?;
+            trim::open(app, x.path);
+            ok(true)
+        }
+        "trim" => {
+            #[derive(Deserialize)]
+            struct A {
+                path: PathBuf,
+                start: f64,
+                end: f64,
+            }
+            let x: A = parse_args(a)?;
+            let out = trim::trim(app, x.path, x.start, x.end).await?;
+            ok(json!({ "path": out }))
+        }
+        "probe" => {
+            let x: PathArg = parse_args(a)?;
+            ok(trim::probe(x.path).await?)
+        }
+        "replaySave" => {
+            let app = app.clone();
+            std::thread::spawn(move || replay::save(&app));
+            ok(true)
+        }
+        "replayState" => ok(replay::state()),
+        "toolStatus" => ok(tools::status()),
+        "installTools" => {
+            tools::install(app);
+            ok(true)
+        }
+        // ---- module-internal (src/recbar, src/recframe) ----
+        "frameInfo" => ok(ui::frame_info()),
+        "frameInteract" => {
+            #[derive(Deserialize)]
+            struct A {
+                active: bool,
+            }
+            let x: A = parse_args(a)?;
+            ui::set_dragging(x.active);
+            ok(true)
+        }
+        "barSize" => {
+            #[derive(Deserialize)]
+            struct A {
+                width: f64,
+                height: f64,
+            }
+            let x: A = parse_args(a)?;
+            ui::set_bar_size(app, x.width, x.height);
+            ok(true)
+        }
+        _ => Err(AppError::unknown_method("recording", method)),
+    }
+}
+
+/// Pending-video ids are folder names: never let one escape the work dir.
+fn check_id(id: &str) -> AppResult<()> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err(AppError::bad_args("invalid id"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn ids_cannot_traverse() {
+        assert!(super::check_id("a1b2c3").is_ok());
+        assert!(super::check_id("..").is_err());
+        assert!(super::check_id(r"..\x").is_err());
+        assert!(super::check_id("").is_err());
+    }
 }

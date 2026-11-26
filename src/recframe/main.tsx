@@ -1,4 +1,5 @@
-// Placeholder entry — replaced by the module owner.
 import { mount } from "../shared/bootstrap";
+import "./frame.css";
+import { Frame } from "./Frame";
 
-mount(<div style={{ padding: 24 }}>recframe</div>, { transparent: true });
+mount(<Frame />, { transparent: true });

@@ -1,0 +1,259 @@
+// "Recortar video": mark the start and end, save only that part.
+// Keys: Espacio reproduce/pausa · I marca el inicio · O marca el fin ·
+// ←/→ mueven 0,1 s (Shift: 1 s) · Enter guarda · Escape cierra.
+
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { app as appApi, recording } from "../shared/api";
+import { RpcError } from "../shared/rpc";
+import { Button, IconButton, Keycaps, Spinner } from "../shared/ui";
+import { IconClose, IconFolder, IconPause, IconPlay, IconScissors } from "../recbar/icons";
+import { formatTime, MIN_CLIP, setHandle, xToTime, type Range } from "./timeline";
+
+interface Probe {
+  durationMs: number;
+  width: number;
+  height: number;
+  hasAudio: boolean;
+}
+
+type Phase = { kind: "loading" } | { kind: "ready" } | { kind: "saving" } | { kind: "saved"; path: string } | { kind: "error"; message: string };
+
+function fileName(p: string): string {
+  return p.split(/[\\/]/).pop() ?? p;
+}
+
+export function Trimmer({ path }: { path: string }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const [probe, setProbe] = useState<Probe | null>(null);
+  const [range, setRange] = useState<Range>({ start: 0, end: 0 });
+  const [time, setTime] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [phase, setPhase] = useState<Phase>({ kind: "loading" });
+  const dragging = useRef<"start" | "end" | "seek" | null>(null);
+
+  const duration = probe ? probe.durationMs / 1000 : 0;
+
+  useEffect(() => {
+    if (!path) {
+      setPhase({ kind: "error", message: "No se indicó ningún video." });
+      return;
+    }
+    recording
+      .probe(path)
+      .then((p) => {
+        setProbe(p);
+        setRange({ start: 0, end: p.durationMs / 1000 });
+        setPhase({ kind: "ready" });
+      })
+      .catch((e: unknown) => setPhase({ kind: "error", message: e instanceof RpcError ? e.message : "No se pudo abrir el video." }));
+  }, [path]);
+
+  const seek = useCallback((t: number) => {
+    const v = video.current;
+    if (!v) return;
+    v.currentTime = Math.min(Math.max(t, 0), duration || v.duration || 0);
+    setTime(v.currentTime);
+  }, [duration]);
+
+  const togglePlay = useCallback(() => {
+    const v = video.current;
+    if (!v) return;
+    if (v.paused) {
+      // Play inside the chosen part.
+      if (v.currentTime < range.start || v.currentTime >= range.end - 0.05) v.currentTime = range.start;
+      void v.play().catch(() => {});
+    } else {
+      v.pause();
+    }
+  }, [range]);
+
+  const save = useCallback(async () => {
+    if (phase.kind === "saving" || !probe) return;
+    videoPause();
+    setPhase({ kind: "saving" });
+    try {
+      const r = await recording.trim(path, range.start, range.end);
+      setPhase({ kind: "saved", path: r.path });
+    } catch (e) {
+      setPhase({ kind: "error", message: e instanceof RpcError ? e.message : "No se pudo recortar el video." });
+    }
+  }, [phase.kind, probe, path, range]);
+
+  function videoPause() {
+    video.current?.pause();
+  }
+
+  const close = () => void getCurrentWindow().close().catch(() => {});
+
+  // Keyboard shortcuts.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!probe) return;
+      const k = e.key.toLowerCase();
+      if (k === " ") {
+        e.preventDefault();
+        togglePlay();
+      } else if (k === "i") {
+        setRange((r) => setHandle(r, "start", time, duration));
+      } else if (k === "o") {
+        setRange((r) => setHandle(r, "end", time, duration));
+      } else if (k === "arrowleft" || k === "arrowright") {
+        e.preventDefault();
+        const step = (e.shiftKey ? 1 : 0.1) * (k === "arrowleft" ? -1 : 1);
+        seek(time + step);
+      } else if (k === "enter") {
+        e.preventDefault();
+        void save();
+      } else if (k === "escape") {
+        close();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [probe, time, duration, togglePlay, seek, save]);
+
+  // Stop at the end mark while previewing the selection.
+  const onTimeUpdate = () => {
+    const v = video.current;
+    if (!v) return;
+    if (!v.paused && v.currentTime >= range.end) {
+      v.pause();
+      v.currentTime = range.end;
+    }
+    setTime(v.currentTime);
+  };
+
+  // ------------------------------------------------------------ timeline --
+  const timeAt = (e: RPointerEvent) => {
+    const r = track.current!.getBoundingClientRect();
+    return xToTime(e.clientX - r.left, r.width, duration);
+  };
+  const onTrackDown = (which: "start" | "end" | "seek") => (e: RPointerEvent) => {
+    if (!probe) return;
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    dragging.current = which;
+    if (which === "seek") seek(timeAt(e));
+  };
+  const onTrackMove = (e: RPointerEvent) => {
+    const d = dragging.current;
+    if (!d) return;
+    const t = timeAt(e);
+    if (d === "seek") seek(t);
+    else {
+      setRange((r) => setHandle(r, d, t, duration));
+      seek(t);
+    }
+  };
+  const onTrackUp = () => {
+    dragging.current = null;
+  };
+
+  const pct = (t: number) => (duration > 0 ? (t / duration) * 100 : 0);
+  const clipLen = range.end - range.start;
+  const busy = phase.kind === "saving";
+
+  return (
+    <div className="tr">
+      <header className="tr__bar" data-tauri-drag-region>
+        <IconScissors />
+        <div className="tr__title" data-tauri-drag-region>
+          <strong data-tauri-drag-region>Recortar video</strong>
+          <span data-tauri-drag-region title={path}>
+            {fileName(path)}
+          </span>
+        </div>
+        <IconButton label="Cerrar" onClick={close}>
+          <IconClose />
+        </IconButton>
+      </header>
+
+      <div className="tr__stage">
+        {phase.kind === "loading" && <Spinner size={22} />}
+        {phase.kind === "error" && !probe && <p className="tr__error">{phase.message}</p>}
+        {probe && (
+          <video
+            ref={video}
+            className="tr__video"
+            src={convertFileSrc(path)}
+            preload="auto"
+            onClick={togglePlay}
+            onPlay={() => setPlaying(true)}
+            onPause={() => setPlaying(false)}
+            onTimeUpdate={onTimeUpdate}
+            onSeeked={() => setTime(video.current?.currentTime ?? 0)}
+          />
+        )}
+      </div>
+
+      {probe && (
+        <div className="tr__controls">
+          <div className="tr__row">
+            <IconButton label={playing ? "Pausar" : "Reproducir el tramo"} onClick={togglePlay}>
+              {playing ? <IconPause /> : <IconPlay />}
+            </IconButton>
+            <span className="tr__time">
+              {formatTime(time)} <span>/ {formatTime(duration)}</span>
+            </span>
+            <div className="tr__spacer" />
+            <span className="tr__len">Tramo: {formatTime(clipLen)}</span>
+          </div>
+
+          <div className="tr__track" ref={track} onPointerDown={onTrackDown("seek")} onPointerMove={onTrackMove} onPointerUp={onTrackUp} onPointerCancel={onTrackUp}>
+            <div className="tr__rail" />
+            <div className="tr__sel" style={{ left: `${pct(range.start)}%`, width: `${pct(clipLen)}%` }} />
+            <div className="tr__head" style={{ transform: `translateX(${pct(time)}cqw)` }} />
+            <button
+              type="button"
+              className="tr__handle tr__handle--start"
+              style={{ left: `${pct(range.start)}%` }}
+              aria-label={`Inicio ${formatTime(range.start)}`}
+              title="Arrastrá para marcar el inicio"
+              onPointerDown={onTrackDown("start")}
+              onPointerMove={onTrackMove}
+              onPointerUp={onTrackUp}
+            />
+            <button
+              type="button"
+              className="tr__handle tr__handle--end"
+              style={{ left: `${pct(range.end)}%` }}
+              aria-label={`Fin ${formatTime(range.end)}`}
+              title="Arrastrá para marcar el fin"
+              onPointerDown={onTrackDown("end")}
+              onPointerMove={onTrackMove}
+              onPointerUp={onTrackUp}
+            />
+          </div>
+
+          <div className="tr__row">
+            <Button size="s" variant="ghost" onClick={() => setRange((r) => setHandle(r, "start", time, duration))}>
+              Marcar inicio <Keycaps accel="KeyI" size="s" muted />
+            </Button>
+            <span className="tr__mark">{formatTime(range.start)}</span>
+            <Button size="s" variant="ghost" onClick={() => setRange((r) => setHandle(r, "end", time, duration))}>
+              Marcar fin <Keycaps accel="KeyO" size="s" muted />
+            </Button>
+            <span className="tr__mark">{formatTime(range.end)}</span>
+            <div className="tr__spacer" />
+            {phase.kind === "saved" && (
+              <span className="tr__ok">
+                Copiado y guardado como {fileName(phase.path)}
+                <IconButton label="Mostrar en la carpeta" size="s" onClick={() => void appApi.revealPath(phase.path).catch(() => {})}>
+                  <IconFolder />
+                </IconButton>
+              </span>
+            )}
+            {phase.kind === "error" && <span className="tr__error">{phase.message}</span>}
+            <Button variant="primary" loading={busy} disabled={clipLen < MIN_CLIP} onClick={() => void save()}>
+              {busy ? "Guardando…" : "Guardar tramo"}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
