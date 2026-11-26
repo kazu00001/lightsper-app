@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { AppError } from "./types";
 
 /** Error thrown by `call` — always carries a user-facing Spanish message. */
@@ -50,6 +51,25 @@ export function on<T>(event: string, cb: (payload: T) => void): () => void {
     if (dead) u();
     else un = u;
   });
+  return () => {
+    dead = true;
+    un?.();
+  };
+}
+
+/**
+ * Subscribe to an event aimed at THIS window (Rust `emit_to(label, …)`), e.g.
+ * `popup:opened`. `on()` hears events sent to every window.
+ */
+export function onSelf<T>(event: string, cb: (payload: T) => void): () => void {
+  let un: UnlistenFn | null = null;
+  let dead = false;
+  getCurrentWebviewWindow()
+    .listen<T>(event, (e) => cb(e.payload))
+    .then((u) => {
+      if (dead) u();
+      else un = u;
+    });
   return () => {
     dead = true;
     un?.();

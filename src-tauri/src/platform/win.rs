@@ -90,12 +90,34 @@ unsafe extern "system" fn enum_monitor(hmon: HMONITOR, _: HDC, _: *mut RECT, dat
     BOOL(1)
 }
 
+/// DisplayConfig queries cost milliseconds; hotkey paths call `monitors()`
+/// often. Names only change when displays change, so cache them and refresh
+/// when a GDI device is unknown or the cache is older than 30 s.
+fn cached_friendly_names(raw: &[(HMONITOR, MONITORINFOEXW)]) -> Vec<(String, String)> {
+    use parking_lot::Mutex;
+    use std::time::{Duration, Instant};
+    static CACHE: Mutex<Option<(Instant, Vec<(String, String)>)>> = Mutex::new(None);
+    let mut guard = CACHE.lock();
+    if let Some((at, names)) = guard.as_ref() {
+        let all_known = raw.iter().all(|(_, info)| {
+            let id = from_wide(&info.szDevice);
+            names.iter().any(|(g, _)| g.eq_ignore_ascii_case(&id))
+        });
+        if all_known && at.elapsed() < Duration::from_secs(30) {
+            return names.clone();
+        }
+    }
+    let names = friendly_names();
+    *guard = Some((Instant::now(), names.clone()));
+    names
+}
+
 pub fn monitors() -> Vec<MonitorInfo> {
     let mut raw: Vec<(HMONITOR, MONITORINFOEXW)> = Vec::new();
     unsafe {
         let _ = EnumDisplayMonitors(None, None, Some(enum_monitor), LPARAM(&mut raw as *mut _ as isize));
     }
-    let names = friendly_names();
+    let names = cached_friendly_names(&raw);
     let mut out: Vec<MonitorInfo> = raw
         .iter()
         .enumerate()

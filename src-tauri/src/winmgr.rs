@@ -233,9 +233,17 @@ pub fn onboarding_opts() -> WinOpts {
 
 /// Open (or focus) the settings window, optionally on a section id.
 pub fn open_settings(app: &AppHandle, section: Option<String>) {
-    match build(app, &settings_opts()) {
+    let mut opts = settings_opts();
+    let fresh = app.get_webview_window(&opts.label).is_none();
+    if fresh {
+        // The page is not listening yet: pass the section in the URL instead.
+        if let Some(s) = &section {
+            opts.page = format!("settings.html?section={}", url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>());
+        }
+    }
+    match build(app, &opts) {
         Ok(w) => {
-            if let Some(s) = section {
+            if let Some(s) = section.filter(|_| !fresh) {
                 let _ = tauri::Emitter::emit_to(&w, "settings", "settings:navigate", s);
             }
             let _ = w.center();
