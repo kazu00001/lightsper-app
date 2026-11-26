@@ -1,0 +1,181 @@
+import { Cloud, Cpu, Download, HardDrive } from "lucide-react";
+import { useEffect, useState } from "react";
+import { dictation } from "../../shared/api";
+import type { DeepPartial, LocalModelStatus, Settings } from "../../shared/types";
+import { Button, ConfirmButton, Field, Group, Segmented, Select, Toggle, formatBytes } from "../../shared/ui";
+import { GroqKeyField } from "../GroqKeyField";
+import { MicTest } from "../MicTest";
+import { DeviceSelect, ExternalLinkButton, Notice, ProgressBar, SectionHeader, useEvent } from "../parts";
+import { errorText, useSectionSave } from "../useSectionSave";
+
+type T = Settings["transcription"];
+
+const LOCAL_MODELS: { value: T["localModel"]; label: string; size: string }[] = [
+  { value: "base", label: "Base — el más rápido", size: "unos 150 MB" },
+  { value: "small", label: "Small — equilibrado", size: "unos 490 MB" },
+  { value: "large-v3-turbo", label: "Large v3 Turbo — el más preciso", size: "unos 1,6 GB" },
+];
+
+export function TranscriptionSection() {
+  const sv = useSectionSave();
+  const t = sv.settings.transcription;
+  const set = (p: DeepPartial<T>) => sv.save({ transcription: p });
+
+  return (
+    <>
+      <SectionHeader id="transcription" save={sv} />
+
+      <Group title="Motor">
+        <Field
+          label="Motor de transcripción"
+          hint={
+            t.engine === "groq"
+              ? "Groq, en la nube: rápido y preciso. Necesita clave e internet."
+              : "Local, en tu PC: sin internet y sin que el audio salga de la computadora. Requiere instalar un modelo."
+          }
+        >
+          <Segmented
+            label="Motor de transcripción"
+            value={t.engine}
+            onChange={(engine) => set({ engine })}
+            options={[
+              { value: "groq", label: "Groq (nube)", icon: <Cloud size={14} /> },
+              { value: "local", label: "Local (PC)", icon: <Cpu size={14} /> },
+            ]}
+          />
+        </Field>
+        {t.engine === "groq" ? (
+          <Field label="Modelo de Groq" hint="Turbo responde más rápido; Large v3 es un poco más preciso.">
+            <Select
+              label="Modelo de Groq"
+              value={t.groqModel}
+              width={240}
+              onChange={(groqModel) => set({ groqModel })}
+              options={[
+                { value: "whisper-large-v3-turbo", label: "Whisper Large v3 Turbo" },
+                { value: "whisper-large-v3", label: "Whisper Large v3" },
+              ]}
+            />
+          </Field>
+        ) : (
+          <LocalModel selected={t.localModel} onSelect={(localModel) => set({ localModel })} />
+        )}
+      </Group>
+
+      <Group title="Clave de Groq" aside={<ExternalLinkButton url="https://console.groq.com/keys">Sacar una clave</ExternalLinkButton>}>
+        <Field
+          stacked
+          label="Tu clave"
+          hint={
+            t.engine === "groq"
+              ? "Se guarda en el almacén seguro del sistema y se muestra enmascarada."
+              : "No hace falta con el motor local. Se usa también para transcribir la voz de los videos."
+          }
+        >
+          <GroqKeyField track={sv.track} />
+        </Field>
+      </Group>
+
+      <Group title="Audio">
+        <Field label="Idioma del audio" hint="Elegir el idioma fijo da mejores resultados que la detección automática.">
+          <Select
+            label="Idioma del audio"
+            value={t.language}
+            onChange={(language) => set({ language })}
+            options={[
+              { value: "es", label: "Español" },
+              { value: "en", label: "Inglés" },
+              { value: "pt", label: "Portugués" },
+              { value: "auto", label: "Detección automática" },
+            ]}
+          />
+        </Field>
+        <Field label="Micrófono" hint="El predeterminado del sistema o uno específico.">
+          <DeviceSelect kind="input" label="Micrófono" value={t.micDevice} onChange={(micDevice) => set({ micDevice })} />
+        </Field>
+        <Field label="Probar el micrófono" hint="Graba 5 segundos sin transcribir y los borra.">
+          <MicTest />
+        </Field>
+      </Group>
+
+      <Group title="Al terminar">
+        <Field label="Copiar el texto automáticamente" hint="El texto queda en el portapapeles listo para pegar.">
+          <Toggle label="Copiar el texto automáticamente" checked={t.autoCopy} onChange={(autoCopy) => set({ autoCopy })} />
+        </Field>
+        <Field label="Pegarlo en el campo exacto donde estabas" hint="Vuelve al campo donde escribías, incluso en el navegador, y pega una sola vez.">
+          <Toggle label="Pegar en el campo donde estabas" checked={t.autoPaste} onChange={(autoPaste) => set({ autoPaste })} />
+        </Field>
+        <Field label="Transcribir mientras grabás" hint="Por tramos en segundo plano: al terminar solo falta el último tramo.">
+          <Toggle label="Transcribir mientras grabás" checked={t.streamChunks} onChange={(streamChunks) => set({ streamChunks })} />
+        </Field>
+        <Field label="Reducir los silencios" hint="Acorta las pausas largas antes de enviar el audio. Es más rápido y gasta menos.">
+          <Toggle label="Reducir los silencios" checked={t.trimSilence} onChange={(trimSilence) => set({ trimSilence })} />
+        </Field>
+      </Group>
+    </>
+  );
+}
+
+function LocalModel({ selected, onSelect }: { selected: T["localModel"]; onSelect: (m: T["localModel"]) => void }) {
+  const [st, setSt] = useState<LocalModelStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    dictation
+      .localModelStatus()
+      .then(setSt)
+      .catch((e) => setError(errorText(e, "No se pudo leer el estado del modelo local.")));
+  }, []);
+  useEvent<LocalModelStatus>("dictation:local-model", (s) => {
+    setSt(s);
+    if (!s.error) setError(null);
+  });
+
+  const info = LOCAL_MODELS.find((m) => m.value === selected)!;
+  const installedHere = !!st?.installed && st.model === selected;
+  const install = () => {
+    setError(null);
+    dictation.localModelInstall(selected).catch((e) => setError(errorText(e, "No se pudo instalar el modelo. Revisá tu conexión.")));
+  };
+  const remove = () => dictation.localModelRemove().catch((e) => setError(errorText(e)));
+  const err = error ?? st?.error ?? null;
+
+  return (
+    <>
+      <Field label="Modelo local" hint={`Se descarga una sola vez (${info.size}).`}>
+        <Select label="Modelo local" value={selected} width={280} onChange={onSelect} options={LOCAL_MODELS} />
+      </Field>
+      <Field label="Estado del modelo" stacked={!!st?.installing}>
+        {st?.installing ? (
+          <div className="stack">
+            <span className="muted">Descargando el modelo… {st.progress !== null ? `${Math.round(st.progress * 100)} %` : ""}</span>
+            <ProgressBar value={st.progress} label="Descarga del modelo local" />
+          </div>
+        ) : installedHere ? (
+          <>
+            <span className="ok-text">
+              <HardDrive size={14} /> Instalado · {formatBytes(st!.sizeBytes)}
+            </span>
+            <ConfirmButton label="Quitar" confirmLabel="¿Quitar el modelo?" onConfirm={() => void remove()} />
+          </>
+        ) : (
+          <Button variant="primary" icon={<Download size={15} />} onClick={install}>
+            {st?.installed ? `Instalar ${selected}` : "Instalar modelo"}
+          </Button>
+        )}
+      </Field>
+      {st?.installed && !installedHere && !st.installing && (
+        <Notice tone="info">
+          Tenés instalado el modelo «{st.model}». Instalá «{selected}» para usarlo, o volvé a elegir «{st.model}».
+        </Notice>
+      )}
+      {err && (
+        <Notice tone="error" action={!st?.installing && <Button size="s" onClick={install}>Reintentar</Button>}>
+          {err}
+        </Notice>
+      )}
+      {!st?.installed && !st?.installing && !err && (
+        <Notice tone="warn">Sin un modelo instalado, el dictado local no puede transcribir.</Notice>
+      )}
+    </>
+  );
+}

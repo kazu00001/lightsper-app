@@ -1,0 +1,67 @@
+/* Toast window is 420×72, transparent and click-through. */
+
+.toast-stage {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  pointer-events: none;
+}
+
+.toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 400px;
+  height: 44px;
+  padding: 0 18px 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--raised);
+  color: var(--text);
+  font-weight: 600;
+  /* Fits the 14 px margin of the 72 px window. */
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.26);
+  animation: toast-in 170ms var(--ease-out) both;
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+.toast.is-leaving {
+  opacity: 0;
+  transform: translateY(6px) scale(0.98);
+}
+
+.toast__icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 50%;
+}
+.toast--success .toast__icon {
+  background: color-mix(in srgb, var(--st-ready) 22%, transparent);
+  color: var(--st-ready);
+}
+.toast--info .toast__icon {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.toast--error .toast__icon {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.toast--error {
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+}
+
+.toast__text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}

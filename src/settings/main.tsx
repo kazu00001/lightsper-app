@@ -1,4 +1,6 @@
-// Placeholder entry — replaced by the module owner.
+// Settings window (opened from the tray, onboarding or other modules).
 import { mount } from "../shared/bootstrap";
+import { SettingsApp } from "./App";
+import "./settings.css";
 
-mount(<div style={{ padding: 24 }}>settings</div>, { transparent: false });
+mount(<SettingsApp />, { allowBackground: true });

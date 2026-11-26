@@ -1,0 +1,146 @@
+import { FolderOpen, RefreshCw, RotateCw, ShieldCheck } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { app } from "../../shared/api";
+import type { LogLine } from "../../shared/types";
+import { Button, ConfirmButton, Field, Group, IconButton, Segmented, Toggle } from "../../shared/ui";
+import { CopyButton, EmptyState, Notice, SectionHeader, copyToClipboard } from "../parts";
+import { errorText, useSectionSave } from "../useSectionSave";
+
+type Level = "all" | "warn" | "error";
+
+const DIRS: { key: "data" | "videos" | "pictures" | "sessions"; label: string }[] = [
+  { key: "data", label: "Datos de la app" },
+  { key: "pictures", label: "Capturas" },
+  { key: "videos", label: "Videos" },
+  { key: "sessions", label: "Sesiones de audio" },
+];
+
+const isWarn = (l: LogLine) => /warn/i.test(l.level);
+const isError = (l: LogLine) => /error/i.test(l.level);
+
+function lineText(l: LogLine): string {
+  const t = new Date(l.ts).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return `${t} ${l.level.toUpperCase().padEnd(5)} ${l.target}: ${l.message}`;
+}
+
+export function DiagnosticsSection() {
+  const sv = useSectionSave();
+  const [logs, setLogs] = useState<LogLine[] | null>(null);
+  const [level, setLevel] = useState<Level>("all");
+  const [error, setError] = useState<string | null>(null);
+  const [dirs, setDirs] = useState<Record<string, string> | null>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+
+  const load = useCallback(() => {
+    app
+      .logs()
+      .then((l) => (setLogs(l), setError(null)))
+      .catch((e) => setError(errorText(e, "No se pudo leer el registro.")));
+  }, []);
+  useEffect(() => {
+    load();
+    // Live while this section is open; cheap (in-memory ring buffer).
+    const id = window.setInterval(() => document.visibilityState === "visible" && load(), 3000);
+    return () => window.clearInterval(id);
+  }, [load]);
+  useEffect(() => {
+    void app.dataDirs().then(setDirs).catch(() => {});
+  }, []);
+
+  const shown = useMemo(() => {
+    const l = logs ?? [];
+    const f = level === "error" ? l.filter(isError) : level === "warn" ? l.filter((x) => isWarn(x) || isError(x)) : l;
+    return f.slice(-500);
+  }, [logs, level]);
+
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [shown]);
+
+  const counts = useMemo(() => ({ warn: (logs ?? []).filter(isWarn).length, error: (logs ?? []).filter(isError).length }), [logs]);
+
+  return (
+    <>
+      <SectionHeader id="diagnostics" />
+
+      <Group title="Vigilancia">
+        <Field label="Recuperación automática" hint="Si la interfaz deja de responder, CaptionTool la recupera sola.">
+          <span className="ok-text">
+            <ShieldCheck size={15} /> Activa
+          </span>
+        </Field>
+        <Field label="Reiniciar CaptionTool" hint="Cierra y vuelve a abrir la app. No perdés la configuración ni el historial.">
+          <ConfirmButton size="m" icon={<RotateCw size={14} />} label="Reiniciar" confirmLabel="¿Reiniciar ahora?" onConfirm={() => void app.restart().catch(() => {})} />
+        </Field>
+      </Group>
+
+      <Group
+        title="Registro de eventos de la sesión"
+        aside={
+          <div className="row-gap">
+            <Segmented
+              label="Nivel"
+              value={level}
+              onChange={setLevel}
+              options={[
+                { value: "all", label: "Todo" },
+                { value: "warn", label: `Avisos${counts.warn ? ` (${counts.warn})` : ""}` },
+                { value: "error", label: `Errores${counts.error ? ` (${counts.error})` : ""}` },
+              ]}
+            />
+            <IconButton size="s" label="Actualizar" onClick={load}>
+              <RefreshCw size={14} />
+            </IconButton>
+            <CopyButton label="Copiar registro" onCopy={() => copyToClipboard(shown.map(lineText).join("\n"))} />
+          </div>
+        }
+      >
+        {error && (
+          <div className="group-pad">
+            <Notice tone="error">{error}</Notice>
+          </div>
+        )}
+        {logs && !shown.length ? (
+          <EmptyState icon={<ShieldCheck size={22} />} title={level === "all" ? "Todavía no hay eventos" : "Sin avisos ni errores en esta sesión"} />
+        ) : (
+          <div
+            ref={boxRef}
+            className="logs"
+            role="log"
+            aria-label="Registro de eventos"
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+            }}
+          >
+            {shown.map((l, i) => (
+              <div key={i} className={`log log--${isError(l) ? "error" : isWarn(l) ? "warn" : "info"}`}>
+                {lineText(l)}
+              </div>
+            ))}
+          </div>
+        )}
+      </Group>
+
+      <Group title="Carpetas">
+        {DIRS.map((d) => (
+          <Field key={d.key} label={d.label} hint={dirs?.[d.key] ?? "…"}>
+            <Button size="s" icon={<FolderOpen size={14} />} disabled={!dirs?.[d.key]} onClick={() => dirs && void app.openPath(dirs[d.key]).catch(() => {})}>
+              Abrir
+            </Button>
+          </Field>
+        ))}
+      </Group>
+
+      {sv.settings.dev.prototypes && (
+        <Group title="Modo oculto">
+          <Field label="Modo de prototipos" hint="Muestra el simulador de grabación en Apariencia.">
+            <Toggle label="Modo de prototipos" checked onChange={() => sv.save({ dev: { prototypes: false } })} />
+          </Field>
+        </Group>
+      )}
+    </>
+  );
+}

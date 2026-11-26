@@ -1,0 +1,68 @@
+import { useEffect, useState } from "react";
+import { hotkeys, settingsApi } from "../../shared/api";
+import type { HotkeyAction, Settings } from "../../shared/types";
+import { Field, Group, Toggle } from "../../shared/ui";
+import { HotkeyField } from "../HotkeyField";
+import { Notice, SectionHeader, isBusy, useAppStatus } from "../parts";
+import { useSectionSave } from "../useSectionSave";
+
+export const HOTKEY_ROWS: { action: HotkeyAction; label: string; hint: string }[] = [
+  { action: "dictation", label: "Dictado", hint: "Una vez para empezar, otra para terminar." },
+  { action: "capture", label: "Captura de imagen", hint: "Congela la pantalla para elegir un área." },
+  { action: "record", label: "Grabación de pantalla", hint: "Empieza la grabación; pulsalo de nuevo para terminar." },
+  { action: "clipboard", label: "Portapapeles", hint: "Abre el panel con tu historial." },
+];
+
+/** Default accelerators, read once (for the "restore" buttons). */
+export function useDefaultHotkeys(): Settings["hotkeys"] | null {
+  const [d, setD] = useState<Settings["hotkeys"] | null>(null);
+  useEffect(() => {
+    void settingsApi.defaults().then((s) => setD(s.hotkeys)).catch(() => {});
+  }, []);
+  return d;
+}
+
+export function HotkeysSection() {
+  const sv = useSectionSave();
+  const hk = sv.settings.hotkeys;
+  const status = useAppStatus();
+  const locked = isBusy(status);
+  const defaults = useDefaultHotkeys();
+
+  return (
+    <>
+      <SectionHeader id="hotkeys" save={sv} />
+      {locked && <Notice tone="warn">Terminá la grabación para cambiar los atajos.</Notice>}
+
+      <Group title="Tus atajos">
+        {HOTKEY_ROWS.map((r) => (
+          <Field key={r.action} label={r.label} hint={r.hint}>
+            <HotkeyField action={r.action} label={r.label} value={hk[r.action]} defaultAccel={defaults?.[r.action]} locked={locked} track={sv.track} />
+          </Field>
+        ))}
+        <Field label="Grabación hacia atrás" hint="Guarda lo que acaba de pasar. Se configura en Capturas y video.">
+          <HotkeyField action="replay" label="Grabación hacia atrás" value={hk.replay} defaultAccel={defaults?.replay} locked={locked} track={sv.track} />
+        </Field>
+      </Group>
+
+      <Group title="Tecla Imprimir Pantalla">
+        <Field
+          label="Impr Pant para CaptionTool"
+          hint="La tecla Imprimir Pantalla abre la captura de CaptionTool. La captura de Windows sigue disponible con Win + Shift + S."
+        >
+          <Toggle
+            label="Impr Pant para CaptionTool"
+            checked={hk.printScreenTakeover}
+            disabled={locked}
+            onChange={(on) => void sv.track(hotkeys.setPrintScreen(on))}
+          />
+        </Field>
+      </Group>
+
+      <Notice tone="info">
+        Hacé clic en un campo y presioná la combinación. Mientras editás, CaptionTool suelta sus atajos para que puedas escribirlos. Cada atajo
+        tiene que ser distinto, y Escape queda reservado para salir.
+      </Notice>
+    </>
+  );
+}

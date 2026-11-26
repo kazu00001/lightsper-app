@@ -1,4 +1,6 @@
-// Placeholder entry — replaced by the module owner.
+// Toast window (prewarmed, never focused, click-through; see toast.rs).
 import { mount } from "../shared/bootstrap";
+import { Toast } from "./Toast";
+import "./toast.css";
 
-mount(<div style={{ padding: 24 }}>toast</div>, { transparent: true });
+mount(<Toast />, { transparent: true });

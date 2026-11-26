@@ -1,0 +1,223 @@
+// Hotkey recorder (S11): click the field and press the combination.
+// While editing, the app's global hotkeys are released (hotkeys.suspend) so
+// the current combination can be typed; they come back on exit (resume).
+// Escape cancels (it is reserved). Locked while a recording is running.
+
+import { Lock, RotateCcw } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { hotkeys } from "../shared/api";
+import { accelFromEvent, keyLabel, loadLayout } from "../shared/hotkeyFormat";
+import type { RpcError } from "../shared/rpc";
+import type { HotkeyAction } from "../shared/types";
+import { IconButton, Keycaps, Spinner } from "../shared/ui";
+import { hotkeyErrorText } from "./hotkeyErrors";
+
+const STRINGS = {
+  es: {
+    press: "Presioná la combinación…",
+    hint: "Esc para cancelar",
+    locked: "Terminá la grabación para cambiar los atajos.",
+    reset: "Volver al atajo predeterminado",
+    edit: "Cambiar atajo de",
+    saved: "Atajo guardado",
+  },
+  en: {
+    press: "Press the combination…",
+    hint: "Esc to cancel",
+    locked: "Finish the recording to change shortcuts.",
+    reset: "Restore the default shortcut",
+    edit: "Change shortcut for",
+    saved: "Shortcut saved",
+  },
+};
+
+let layoutLoaded = false;
+
+export function HotkeyField({
+  action,
+  label,
+  value,
+  defaultAccel,
+  locked,
+  track,
+  lang = "es",
+}: {
+  action: HotkeyAction;
+  label: string;
+  value: string;
+  defaultAccel?: string;
+  locked?: boolean;
+  track?: <T>(p: Promise<T>) => Promise<T | undefined>;
+  lang?: "es" | "en";
+}) {
+  const t = STRINGS[lang];
+  const [editing, setEditing] = useState(false);
+  const [mods, setMods] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const editingRef = useRef(false);
+  const fieldRef = useRef<HTMLDivElement>(null);
+  const [, force] = useState(0);
+
+  useEffect(() => {
+    if (layoutLoaded) return;
+    layoutLoaded = true;
+    // Real key labels for the user's layout (ñ, ´, º…).
+    void loadLayout().then(() => force((n) => n + 1));
+  }, []);
+
+  const stop = useCallback(async () => {
+    if (!editingRef.current) return;
+    editingRef.current = false;
+    setEditing(false);
+    setMods([]);
+    try {
+      const problems = await hotkeys.resume();
+      const mine = problems.find((p) => p.action === action);
+      if (mine) setError(hotkeyErrorText(mine.error, lang));
+    } catch {
+      /* resume failing leaves hotkeys as they were */
+    }
+  }, [action, lang]);
+
+  const start = async () => {
+    if (locked || editingRef.current) return;
+    setError(null);
+    try {
+      await hotkeys.suspend();
+    } catch (e) {
+      setError(hotkeyErrorText({ code: (e as RpcError).code, message: (e as RpcError).message }, lang));
+      return;
+    }
+    editingRef.current = true;
+    setEditing(true);
+    fieldRef.current?.focus();
+  };
+
+  const commit = useCallback(
+    async (accel: string) => {
+      setBusy(true);
+      const op = hotkeys.set(action, accel);
+      const res = await (track ? track(op) : op.catch(() => undefined));
+      setBusy(false);
+      if (!res) {
+        setError(hotkeyErrorText({ code: "fallback", message: "" }, lang));
+        return;
+      }
+      if (res.ok) {
+        setError(null);
+        void stop();
+      } else {
+        // Stay in edit mode so the next combination can be tried right away.
+        setError(hotkeyErrorText(res.error, lang));
+      }
+    },
+    [action, lang, stop, track],
+  );
+
+  // Capture keys at window level while editing so nothing else reacts.
+  useEffect(() => {
+    if (!editing) return;
+    const down = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat || busy) return;
+      if (e.code === "Escape") {
+        if (!e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+          setError(null);
+          void stop();
+        } else {
+          setError(hotkeyErrorText({ code: "reserved_escape" }, lang));
+        }
+        return;
+      }
+      const r = accelFromEvent(e);
+      setMods(r.mods);
+      if (r.accel) void commit(r.accel);
+    };
+    const up = (e: KeyboardEvent) => {
+      e.preventDefault();
+      // Windows delivers PrintScreen as keyup only.
+      if (e.code === "PrintScreen" && !busy) {
+        const r = accelFromEvent(e);
+        if (r.accel) void commit(r.accel);
+        return;
+      }
+      setMods(accelFromEvent(e).mods);
+    };
+    const blur = () => void stop();
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up, true);
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("keydown", down, true);
+      window.removeEventListener("keyup", up, true);
+      window.removeEventListener("blur", blur);
+    };
+  }, [editing, busy, commit, stop, lang]);
+
+  // Never leave global hotkeys suspended.
+  useEffect(
+    () => () => {
+      if (editingRef.current) {
+        editingRef.current = false;
+        void hotkeys.resume().catch(() => {});
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (locked && editingRef.current) void stop();
+  }, [locked, stop]);
+
+  return (
+    <div className="hotkey">
+      <div
+        ref={fieldRef}
+        role="button"
+        tabIndex={locked ? -1 : 0}
+        aria-label={`${t.edit} ${label}`}
+        aria-disabled={locked || undefined}
+        title={locked ? t.locked : undefined}
+        className={`hotkey__field ${editing ? "is-editing" : ""} ${error ? "is-invalid" : ""} ${locked ? "is-locked" : ""}`}
+        onClick={() => void start()}
+        onKeyDown={(e) => {
+          if (!editing && (e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            void start();
+          }
+        }}
+        onBlur={() => void stop()}
+      >
+        {editing ? (
+          mods.length ? (
+            <span className="ct-keycaps ct-keycaps--m">
+              {mods.map((m) => (
+                <kbd key={m}>{keyLabel(m)}</kbd>
+              ))}
+              <span className="hotkey__plus">+ …</span>
+            </span>
+          ) : (
+            <span className="hotkey__prompt">{t.press}</span>
+          )
+        ) : (
+          <Keycaps accel={value} />
+        )}
+        <span className="hotkey__end">
+          {busy ? <Spinner size={14} /> : editing ? <span className="hotkey__hint">{t.hint}</span> : locked ? <Lock size={14} /> : null}
+        </span>
+      </div>
+      {defaultAccel && value !== defaultAccel && !editing && (
+        <IconButton size="s" label={t.reset} disabled={locked} onClick={() => void commit(defaultAccel)}>
+          <RotateCcw size={14} />
+        </IconButton>
+      )}
+      {error && (
+        <span className="field-error hotkey__error" role="alert">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
