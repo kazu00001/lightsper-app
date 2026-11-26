@@ -1,0 +1,404 @@
+//! History pipeline: listener signal → worker reads the clipboard → item is
+//! classified, deduplicated (moves to the top) and stored; retention and
+//! capacity run after every insert, on a timer and when settings change.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use tauri::{AppHandle, Emitter, Listener};
+
+use super::reader::{self, Prepared, Read};
+use super::store::{self, ClipRow};
+use super::win;
+use crate::error::AppResult;
+use crate::{db, paths, settings};
+
+pub const EVENT_CHANGED: &str = "clipboard:changed";
+
+/// Clipboard sequence number right after our own write (copy/paste from the
+/// panel). The listener skips it: the item was already moved to the top.
+static OWN_SEQ: AtomicU32 = AtomicU32::new(0);
+static LAST_SEQ: AtomicU32 = AtomicU32::new(0);
+
+pub fn note_own_write() {
+    OWN_SEQ.store(crate::platform::clipboard_sequence(), Ordering::SeqCst);
+}
+
+pub fn emit_changed(app: &AppHandle) {
+    let _ = app.emit(EVENT_CHANGED, ());
+}
+
+pub fn init(app: &AppHandle) -> anyhow::Result<()> {
+    let s = settings::get(app).clipboard;
+    let removed = {
+        let conn = db::conn(app);
+        store::create_tables(&conn)?;
+        if s.clear_on_restart {
+            store::clear_unpinned(&conn)?
+        } else {
+            Vec::new()
+        }
+    };
+    if !removed.is_empty() {
+        log::info!("clipboard: cleared {} items on restart", removed.len());
+        remove_owned_files(app, &removed);
+    }
+    Ok(())
+}
+
+fn images_dir(app: &AppHandle) -> PathBuf {
+    paths::clipboard_dir(app)
+}
+
+fn thumbs_dir(app: &AppHandle) -> PathBuf {
+    let d = paths::clipboard_dir(app).join("thumbs");
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+/// Delete files the history owns (saved images, thumbnails). Never touches
+/// files that live outside the clipboard folder (copied user files, videos).
+pub fn remove_owned_files(app: &AppHandle, rows: &[ClipRow]) {
+    let root = paths::clipboard_dir(app);
+    for r in rows {
+        let mut files: Vec<&str> = Vec::new();
+        if r.kind == "image" {
+            files.extend(r.paths.iter().map(String::as_str));
+        }
+        if let Some(t) = &r.thumb {
+            files.push(t);
+        }
+        for f in files {
+            let p = Path::new(f);
+            if p.starts_with(&root) {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
+}
+
+/// Start the listener and the background maintenance.
+pub fn start(app: &AppHandle) {
+    let (tx, rx) = mpsc::channel::<()>();
+    win::start(move || {
+        let _ = tx.send(());
+    });
+    let worker_app = app.clone();
+    std::thread::Builder::new()
+        .name("clipboard-worker".into())
+        .spawn(move || {
+            while rx.recv().is_ok() {
+                // Apps often write the clipboard in several steps: settle.
+                std::thread::sleep(Duration::from_millis(40));
+                while rx.try_recv().is_ok() {}
+                handle_change(&worker_app);
+            }
+        })
+        .ok();
+
+    let timer_app = app.clone();
+    std::thread::Builder::new()
+        .name("clipboard-retention".into())
+        .spawn(move || {
+            std::thread::sleep(Duration::from_secs(20));
+            cleanup_orphans(&timer_app);
+            loop {
+                if prune(&timer_app) > 0 {
+                    emit_changed(&timer_app);
+                }
+                std::thread::sleep(Duration::from_secs(600));
+            }
+        })
+        .ok();
+
+    let settings_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut rx = settings::subscribe(&settings_app);
+        let mut last = rx.borrow().clipboard.clone();
+        while rx.changed().await.is_ok() {
+            let now = rx.borrow().clipboard.clone();
+            if now.retention != last.retention || now.max_items != last.max_items {
+                let a = settings_app.clone();
+                std::thread::spawn(move || {
+                    if prune(&a) > 0 {
+                        emit_changed(&a);
+                    }
+                });
+            }
+            last = now;
+        }
+    });
+
+    // Recording/capture finished a transcript: attach it to copied videos.
+    let media_app = app.clone();
+    app.listen_any("media:changed", move |_| {
+        let a = media_app.clone();
+        std::thread::spawn(move || attach_transcripts(&a));
+    });
+}
+
+fn handle_change(app: &AppHandle) {
+    if settings::get(app).clipboard.incognito {
+        return;
+    }
+    let seq = crate::platform::clipboard_sequence();
+    if seq == OWN_SEQ.load(Ordering::SeqCst) || seq == LAST_SEQ.swap(seq, Ordering::SeqCst) {
+        return;
+    }
+    let t0 = Instant::now();
+    match win::read() {
+        Read::Skip(why) => log::debug!("clipboard: skipped ({why})"),
+        Read::Got(snap) => {
+            if snap.seq == OWN_SEQ.load(Ordering::SeqCst) {
+                return;
+            }
+            let Some(p) = reader::prepare(snap) else {
+                return;
+            };
+            match ingest(app, p) {
+                Ok(()) => {
+                    log::debug!("clipboard: stored in {} ms", t0.elapsed().as_millis());
+                    emit_changed(app);
+                }
+                Err(e) => log::warn!("clipboard: could not store item: {e:#}"),
+            }
+        }
+    }
+}
+
+fn existing_id(app: &AppHandle, hash: &str) -> Option<String> {
+    db::conn(app)
+        .query_row(
+            "SELECT id FROM clipboard_items WHERE hash = ?1 LIMIT 1",
+            [hash],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+}
+
+fn ingest(app: &AppHandle, p: Prepared) -> anyhow::Result<()> {
+    let Prepared {
+        mut item,
+        image,
+        thumb_from,
+    } = p;
+    let known = existing_id(app, &item.hash).is_some();
+
+    if item.kind == "video" && !known {
+        // Never hold our DB lock here: media_history locks the same connection.
+        if let Some(m) = item
+            .paths
+            .first()
+            .and_then(|path| crate::media_history::find_by_path(app, path))
+        {
+            item.transcript = m.transcript.filter(|t| !t.trim().is_empty());
+            if !m.thumb.is_empty() && Path::new(&m.thumb).exists() {
+                item.thumb = Some(m.thumb);
+            }
+            if m.width > 0 {
+                item.width = Some(m.width);
+                item.height = Some(m.height);
+            }
+        }
+    }
+
+    if !known {
+        let stem = &item.hash[..16];
+        if let Some(img) = image {
+            let file = images_dir(app).join(format!("{stem}.png"));
+            let png = match img.png {
+                Some(bytes) => bytes,
+                None => img.bitmap.encode_png()?,
+            };
+            std::fs::write(&file, &png)?;
+            item.size_bytes = png.len() as i64;
+            item.paths = vec![file.to_string_lossy().to_string()];
+            let thumb = thumbs_dir(app).join(format!("{stem}.png"));
+            if let Ok(t) = img.bitmap.thumbnail_png(160) {
+                if std::fs::write(&thumb, t).is_ok() {
+                    item.thumb = Some(thumb.to_string_lossy().to_string());
+                }
+            }
+        } else if let Some(src) = thumb_from {
+            if let Some(t) = file_thumbnail(&src) {
+                let thumb = thumbs_dir(app).join(format!("{stem}.png"));
+                if std::fs::write(&thumb, t).is_ok() {
+                    item.thumb = Some(thumb.to_string_lossy().to_string());
+                }
+            }
+        }
+    }
+
+    let now = db::now_ms();
+    let pruned = {
+        let conn = db::conn(app);
+        let up = store::upsert(&conn, &item, now)?;
+        log::debug!(
+            "clipboard: {} {} ({:?})",
+            item.kind,
+            up.id(),
+            matches!(up, store::Upsert::Moved(_)).then_some("moved to top")
+        );
+        let s = settings::get(app).clipboard;
+        store::prune(
+            &conn,
+            now,
+            store::retention_ms(&s.retention),
+            s.max_items as usize,
+        )?
+    };
+    remove_owned_files(app, &pruned);
+    Ok(())
+}
+
+/// Small PNG of an image file (skips huge files: decoding them is not worth it).
+fn file_thumbnail(src: &Path) -> Option<Vec<u8>> {
+    let meta = std::fs::metadata(src).ok()?;
+    if meta.len() > 40 * 1024 * 1024 {
+        return None;
+    }
+    let bmp = reader::load_bitmap(src).ok()?;
+    bmp.thumbnail_png(160).ok()
+}
+
+/// Apply retention and capacity now. Returns how many items were removed.
+pub fn prune(app: &AppHandle) -> usize {
+    let s = settings::get(app).clipboard;
+    let res = {
+        let conn = db::conn(app);
+        store::prune(
+            &conn,
+            db::now_ms(),
+            store::retention_ms(&s.retention),
+            s.max_items as usize,
+        )
+    };
+    match res {
+        Ok(rows) => {
+            remove_owned_files(app, &rows);
+            rows.len()
+        }
+        Err(e) => {
+            log::warn!("clipboard prune: {e}");
+            0
+        }
+    }
+}
+
+/// Saved images and thumbnails nobody references anymore (crash leftovers).
+fn cleanup_orphans(app: &AppHandle) {
+    let referenced: std::collections::HashSet<PathBuf> = {
+        let conn = db::conn(app);
+        match store::referenced_files(&conn) {
+            Ok(v) => v.into_iter().map(PathBuf::from).collect(),
+            Err(_) => return,
+        }
+    };
+    for dir in [
+        images_dir(app),
+        thumbs_dir(app),
+        paths::clipboard_dir(app).join("shelf"),
+    ] {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_file() && !referenced.contains(&p) {
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+    }
+}
+
+fn attach_transcripts(app: &AppHandle) {
+    let pending = {
+        let conn = db::conn(app);
+        store::videos_missing_transcript(&conn, 50).unwrap_or_default()
+    };
+    let mut changed = false;
+    for (id, path) in pending {
+        let Some(m) = crate::media_history::find_by_path(app, &path) else {
+            continue;
+        };
+        let Some(t) = m.transcript.filter(|t| !t.trim().is_empty()) else {
+            continue;
+        };
+        let conn = db::conn(app);
+        if store::set_transcript(&conn, &id, &t).is_ok() {
+            changed = true;
+        }
+    }
+    if changed {
+        emit_changed(app);
+    }
+}
+
+fn with_url(mut r: ClipRow) -> ClipRow {
+    if r.thumb.is_some() {
+        r.thumb_url = Some(format!("{}clipboard/thumb/{}", super::ct_base(), r.id));
+    }
+    r
+}
+
+pub fn list(
+    app: &AppHandle,
+    filter: &str,
+    query: &str,
+    offset: u32,
+    limit: u32,
+) -> AppResult<(Vec<ClipRow>, u32)> {
+    let (rows, total) = {
+        let conn = db::conn(app);
+        store::list(&conn, filter, query, offset, limit)?
+    };
+    Ok((rows.into_iter().map(with_url).collect(), total))
+}
+
+pub fn get(app: &AppHandle, id: &str) -> AppResult<ClipRow> {
+    let r = {
+        let conn = db::conn(app);
+        store::get(&conn, id)?
+    };
+    r.ok_or_else(|| {
+        crate::error::AppError::new("not_found", "Ese elemento ya no está en el historial.")
+    })
+}
+
+pub fn clear_all(app: &AppHandle) -> AppResult<usize> {
+    let rows = {
+        let conn = db::conn(app);
+        store::clear_unpinned(&conn)?
+    };
+    remove_owned_files(app, &rows);
+    emit_changed(app);
+    Ok(rows.len())
+}
+
+pub fn stats(app: &AppHandle) -> AppResult<(u32, u32, i64)> {
+    let conn = db::conn(app);
+    Ok(store::stats(&conn)?)
+}
+
+pub fn thumb_path(app: &AppHandle, id: &str) -> Option<PathBuf> {
+    let conn = db::conn(app);
+    conn.query_row(
+        "SELECT thumb FROM clipboard_items WHERE id = ?1",
+        [id],
+        |r| r.get::<_, Option<String>>(0),
+    )
+    .ok()
+    .flatten()
+    .map(PathBuf::from)
+}
+
+pub fn image_path(app: &AppHandle, id: &str) -> Option<PathBuf> {
+    let row = {
+        let conn = db::conn(app);
+        store::get(&conn, id).ok().flatten()
+    }?;
+    let p = row.paths.first().map(PathBuf::from)?;
+    (row.kind == "image" || super::classify::is_image_path(&p)).then_some(p)
+}

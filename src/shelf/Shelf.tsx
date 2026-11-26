@@ -1,0 +1,181 @@
+import { useCallback, useEffect, useRef, useState, type DragEvent, type PointerEvent } from "react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { app as appApi, clipboard } from "../shared/api";
+import { on, ctUrl } from "../shared/rpc";
+import type { ShelfItem } from "../shared/types";
+import { ConfirmButton, IconButton } from "../shared/ui";
+import { clipInternal, EV_SHELF_CHANGED } from "../clipboard/api";
+import { IconClose, IconCopy, IconFile, IconPaste, IconShelf, IconText, IconTrash } from "../clipboard/icons";
+import "./shelf.css";
+
+function errorText(e: unknown): string {
+  return e instanceof Error && e.message ? e.message : "Algo salió mal. Probá de nuevo.";
+}
+
+function Item({ item, onError }: { item: ShelfItem; onError: (m: string) => void }) {
+  const down = useRef<{ x: number; y: number } | null>(null);
+  const isText = item.kind === "text";
+
+  const onPointerDown = (e: PointerEvent) => {
+    down.current = e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    if (isText || !down.current || e.buttons !== 1) return;
+    if (Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) > 6) {
+      down.current = null;
+      clipboard.shelfDrag(item.id).catch((err) => onError(errorText(err)));
+    }
+  };
+  const onDragStart = (e: DragEvent) => {
+    if (!isText) {
+      e.preventDefault();
+      return;
+    }
+    e.dataTransfer.effectAllowed = "copy";
+    e.dataTransfer.setData("text/plain", item.text ?? "");
+  };
+
+  return (
+    <li
+      className={`sh-item sh-item--${item.kind}`}
+      draggable={isText}
+      onDragStart={onDragStart}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      title={isText ? (item.text ?? "").slice(0, 1200) : (item.path ?? item.name)}
+    >
+      <span className="sh-tile">
+        {item.kind === "image" ? (
+          <img src={ctUrl(`clipboard/shelf/${item.id}`)} alt="" loading="lazy" decoding="async" draggable={false} />
+        ) : isText ? (
+          <IconText />
+        ) : (
+          <IconFile />
+        )}
+      </span>
+      <span className="sh-name">{item.name || "Sin nombre"}</span>
+      <span className="sh-actions" onPointerDown={(e) => e.stopPropagation()}>
+        <IconButton size="s" label="Copiar" onClick={() => clipboard.shelfCopy(item.id).catch((err) => onError(errorText(err)))}>
+          <IconCopy />
+        </IconButton>
+        <IconButton size="s" tone="danger" label="Quitar del estante" onClick={() => clipboard.shelfRemove(item.id).catch((err) => onError(errorText(err)))}>
+          <IconTrash />
+        </IconButton>
+      </span>
+    </li>
+  );
+}
+
+export function Shelf() {
+  const [items, setItems] = useState<ShelfItem[] | null>(null);
+  const [over, setOver] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const errTimer = useRef(0);
+
+  const flashError = useCallback((msg: string) => {
+    setError(msg);
+    window.clearTimeout(errTimer.current);
+    errTimer.current = window.setTimeout(() => setError(null), 4000);
+  }, []);
+
+  const reload = useCallback(() => {
+    clipboard
+      .shelfList()
+      .then(setItems)
+      .catch((e) => flashError(errorText(e)));
+  }, [flashError]);
+
+  useEffect(() => {
+    reload();
+    return on(EV_SHELF_CHANGED, reload);
+  }, [reload]);
+
+  // Files dropped from Explorer or the clipboard panel arrive with their paths.
+  useEffect(() => {
+    let un: (() => void) | null = null;
+    let dead = false;
+    getCurrentWebview()
+      .onDragDropEvent((e) => {
+        const p = e.payload;
+        if (p.type === "enter" || p.type === "over") setOver(true);
+        else if (p.type === "leave") setOver(false);
+        else if (p.type === "drop") {
+          setOver(false);
+          if (p.paths.length) clipboard.shelfAddPaths(p.paths).catch((err) => flashError(errorText(err)));
+        }
+      })
+      .then((u) => (dead ? u() : (un = u)))
+      .catch(() => {});
+    return () => {
+      dead = true;
+      un?.();
+    };
+  }, [flashError]);
+
+  const paste = useCallback(() => {
+    clipInternal.shelfPaste().catch((e) => flashError(errorText(e)));
+  }, [flashError]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea")) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") {
+        e.preventDefault();
+        paste();
+      } else if (e.key === "Escape") {
+        void appApi.hideWindow();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [paste]);
+
+  const count = items?.length ?? 0;
+
+  return (
+    <div className={`sh ${over ? "is-over" : ""}`}>
+      <header className="sh-head" data-tauri-drag-region>
+        <span className="sh-title" data-tauri-drag-region>
+          <IconShelf />
+          Estante
+          {count > 0 && <span className="sh-count">{count}</span>}
+        </span>
+        <IconButton size="s" label="Pegar del portapapeles (Ctrl+V)" onClick={paste}>
+          <IconPaste />
+        </IconButton>
+        <IconButton size="s" label="Cerrar (Esc)" onClick={() => void appApi.hideWindow()}>
+          <IconClose />
+        </IconButton>
+      </header>
+
+      {items && count === 0 ? (
+        <div className="sh-empty">
+          <span className="sh-drop">
+            <IconShelf />
+          </span>
+          <strong>Soltá archivos acá</strong>
+          <span>Quedan a mano para arrastrarlos después a otra app. También podés pegar con Ctrl+V.</span>
+        </div>
+      ) : (
+        <ul className="sh-list">
+          {items?.map((it) => (
+            <Item key={it.id} item={it} onError={flashError} />
+          ))}
+        </ul>
+      )}
+
+      <footer className="sh-foot">
+        {error ? (
+          <span className="sh-error" role="alert">
+            {error}
+          </span>
+        ) : (
+          <span className="sh-hint">{count > 0 ? "Arrastrá un elemento para soltarlo en otra app" : " "}</span>
+        )}
+        {count > 0 && <ConfirmButton label="Vaciar" confirmLabel="¿Vaciar?" onConfirm={() => clipboard.shelfClear().catch((e) => flashError(errorText(e)))} />}
+      </footer>
+      {over && <div className="sh-overlay">Soltá para guardar en el estante</div>}
+    </div>
+  );
+}

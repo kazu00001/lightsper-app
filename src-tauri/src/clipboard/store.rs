@@ -1,0 +1,764 @@
+//! SQLite storage for the clipboard history and the shelf (tables prefixed
+//! `clipboard_`). Every function takes a `&Connection` so it can be tested
+//! against an in-memory database.
+
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::Serialize;
+
+use super::classify::fold;
+
+/// Characters of text sent to the panel per item (full text stays in the DB).
+pub const PREVIEW_CHARS: i64 = 600;
+/// Characters of text kept in the folded search column.
+const SEARCH_CHARS: usize = 20_000;
+
+pub fn create_tables(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS clipboard_items (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            text_kind TEXT,
+            text TEXT,
+            paths TEXT NOT NULL DEFAULT '[]',
+            hash TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            last_used_at INTEGER NOT NULL,
+            pinned INTEGER NOT NULL DEFAULT 0,
+            source_app TEXT,
+            source_title TEXT,
+            size_bytes INTEGER NOT NULL DEFAULT 0,
+            width INTEGER,
+            height INTEGER,
+            transcript TEXT,
+            thumb TEXT,
+            search TEXT NOT NULL DEFAULT ''
+         );
+         CREATE INDEX IF NOT EXISTS clipboard_items_hash ON clipboard_items(hash);
+         CREATE INDEX IF NOT EXISTS clipboard_items_order ON clipboard_items(pinned DESC, last_used_at DESC);
+         CREATE TABLE IF NOT EXISTS clipboard_shelf (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            text TEXT,
+            path TEXT,
+            name TEXT NOT NULL,
+            added_at INTEGER NOT NULL
+         );",
+    )
+}
+
+/// A new capture, ready to store.
+#[derive(Debug, Clone, Default)]
+pub struct NewItem {
+    pub kind: String,
+    pub text_kind: Option<String>,
+    pub text: Option<String>,
+    pub paths: Vec<String>,
+    pub hash: String,
+    pub source_app: Option<String>,
+    pub source_title: Option<String>,
+    pub size_bytes: i64,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub transcript: Option<String>,
+    pub thumb: Option<String>,
+}
+
+/// One history row as the panel sees it (`ClipItem` + module extras).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipRow {
+    pub id: String,
+    pub kind: String,
+    pub text_kind: Option<String>,
+    pub text: Option<String>,
+    /// The text was cut to `PREVIEW_CHARS` for the list.
+    pub truncated: bool,
+    pub paths: Vec<String>,
+    pub thumb_url: Option<String>,
+    pub created_at: i64,
+    pub last_used_at: i64,
+    pub pinned: bool,
+    pub source_app: Option<String>,
+    pub source_title: Option<String>,
+    pub size_bytes: i64,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub transcript: Option<String>,
+    /// Absolute thumbnail path (server side only).
+    #[serde(skip)]
+    pub thumb: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Upsert {
+    Inserted(String),
+    /// Same content was already there: it moved to the top.
+    Moved(String),
+}
+
+impl Upsert {
+    pub fn id(&self) -> &str {
+        match self {
+            Upsert::Inserted(id) | Upsert::Moved(id) => id,
+        }
+    }
+}
+
+pub fn search_key(
+    text: Option<&str>,
+    paths: &[String],
+    source_app: Option<&str>,
+    transcript: Option<&str>,
+) -> String {
+    let mut s = String::new();
+    if let Some(t) = text {
+        s.extend(t.chars().take(SEARCH_CHARS));
+        s.push('\n');
+    }
+    for p in paths {
+        s.push_str(p);
+        s.push('\n');
+    }
+    if let Some(a) = source_app {
+        s.push_str(a);
+        s.push('\n');
+    }
+    if let Some(t) = transcript {
+        s.extend(t.chars().take(SEARCH_CHARS));
+    }
+    fold(&s)
+}
+
+/// Insert, or move the existing item with the same content to the top.
+pub fn upsert(conn: &Connection, item: &NewItem, now: i64) -> rusqlite::Result<Upsert> {
+    let existing: Option<String> = conn
+        .query_row(
+            "SELECT id FROM clipboard_items WHERE hash = ?1 ORDER BY last_used_at DESC LIMIT 1",
+            [&item.hash],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(id) = existing {
+        conn.execute(
+            "UPDATE clipboard_items SET last_used_at = ?2,
+                source_app = COALESCE(?3, source_app), source_title = COALESCE(?4, source_title),
+                transcript = COALESCE(transcript, ?5)
+             WHERE id = ?1",
+            params![id, now, item.source_app, item.source_title, item.transcript],
+        )?;
+        return Ok(Upsert::Moved(id));
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let paths = serde_json::to_string(&item.paths).unwrap_or_else(|_| "[]".into());
+    let search = search_key(
+        item.text.as_deref(),
+        &item.paths,
+        item.source_app.as_deref(),
+        item.transcript.as_deref(),
+    );
+    conn.execute(
+        "INSERT INTO clipboard_items (id, kind, text_kind, text, paths, hash, created_at, last_used_at, pinned,
+            source_app, source_title, size_bytes, width, height, transcript, thumb, search)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, 0, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+        params![
+            id,
+            item.kind,
+            item.text_kind,
+            item.text,
+            paths,
+            item.hash,
+            now,
+            item.source_app,
+            item.source_title,
+            item.size_bytes,
+            item.width,
+            item.height,
+            item.transcript,
+            item.thumb,
+            search
+        ],
+    )?;
+    Ok(Upsert::Inserted(id))
+}
+
+fn preview_cols() -> String {
+    let p = PREVIEW_CHARS;
+    format!(
+        "id, kind, text_kind, substr(text, 1, {p}), length(text) > {p}, paths, created_at, last_used_at, pinned,
+         source_app, source_title, size_bytes, width, height, substr(transcript, 1, {p}), thumb"
+    )
+}
+const FULL_COLS: &str = "id, kind, text_kind, text, 0, paths, created_at, last_used_at, pinned,
+    source_app, source_title, size_bytes, width, height, transcript, thumb";
+
+fn row(r: &Row) -> rusqlite::Result<ClipRow> {
+    let paths: String = r.get(5)?;
+    Ok(ClipRow {
+        id: r.get(0)?,
+        kind: r.get(1)?,
+        text_kind: r.get(2)?,
+        text: r.get(3)?,
+        truncated: r.get::<_, Option<bool>>(4)?.unwrap_or(false),
+        paths: serde_json::from_str(&paths).unwrap_or_default(),
+        thumb_url: None,
+        created_at: r.get(6)?,
+        last_used_at: r.get(7)?,
+        pinned: r.get::<_, i64>(8)? != 0,
+        source_app: r.get(9)?,
+        source_title: r.get(10)?,
+        size_bytes: r.get(11)?,
+        width: r.get(12)?,
+        height: r.get(13)?,
+        transcript: r.get(14)?,
+        thumb: r.get(15)?,
+    })
+}
+
+fn like_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('%');
+    for c in s.chars() {
+        if matches!(c, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push('%');
+    out
+}
+
+/// Filtered, searched page. Pinned first, then most recently used.
+/// Every word of `query` must appear (accent- and case-insensitive).
+pub fn list(
+    conn: &Connection,
+    filter: &str,
+    query: &str,
+    offset: u32,
+    limit: u32,
+) -> rusqlite::Result<(Vec<ClipRow>, u32)> {
+    let mut wh = Vec::<String>::new();
+    let mut args = Vec::<String>::new();
+    if filter != "all" {
+        args.push(filter.to_string());
+        wh.push(format!("kind = ?{}", args.len()));
+    }
+    for word in fold(query).split_whitespace().take(8) {
+        args.push(like_escape(word));
+        wh.push(format!("search LIKE ?{} ESCAPE '\\'", args.len()));
+    }
+    let where_sql = if wh.is_empty() {
+        String::new()
+    } else {
+        format!("WHERE {}", wh.join(" AND "))
+    };
+    let total: u32 = conn.query_row(
+        &format!("SELECT COUNT(*) FROM clipboard_items {where_sql}"),
+        rusqlite::params_from_iter(args.iter()),
+        |r| r.get(0),
+    )?;
+    let sql = format!(
+        "SELECT {} FROM clipboard_items {where_sql} ORDER BY pinned DESC, last_used_at DESC LIMIT {} OFFSET {}",
+        preview_cols(),
+        limit.clamp(1, 500),
+        offset
+    );
+    let mut st = conn.prepare(&sql)?;
+    let rows = st
+        .query_map(rusqlite::params_from_iter(args.iter()), row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok((rows, total))
+}
+
+/// Full item (untruncated text and transcript).
+pub fn get(conn: &Connection, id: &str) -> rusqlite::Result<Option<ClipRow>> {
+    conn.query_row(
+        &format!("SELECT {FULL_COLS} FROM clipboard_items WHERE id = ?1"),
+        [id],
+        row,
+    )
+    .optional()
+}
+
+/// Used again (copied/pasted from the panel): move to the top.
+pub fn touch(conn: &Connection, id: &str, now: i64) -> rusqlite::Result<bool> {
+    Ok(conn.execute(
+        "UPDATE clipboard_items SET last_used_at = ?2 WHERE id = ?1",
+        params![id, now],
+    )? > 0)
+}
+
+pub fn set_pinned(conn: &Connection, id: &str, pinned: bool) -> rusqlite::Result<bool> {
+    Ok(conn.execute(
+        "UPDATE clipboard_items SET pinned = ?2 WHERE id = ?1",
+        params![id, pinned as i64],
+    )? > 0)
+}
+
+pub fn update_text(
+    conn: &Connection,
+    id: &str,
+    text: &str,
+    text_kind: Option<&str>,
+    kind: &str,
+    hash: &str,
+) -> rusqlite::Result<bool> {
+    let source: Option<String> = conn
+        .query_row(
+            "SELECT source_app FROM clipboard_items WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    let search = search_key(Some(text), &[], source.as_deref(), None);
+    Ok(conn.execute(
+        "UPDATE clipboard_items SET text = ?2, text_kind = ?3, kind = ?4, hash = ?5, search = ?6, size_bytes = ?7
+         WHERE id = ?1 AND kind IN ('text', 'link')",
+        params![id, text, text_kind, kind, hash, search, text.len() as i64],
+    )? > 0)
+}
+
+pub fn set_transcript(conn: &Connection, id: &str, transcript: &str) -> rusqlite::Result<()> {
+    let row = get(conn, id)?;
+    if let Some(r) = row {
+        let search = search_key(
+            r.text.as_deref(),
+            &r.paths,
+            r.source_app.as_deref(),
+            Some(transcript),
+        );
+        conn.execute(
+            "UPDATE clipboard_items SET transcript = ?2, search = ?3 WHERE id = ?1",
+            params![id, transcript, search],
+        )?;
+    }
+    Ok(())
+}
+
+/// Recent videos without a transcript yet: `(id, first path)`.
+pub fn videos_missing_transcript(
+    conn: &Connection,
+    limit: u32,
+) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut st = conn.prepare(
+        "SELECT id, paths FROM clipboard_items WHERE kind = 'video' AND transcript IS NULL ORDER BY last_used_at DESC LIMIT ?1",
+    )?;
+    let rows = st
+        .query_map([limit], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
+        .filter_map(|r| r.ok())
+        .filter_map(|(id, paths)| {
+            let v: Vec<String> = serde_json::from_str(&paths).ok()?;
+            v.into_iter().next().map(|p| (id, p))
+        })
+        .collect();
+    Ok(rows)
+}
+
+/// Delete one item; returns it so the caller can remove owned files.
+pub fn delete(conn: &Connection, id: &str) -> rusqlite::Result<Option<ClipRow>> {
+    let r = get(conn, id)?;
+    if r.is_some() {
+        conn.execute("DELETE FROM clipboard_items WHERE id = ?1", [id])?;
+    }
+    Ok(r)
+}
+
+fn delete_ids(conn: &Connection, ids: &[String]) -> rusqlite::Result<Vec<ClipRow>> {
+    let mut out = Vec::new();
+    for id in ids {
+        if let Some(r) = delete(conn, id)? {
+            out.push(r);
+        }
+    }
+    Ok(out)
+}
+
+/// Remove everything except pinned items.
+pub fn clear_unpinned(conn: &Connection) -> rusqlite::Result<Vec<ClipRow>> {
+    let ids: Vec<String> = {
+        let mut st = conn.prepare("SELECT id FROM clipboard_items WHERE pinned = 0")?;
+        let v = st
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        v
+    };
+    let tx = conn.unchecked_transaction()?;
+    let out = delete_ids(&tx, &ids)?;
+    tx.commit()?;
+    Ok(out)
+}
+
+/// `retention` setting → max age in ms (`None` = keep forever).
+pub fn retention_ms(retention: &str) -> Option<i64> {
+    const H: i64 = 3_600_000;
+    match retention {
+        "24h" => Some(24 * H),
+        "48h" => Some(48 * H),
+        "7d" => Some(7 * 24 * H),
+        "30d" => Some(30 * 24 * H),
+        _ => None,
+    }
+}
+
+/// Which items to delete: unpinned items older than `max_age` (by last use),
+/// and unpinned items beyond the newest `max_items`. Pinned items never go
+/// and do not count toward the cap. Input: `(id, pinned, last_used_at)`.
+pub fn select_prunable(
+    items: &[(String, bool, i64)],
+    now: i64,
+    max_age: Option<i64>,
+    max_items: usize,
+) -> Vec<String> {
+    let mut unpinned: Vec<&(String, bool, i64)> = items.iter().filter(|i| !i.1).collect();
+    unpinned.sort_by(|a, b| b.2.cmp(&a.2));
+    let mut out = Vec::new();
+    for (idx, (id, _, used)) in unpinned.into_iter().enumerate() {
+        let too_old = max_age.map(|age| now - *used > age).unwrap_or(false);
+        if too_old || idx >= max_items {
+            out.push(id.clone());
+        }
+    }
+    out
+}
+
+/// Apply retention and capacity. Returns the deleted rows.
+pub fn prune(
+    conn: &Connection,
+    now: i64,
+    max_age: Option<i64>,
+    max_items: usize,
+) -> rusqlite::Result<Vec<ClipRow>> {
+    let items: Vec<(String, bool, i64)> = {
+        let mut st = conn.prepare("SELECT id, pinned, last_used_at FROM clipboard_items")?;
+        let v = st
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)? != 0,
+                    r.get::<_, i64>(2)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        v
+    };
+    let ids = select_prunable(&items, now, max_age, max_items);
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let tx = conn.unchecked_transaction()?;
+    let out = delete_ids(&tx, &ids)?;
+    tx.commit()?;
+    Ok(out)
+}
+
+pub fn stats(conn: &Connection) -> rusqlite::Result<(u32, u32, i64)> {
+    conn.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(pinned), 0), COALESCE(SUM(size_bytes), 0) FROM clipboard_items",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )
+}
+
+/// Every thumbnail/image path the history still references (orphan cleanup).
+pub fn referenced_files(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut out = Vec::new();
+    let mut st = conn.prepare("SELECT kind, paths, thumb FROM clipboard_items")?;
+    let rows = st.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, Option<String>>(2)?,
+        ))
+    })?;
+    for r in rows.flatten() {
+        if r.0 == "image" {
+            out.extend(serde_json::from_str::<Vec<String>>(&r.1).unwrap_or_default());
+        }
+        if let Some(t) = r.2 {
+            out.push(t);
+        }
+    }
+    let mut st = conn.prepare("SELECT path FROM clipboard_shelf WHERE path IS NOT NULL")?;
+    out.extend(st.query_map([], |r| r.get::<_, String>(0))?.flatten());
+    Ok(out)
+}
+
+// ----------------------------------------------------------------- shelf ----
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ShelfRow {
+    pub id: String,
+    pub kind: String,
+    pub text: Option<String>,
+    pub path: Option<String>,
+    pub name: String,
+    pub added_at: i64,
+}
+
+pub fn shelf_list(conn: &Connection) -> rusqlite::Result<Vec<ShelfRow>> {
+    let mut st = conn.prepare(
+        "SELECT id, kind, text, path, name, added_at FROM clipboard_shelf ORDER BY added_at DESC",
+    )?;
+    let v = st
+        .query_map([], |r| {
+            Ok(ShelfRow {
+                id: r.get(0)?,
+                kind: r.get(1)?,
+                text: r.get(2)?,
+                path: r.get(3)?,
+                name: r.get(4)?,
+                added_at: r.get(5)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(v)
+}
+
+pub fn shelf_get(conn: &Connection, id: &str) -> rusqlite::Result<Option<ShelfRow>> {
+    conn.query_row(
+        "SELECT id, kind, text, path, name, added_at FROM clipboard_shelf WHERE id = ?1",
+        [id],
+        |r| {
+            Ok(ShelfRow {
+                id: r.get(0)?,
+                kind: r.get(1)?,
+                text: r.get(2)?,
+                path: r.get(3)?,
+                name: r.get(4)?,
+                added_at: r.get(5)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// Add a shelf item; the same path or text moves to the top instead of duplicating.
+pub fn shelf_add(
+    conn: &Connection,
+    kind: &str,
+    text: Option<&str>,
+    path: Option<&str>,
+    name: &str,
+    now: i64,
+) -> rusqlite::Result<String> {
+    let existing: Option<String> = conn
+        .query_row(
+            "SELECT id FROM clipboard_shelf WHERE (path IS NOT NULL AND path = ?1) OR (text IS NOT NULL AND text = ?2)",
+            params![path, text],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(id) = existing {
+        conn.execute(
+            "UPDATE clipboard_shelf SET added_at = ?2 WHERE id = ?1",
+            params![id, now],
+        )?;
+        return Ok(id);
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    conn.execute(
+        "INSERT INTO clipboard_shelf (id, kind, text, path, name, added_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![id, kind, text, path, name, now],
+    )?;
+    Ok(id)
+}
+
+pub fn shelf_remove(conn: &Connection, id: &str) -> rusqlite::Result<Option<ShelfRow>> {
+    let r = shelf_get(conn, id)?;
+    conn.execute("DELETE FROM clipboard_shelf WHERE id = ?1", [id])?;
+    Ok(r)
+}
+
+pub fn shelf_clear(conn: &Connection) -> rusqlite::Result<Vec<ShelfRow>> {
+    let all = shelf_list(conn)?;
+    conn.execute("DELETE FROM clipboard_shelf", [])?;
+    Ok(all)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn db() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        create_tables(&c).unwrap();
+        c
+    }
+
+    fn text(t: &str) -> NewItem {
+        NewItem {
+            kind: "text".into(),
+            text_kind: Some("plain".into()),
+            text: Some(t.into()),
+            hash: format!("h:{t}"),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn duplicate_moves_to_top() {
+        let c = db();
+        let a = upsert(&c, &text("uno"), 100).unwrap();
+        let b = upsert(&c, &text("dos"), 200).unwrap();
+        assert!(matches!(a, Upsert::Inserted(_)));
+        assert!(matches!(b, Upsert::Inserted(_)));
+        let again = upsert(&c, &text("uno"), 300).unwrap();
+        assert_eq!(again, Upsert::Moved(a.id().to_string()));
+        let (rows, total) = list(&c, "all", "", 0, 50).unwrap();
+        assert_eq!(total, 2);
+        assert_eq!(rows[0].text.as_deref(), Some("uno"));
+        assert_eq!(rows[0].last_used_at, 300);
+        assert_eq!(rows[0].created_at, 100);
+        assert_eq!(rows[1].text.as_deref(), Some("dos"));
+    }
+
+    #[test]
+    fn pinned_first_then_recent() {
+        let c = db();
+        let a = upsert(&c, &text("viejo"), 100).unwrap();
+        upsert(&c, &text("nuevo"), 200).unwrap();
+        set_pinned(&c, a.id(), true).unwrap();
+        let (rows, _) = list(&c, "all", "", 0, 50).unwrap();
+        assert_eq!(rows[0].text.as_deref(), Some("viejo"));
+        assert!(rows[0].pinned);
+        touch(&c, rows[1].id.as_str(), 500).unwrap();
+        let (rows, _) = list(&c, "all", "", 0, 50).unwrap();
+        assert_eq!(rows[0].text.as_deref(), Some("viejo"));
+    }
+
+    #[test]
+    fn search_and_filter() {
+        let c = db();
+        upsert(&c, &text("Canción de cuna"), 1).unwrap();
+        upsert(&c, &text("100% real_value"), 2).unwrap();
+        let mut link = text("https://example.com");
+        link.kind = "link".into();
+        link.text_kind = None;
+        upsert(&c, &link, 3).unwrap();
+        let file = NewItem {
+            kind: "file".into(),
+            paths: vec!["C:\\Docs\\Informe Anual.pdf".into()],
+            hash: "f".into(),
+            source_app: Some("Explorador".into()),
+            ..Default::default()
+        };
+        upsert(&c, &file, 4).unwrap();
+
+        assert_eq!(list(&c, "all", "cancion", 0, 50).unwrap().1, 1);
+        assert_eq!(list(&c, "all", "CUNA canción", 0, 50).unwrap().1, 1);
+        assert_eq!(list(&c, "all", "cuna example", 0, 50).unwrap().1, 0);
+        assert_eq!(
+            list(&c, "all", "%", 0, 50).unwrap().1,
+            1,
+            "LIKE wildcards are literal"
+        );
+        assert_eq!(list(&c, "all", "_", 0, 50).unwrap().1, 1);
+        assert_eq!(list(&c, "link", "", 0, 50).unwrap().1, 1);
+        assert_eq!(list(&c, "text", "", 0, 50).unwrap().1, 2);
+        assert_eq!(list(&c, "file", "informe", 0, 50).unwrap().1, 1);
+        assert_eq!(
+            list(&c, "all", "explorador", 0, 50).unwrap().1,
+            1,
+            "source app is searchable"
+        );
+        let (page, total) = list(&c, "all", "", 1, 2).unwrap();
+        assert_eq!((page.len(), total), (2, 4));
+    }
+
+    #[test]
+    fn long_text_is_previewed() {
+        let c = db();
+        let long = "a".repeat(2000);
+        let id = upsert(&c, &text(&long), 1).unwrap();
+        let (rows, _) = list(&c, "all", "", 0, 10).unwrap();
+        assert_eq!(rows[0].text.as_ref().unwrap().len(), PREVIEW_CHARS as usize);
+        assert!(rows[0].truncated);
+        let full = get(&c, id.id()).unwrap().unwrap();
+        assert_eq!(full.text.unwrap().len(), 2000);
+        assert!(!full.truncated);
+    }
+
+    #[test]
+    fn prune_selection_keeps_pins() {
+        let day = 86_400_000;
+        let items = vec![
+            ("pin-old".to_string(), true, 0),
+            ("old".to_string(), false, 0),
+            ("a".to_string(), false, 10 * day - 3),
+            ("b".to_string(), false, 10 * day - 2),
+            ("c".to_string(), false, 10 * day - 1),
+        ];
+        let now = 10 * day;
+        let mut gone = select_prunable(&items, now, Some(7 * day), 1000);
+        gone.sort();
+        assert_eq!(gone, vec!["old"]);
+        let mut gone = select_prunable(&items, now, None, 2);
+        gone.sort();
+        assert_eq!(gone, vec!["a", "old"]);
+        assert!(select_prunable(&items, now, None, 0)
+            .iter()
+            .all(|id| id != "pin-old"));
+        assert_eq!(retention_ms("never"), None);
+        assert_eq!(retention_ms("48h"), Some(48 * 3_600_000));
+    }
+
+    #[test]
+    fn prune_and_clear_in_db() {
+        let c = db();
+        let p = upsert(&c, &text("fijado"), 1).unwrap();
+        set_pinned(&c, p.id(), true).unwrap();
+        for i in 0..5 {
+            upsert(&c, &text(&format!("t{i}")), 10 + i).unwrap();
+        }
+        let gone = prune(&c, 100, None, 3).unwrap();
+        assert_eq!(gone.len(), 2);
+        let (rows, total) = list(&c, "all", "", 0, 50).unwrap();
+        assert_eq!(total, 4);
+        assert!(rows.iter().any(|r| r.text.as_deref() == Some("fijado")));
+        assert!(!rows.iter().any(|r| r.text.as_deref() == Some("t0")));
+        let cleared = clear_unpinned(&c).unwrap();
+        assert_eq!(cleared.len(), 3);
+        let (rows, _) = list(&c, "all", "", 0, 50).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].pinned);
+        assert_eq!(stats(&c).unwrap(), (1, 1, 0));
+    }
+
+    #[test]
+    fn transcripts_attach_and_search() {
+        let c = db();
+        let v = NewItem {
+            kind: "video".into(),
+            paths: vec!["C:/v/clip.mp4".into()],
+            hash: "v".into(),
+            ..Default::default()
+        };
+        let id = upsert(&c, &v, 1).unwrap();
+        assert_eq!(
+            videos_missing_transcript(&c, 10).unwrap(),
+            vec![(id.id().to_string(), "C:/v/clip.mp4".to_string())]
+        );
+        set_transcript(&c, id.id(), "hola mundo").unwrap();
+        assert!(videos_missing_transcript(&c, 10).unwrap().is_empty());
+        assert_eq!(list(&c, "video", "mundo", 0, 10).unwrap().1, 1);
+    }
+
+    #[test]
+    fn shelf_dedupes() {
+        let c = db();
+        let a = shelf_add(&c, "file", None, Some("C:/a.txt"), "a.txt", 1).unwrap();
+        shelf_add(&c, "text", Some("hola"), None, "hola", 2).unwrap();
+        let again = shelf_add(&c, "file", None, Some("C:/a.txt"), "a.txt", 3).unwrap();
+        assert_eq!(a, again);
+        let all = shelf_list(&c).unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].id, a);
+        shelf_remove(&c, &a).unwrap();
+        assert_eq!(shelf_list(&c).unwrap().len(), 1);
+        assert_eq!(shelf_clear(&c).unwrap().len(), 1);
+        assert!(shelf_list(&c).unwrap().is_empty());
+    }
+}

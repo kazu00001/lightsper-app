@@ -1,0 +1,457 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { app as appApi, clipboard } from "../shared/api";
+import { useSettings } from "../shared/bootstrap";
+import { on } from "../shared/rpc";
+import { Button, IconButton } from "../shared/ui";
+import { clipInternal, EV_CHANGED, listRows } from "./api";
+import { inkFor } from "./display";
+import { IconClose, IconEyeOff, IconGear, IconSearch, IconShelf } from "./icons";
+import { FILTERS, moveSelection, nextFilter } from "./nav";
+import { Row, ROW_H, type RowAction } from "./Row";
+import type { ClipRow, Filter } from "./types";
+import { revealScrollTop, visibleRange } from "./virtual";
+import "./panel.css";
+
+const PAGE = 120;
+
+interface View {
+  filter: Filter;
+  query: string;
+  items: ClipRow[];
+  total: number;
+}
+
+function errorText(e: unknown): string {
+  return e instanceof Error && e.message ? e.message : "Algo salió mal. Probá de nuevo.";
+}
+
+export function Panel() {
+  const [settings, update] = useSettings();
+  const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
+  const [view, setView] = useState<View | null>(null);
+  const [selected, setSelected] = useState(0);
+  const [armed, setArmed] = useState<string | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewport, setViewport] = useState(420);
+  const [now, setNow] = useState(() => Date.now());
+  const [error, setError] = useState<string | null>(null);
+  const [fullTexts, setFullTexts] = useState<Record<string, string>>({});
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const reqId = useRef(0);
+  const defaultView = useRef<View | null>(null);
+  const loadingMore = useRef(false);
+  const armTimer = useRef(0);
+  const errTimer = useRef(0);
+  const current = useRef({ filter, query });
+  current.current = { filter, query };
+
+  const flashError = useCallback((msg: string) => {
+    setError(msg);
+    window.clearTimeout(errTimer.current);
+    errTimer.current = window.setTimeout(() => setError(null), 4000);
+  }, []);
+
+  /** Fetch the first page of a view; the latest request wins. */
+  const load = useCallback(
+    async (f: Filter, q: string, limit = PAGE) => {
+      const id = ++reqId.current;
+      try {
+        const res = await listRows(f, q, 0, limit);
+        const v: View = { filter: f, query: q, ...res };
+        if (f === "all" && q === "") defaultView.current = v;
+        if (id !== reqId.current) return;
+        setView(v);
+        setSelected((s) => Math.min(s, Math.max(0, v.items.length - 1)));
+      } catch (e) {
+        if (id === reqId.current) flashError(errorText(e));
+      }
+    },
+    [flashError],
+  );
+
+  // Keep the default view ("Todos", no search) fresh even while hidden, so
+  // opening the panel never waits for data.
+  const refreshDefault = useCallback(async () => {
+    try {
+      const keep = Math.max(PAGE, defaultView.current?.items.length ?? 0);
+      const res = await listRows("all", "", 0, Math.min(keep, 500));
+      defaultView.current = { filter: "all", query: "", ...res };
+      const c = current.current;
+      if (c.filter === "all" && c.query === "") {
+        setView(defaultView.current);
+        setSelected((s) => Math.min(s, Math.max(0, res.items.length - 1)));
+      }
+    } catch {
+      /* next change retries */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (filter === "all" && query === "" && defaultView.current) {
+      setView(defaultView.current);
+      return;
+    }
+    void load(filter, query);
+  }, [filter, query, load]);
+
+  const shownCount = useRef(0);
+  shownCount.current = view?.items.length ?? 0;
+  useEffect(
+    () =>
+      on(EV_CHANGED, () => {
+        void refreshDefault();
+        const c = current.current;
+        if (!(c.filter === "all" && c.query === "")) void load(c.filter, c.query, Math.min(500, Math.max(PAGE, shownCount.current)));
+      }),
+    [refreshDefault, load],
+  );
+
+  const reset = useCallback(() => {
+    setFilter("all");
+    setQuery("");
+    setSelected(0);
+    setArmed(null);
+    setError(null);
+    if (listRef.current) listRef.current.scrollTop = 0;
+    setScrollTop(0);
+    if (defaultView.current) setView(defaultView.current);
+  }, []);
+
+  // Opened by the hotkey/tray: focus search, report the first painted frame.
+  // Scoped to this window: other popups (tray menu) emit the same event name.
+  useEffect(() => {
+    let un: (() => void) | null = null;
+    let dead = false;
+    getCurrentWebviewWindow()
+      .listen("popup:opened", () => {
+        reset();
+        setNow(Date.now());
+        inputRef.current?.focus();
+        requestAnimationFrame(() => requestAnimationFrame(() => void clipInternal.panelPainted().catch(() => {})));
+      })
+      .then((u) => (dead ? u() : (un = u)))
+      .catch(() => {});
+    return () => {
+      dead = true;
+      un?.();
+    };
+  }, [reset]);
+
+  // The panel hides on blur: leave it ready for the next open.
+  useEffect(() => {
+    const onBlur = () => reset();
+    window.addEventListener("blur", onBlur);
+    return () => window.removeEventListener("blur", onBlur);
+  }, [reset]);
+
+  useEffect(() => {
+    const t = window.setInterval(() => document.hasFocus() && setNow(Date.now()), 30_000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setViewport(el.clientHeight));
+    ro.observe(el);
+    setViewport(el.clientHeight);
+    return () => ro.disconnect();
+  }, []);
+
+  const items = view?.items ?? [];
+  const total = view?.total ?? 0;
+  const range = visibleRange({ scrollTop, viewport, rowHeight: ROW_H, count: items.length, overscan: 4 });
+  const sel = items[selected] as ClipRow | undefined;
+
+  // Infinite scroll: fetch the next page before the user reaches the end.
+  useEffect(() => {
+    if (!view || loadingMore.current || items.length >= total || range.end < items.length - 10) return;
+    loadingMore.current = true;
+    const { filter: f, query: q } = view;
+    listRows(f, q, items.length, PAGE)
+      .then((res) => {
+        setView((v) => {
+          if (!v || v.filter !== f || v.query !== q) return v;
+          const known = new Set(v.items.map((i) => i.id));
+          const next = { ...v, items: [...v.items, ...res.items.filter((n) => !known.has(n.id))], total: res.total };
+          // Background refreshes keep this many rows of the default view.
+          if (f === "all" && q === "") defaultView.current = next;
+          return next;
+        });
+      })
+      .catch(() => {})
+      .finally(() => {
+        loadingMore.current = false;
+      });
+  }, [range.end, items.length, total, view]);
+
+  // Long texts: fetch the full text on hover so dragging never drops data.
+  useEffect(() => {
+    if (!sel || !sel.truncated || fullTexts[sel.id] !== undefined) return;
+    const id = sel.id;
+    clipInternal
+      .get(id)
+      .then((r) => setFullTexts((m) => ({ ...m, [id]: r.text ?? "" })))
+      .catch(() => {});
+  }, [sel, fullTexts]);
+
+  const reveal = useCallback(
+    (index: number) => {
+      const el = listRef.current;
+      if (!el) return;
+      const top = revealScrollTop({ index, scrollTop: el.scrollTop, viewport: el.clientHeight, rowHeight: ROW_H });
+      if (top !== el.scrollTop) el.scrollTop = top;
+    },
+    [],
+  );
+
+  const select = useCallback(
+    (i: number) => {
+      setSelected(i);
+      setArmed(null);
+      reveal(i);
+    },
+    [reveal],
+  );
+
+  const act = useCallback(
+    async (action: RowAction, item: ClipRow) => {
+      try {
+        switch (action) {
+          case "paste":
+            await clipboard.paste(item.id);
+            break;
+          case "copy":
+            await clipboard.copy(item.id);
+            break;
+          case "pin":
+            setView((v) => (v ? { ...v, items: v.items.map((i) => (i.id === item.id ? { ...i, pinned: !item.pinned } : i)) } : v));
+            await clipboard.pin(item.id, !item.pinned);
+            break;
+          case "delete":
+            window.clearTimeout(armTimer.current);
+            if (armed !== item.id) {
+              setArmed(item.id);
+              armTimer.current = window.setTimeout(() => setArmed(null), 3000);
+              break;
+            }
+            setArmed(null);
+            setView((v) => (v ? { ...v, items: v.items.filter((i) => i.id !== item.id), total: Math.max(0, v.total - 1) } : v));
+            setSelected((s) => Math.max(0, Math.min(s, items.length - 2)));
+            await clipboard.remove(item.id);
+            break;
+          case "edit":
+            await clipboard.editImage(item.id);
+            break;
+          case "trim":
+            await clipboard.trimVideo(item.id);
+            break;
+          case "reveal":
+            await clipboard.reveal(item.id);
+            break;
+          case "open":
+            await clipInternal.open(item.id);
+            break;
+          case "drag":
+            await clipboard.startDrag(item.id);
+            break;
+        }
+      } catch (e) {
+        flashError(errorText(e));
+      }
+    },
+    [armed, flashError, items.length],
+  );
+
+  // Keyboard: the search field keeps focus; keys drive the list.
+  const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  onKey.current = (e: KeyboardEvent) => {
+    const input = inputRef.current;
+    const caretAtEnd = !input || (input.selectionStart === input.value.length && input.selectionEnd === input.value.length);
+    const noSelection = !input || input.selectionStart === input.selectionEnd;
+    const ctrl = e.ctrlKey || e.metaKey;
+    const pageRows = Math.max(1, Math.floor(viewport / ROW_H) - 1);
+    switch (true) {
+      case e.key === "ArrowDown" || e.key === "ArrowUp": {
+        e.preventDefault();
+        select(moveSelection(selected, e.key === "ArrowDown" ? 1 : -1, items.length));
+        break;
+      }
+      case e.key === "PageDown" || e.key === "PageUp": {
+        e.preventDefault();
+        select(moveSelection(selected, e.key === "PageDown" ? pageRows : -pageRows, items.length));
+        break;
+      }
+      case e.key === "Enter": {
+        e.preventDefault();
+        if (sel) void act(e.shiftKey ? "copy" : "paste", sel);
+        break;
+      }
+      case ctrl && e.key.toLowerCase() === "c" && noSelection: {
+        e.preventDefault();
+        if (sel) void act("copy", sel);
+        break;
+      }
+      case ctrl && e.key.toLowerCase() === "p": {
+        e.preventDefault();
+        if (sel) void act("pin", sel);
+        break;
+      }
+      case e.key === "Delete" && caretAtEnd && !ctrl: {
+        e.preventDefault();
+        if (sel) void act("delete", sel);
+        break;
+      }
+      case e.key === "Tab": {
+        e.preventDefault();
+        setFilter((f) => nextFilter(f, e.shiftKey ? -1 : 1));
+        setSelected(0);
+        if (listRef.current) listRef.current.scrollTop = 0;
+        break;
+      }
+      case e.key === "Escape": {
+        e.preventDefault();
+        if (armed) setArmed(null);
+        else if (query) setQuery("");
+        else void clipboard.hidePanel();
+        break;
+      }
+    }
+  };
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => onKey.current(e);
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
+
+  const panelColor = settings.clipboard.panelColor;
+  const style = useMemo<CSSProperties | undefined>(() => (panelColor ? { background: panelColor } : undefined), [panelColor]);
+  const ink = panelColor ? inkFor(panelColor) : null;
+  const incognito = settings.clipboard.incognito;
+  const filterMeta = FILTERS.find((f) => f.value === filter)!;
+  const countAll = defaultView.current?.total ?? total;
+
+  const rows = [];
+  for (let i = range.start; i < range.end; i++) {
+    const it = items[i];
+    rows.push(
+      <Row
+        key={it.id}
+        item={it}
+        index={i}
+        selected={i === selected}
+        armed={armed === it.id}
+        fullText={fullTexts[it.id]}
+        now={now}
+        onHover={setSelected}
+        onAction={act}
+      />,
+    );
+  }
+
+  let empty: { title: string; hint: string } | null = null;
+  if (view && items.length === 0) {
+    if (query) empty = { title: `Sin resultados para “${query}”`, hint: "Probá con otra palabra o cambiá el filtro." };
+    else if (filter !== "all") empty = { title: filterMeta.empty, hint: "Cambiá el filtro con Tab para ver el resto." };
+    else if (incognito) empty = { title: "Modo incógnito activo", hint: "No se guarda nada de lo que copies hasta que lo desactives." };
+    else empty = { title: "Todavía no copiaste nada", hint: "Copiá un texto, una imagen o un archivo en cualquier app y va a aparecer acá." };
+  }
+
+  return (
+    <div className={`cb-panel ${ink ? `ink-${ink}` : ""}`} style={style}>
+      <header className="cb-head">
+        <label className="cb-search">
+          <IconSearch />
+          <input
+            ref={inputRef}
+            value={query}
+            autoFocus
+            spellCheck={false}
+            placeholder={countAll > 0 ? `Buscar en ${countAll} ${countAll === 1 ? "elemento" : "elementos"}` : "Buscar"}
+            aria-label="Buscar en el portapapeles"
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSelected(0);
+              if (listRef.current) listRef.current.scrollTop = 0;
+            }}
+          />
+          {query && (
+            <button type="button" className="cb-search__clear" aria-label="Borrar búsqueda" onClick={() => setQuery("")}>
+              <IconClose />
+            </button>
+          )}
+        </label>
+        <IconButton label="Configurar el portapapeles" onClick={() => void appApi.openSettings("clipboard").catch(() => {})}>
+          <IconGear />
+        </IconButton>
+      </header>
+
+      <nav className="cb-filters" role="tablist" aria-label="Filtros">
+        {FILTERS.map((f) => (
+          <button
+            key={f.value}
+            type="button"
+            role="tab"
+            aria-selected={filter === f.value}
+            className={filter === f.value ? "is-on" : ""}
+            tabIndex={-1}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              setFilter(f.value);
+              setSelected(0);
+              if (listRef.current) listRef.current.scrollTop = 0;
+            }}
+          >
+            {f.label}
+          </button>
+        ))}
+      </nav>
+
+      {incognito && items.length > 0 && (
+        <div className="cb-banner">
+          <IconEyeOff />
+          <span>Modo incógnito: no se guarda nada nuevo.</span>
+          <Button size="s" variant="ghost" onClick={() => void update({ clipboard: { incognito: false } })}>
+            Desactivar
+          </Button>
+        </div>
+      )}
+
+      <div className="cb-list" ref={listRef} role="listbox" aria-label="Historial" onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
+        <div className="cb-list__inner" style={{ height: range.total }}>
+          {rows}
+        </div>
+        {empty && (
+          <div className="cb-empty">
+            <strong>{empty.title}</strong>
+            <span>{empty.hint}</span>
+            {incognito && !query && filter === "all" && (
+              <Button size="s" variant="secondary" onClick={() => void update({ clipboard: { incognito: false } })}>
+                Desactivar incógnito
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+
+      <footer className="cb-foot">
+        {error ? (
+          <span className="cb-error" role="alert">
+            {error}
+          </span>
+        ) : (
+          <span className="cb-hints" aria-hidden>
+            <kbd>↵</kbd> pegar <kbd>Ctrl C</kbd> copiar <kbd>Ctrl P</kbd> fijar <kbd>Supr</kbd> eliminar
+          </span>
+        )}
+        <Button size="s" variant="ghost" icon={<IconShelf />} onClick={() => void clipboard.shelfOpen().catch((e) => flashError(errorText(e)))}>
+          Estante
+        </Button>
+      </footer>
+    </div>
+  );
+}
