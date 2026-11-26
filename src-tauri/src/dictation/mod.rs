@@ -1,40 +1,303 @@
-//! STUB of the dictation module — the public API other modules rely on.
-//! The real module (src/dictation/) must keep every signature below.
+//! Dictation (S6): floating folder, global toggle hotkey, smart paste,
+//! recorder window, file transcription, dictionary, history.
+//!
+//! Public API = `src/stubs/dictation.rs` (signatures unchanged).
+//!
+//! Module-internal events (besides the contract `dictation:state`,
+//! `dictation:level`, `dictation:local-model`):
+//! - `dictation:delivery` `{ outcome: "pasted" | "copied" | "none" }` → folder
+//! - `dictation:recorder-state` (DictationState), `dictation:recorder-level`
+//!   (0..1), `dictation:recorder-tab` ("record" | "file" | "pending") → recorder
+//!
+//! Module-internal RPC methods (src/dictation/api.ts): `hold`, `release`,
+//! `retryLast`, `recorderStatus`, `recorderTab`.
 
-use serde_json::Value;
+mod capture;
+mod decode;
+mod dict;
+mod dsp;
+mod groq;
+mod local;
+mod paste;
+mod session;
+mod state;
+mod store;
+mod window;
+
+use serde::Deserialize;
+use serde_json::{json, Value};
 use tauri::{AppHandle, WebviewWindow};
 
-use crate::error::{AppError, AppResult};
+use crate::error::{args, ok, AppError, AppResult};
+use session::Kind;
 
-pub fn init(_app: &AppHandle) -> anyhow::Result<()> {
+pub fn init(app: &AppHandle) -> anyhow::Result<()> {
+    {
+        let c = crate::db::conn(app);
+        store::create_tables(&c)?;
+        store::mark_interrupted(&c)?;
+    }
+    // Warm the audio stack (device + WASAPI) off the main thread.
+    capture::prewarm(crate::settings::get(app).transcription.mic_device);
+    paste::warm();
+    // 48 h retention: shortly after startup, then every hour.
+    let a = app.clone();
+    std::thread::Builder::new().name("ct-dictation-cleanup".into()).spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        loop {
+            match store::cleanup(&a) {
+                Ok(n) if n > 0 => log::info!("dictation cleanup: {n} expired items"),
+                Ok(_) => {}
+                Err(e) => log::warn!("dictation cleanup: {e}"),
+            }
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+        }
+    })?;
+    // Microphone changed in settings: drop the cached device/stream.
+    let mut rx = crate::settings::subscribe(app);
+    tauri::async_runtime::spawn(async move {
+        let mut mic = rx.borrow().transcription.mic_device.clone();
+        while rx.changed().await.is_ok() {
+            let next = rx.borrow().transcription.mic_device.clone();
+            if next != mic {
+                mic = next.clone();
+                capture::reset();
+                capture::prewarm(next);
+            }
+        }
+    });
     Ok(())
 }
 
 /// Create the hidden floating folder window.
-pub fn prewarm(_app: &AppHandle) {}
+pub fn prewarm(app: &AppHandle) {
+    window::prewarm(app);
+}
 
 /// Global hotkey: start when idle, stop + transcribe when recording/paused.
 pub fn toggle(app: &AppHandle) {
-    crate::toast::error(app, "El dictado no está disponible en esta compilación.");
+    session::toggle(app);
 }
 
 /// Recording, paused or transcribing (blocks hotkey edits).
 pub fn is_busy(_app: &AppHandle) -> bool {
-    false
+    session::is_busy()
 }
 
 /// Open the full recorder window.
-pub fn open_recorder(_app: &AppHandle) {}
-
-/// Open the recorder window on its "Transcribir archivo" tab.
-pub fn open_transcribe_file(_app: &AppHandle) {}
-
-/// Transcribe a WAV/MP3/... file with the configured engine (used by the
-/// recording module for "Voz de los videos"). Returns the corrected text.
-pub async fn transcribe_path(_app: &AppHandle, _path: &std::path::Path) -> AppResult<String> {
-    Err(AppError::new("unavailable", "El dictado no está disponible en esta compilación."))
+pub fn open_recorder(app: &AppHandle) {
+    window::open_recorder(app, None);
 }
 
-pub async fn rpc(_app: &AppHandle, _window: &WebviewWindow, method: &str, _args: Value) -> AppResult<Value> {
-    Err(AppError::unknown_method("dictation", method))
+/// Open the recorder window on its "Transcribir archivo" tab.
+pub fn open_transcribe_file(app: &AppHandle) {
+    window::open_recorder(app, Some("file"));
+}
+
+/// Transcribe a media file with the configured engine (used by the
+/// recording module for "Voz de los videos"). Returns the corrected text.
+///
+/// Accepts what `decode.rs` documents (wav, mp3, flac, ogg/Vorbis, m4a/mp4/mov
+/// with AAC, …). Opus/WebM falls back to ffmpeg when the video tools are
+/// installed, or to a raw Groq upload (≤ 25 MB). Pass an extracted .wav/.m4a
+/// when in doubt.
+pub async fn transcribe_path(app: &AppHandle, path: &std::path::Path) -> AppResult<String> {
+    session::transcribe_media(app, path).await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct A {
+    #[serde(default)]
+    muted: bool,
+    #[serde(default)]
+    transcribe: bool,
+    #[serde(default)]
+    session_id: String,
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    query: String,
+    #[serde(default)]
+    offset: i64,
+    #[serde(default)]
+    limit: Option<i64>,
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    from: String,
+    #[serde(default)]
+    to: String,
+    #[serde(default)]
+    model: String,
+    #[serde(default)]
+    x: f64,
+    #[serde(default)]
+    y: f64,
+    #[serde(default)]
+    width: f64,
+    #[serde(default)]
+    height: f64,
+    #[serde(default)]
+    held: bool,
+}
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> AppResult<T> {
+    tokio::task::spawn_blocking(f).await.map_err(AppError::internal)
+}
+
+fn copy_text(app: &AppHandle, text: &str) -> AppResult<bool> {
+    if text.trim().is_empty() {
+        return Err(AppError::new("empty", "No hay texto para copiar."));
+    }
+    crate::platform::clipboard_set_text(text, false)
+        .map_err(|e| AppError::new("clipboard", "No se pudo copiar. Probá de nuevo.").with_detail(e.to_string()))?;
+    crate::toast::success(app, "Copiado");
+    Ok(true)
+}
+
+pub async fn rpc(app: &AppHandle, _window: &WebviewWindow, method: &str, a: Value) -> AppResult<Value> {
+    let app = app.clone();
+    match method {
+        "toggle" => {
+            let a2 = app.clone();
+            blocking(move || session::toggle(&a2)).await?;
+            ok(true)
+        }
+        "start" => {
+            let a2 = app.clone();
+            blocking(move || session::start(&a2, Kind::Folder)).await??;
+            ok(true)
+        }
+        "stop" => ok(session::stop(&app, true)),
+        "pause" => ok(session::pause(&app)),
+        "resume" => ok(session::resume(&app)),
+        "setMuted" => ok(session::set_muted(&app, args::<A>(a)?.muted)),
+        "cancel" => ok(session::cancel(&app)),
+        "state" => ok(session::current()),
+        "copyLast" => {
+            let text = session::last_text(&app).ok_or_else(|| AppError::new("empty", "Todavía no hay transcripciones."))?;
+            ok(copy_text(&app, &text)?)
+        }
+        "dismiss" => ok(session::dismiss(&app)),
+        "hold" => {
+            let held = args::<A>(a)?.held;
+            if held {
+                session::hold(true);
+            } else {
+                session::release_hold(&app);
+            }
+            ok(true)
+        }
+        "retryLast" => ok(session::retry_folder(&app)),
+        "openRecorder" => {
+            open_recorder(&app);
+            ok(true)
+        }
+        "openTranscribeFile" => {
+            open_transcribe_file(&app);
+            ok(true)
+        }
+        "recorderTab" => ok(window::take_pending_tab()),
+        "recorderStatus" => ok(json!({ "state": session::current(), "active": session::current_kind() == Kind::Recorder })),
+        "recorderStart" => {
+            let a2 = app.clone();
+            blocking(move || session::start(&a2, Kind::Recorder)).await??;
+            ok(true)
+        }
+        "recorderStop" => session::recorder_stop(&app, args::<A>(a)?.transcribe).await,
+        "retry" => {
+            let sid = args::<A>(a)?.session_id;
+            let text = session::retry_session(&app, &sid).await?;
+            ok(json!({ "text": text, "historyId": sid }))
+        }
+        "transcribeFile" => {
+            let path = std::path::PathBuf::from(args::<A>(a)?.path);
+            let text = session::transcribe_media(&app, &path).await?;
+            let id = uuid::Uuid::new_v4().to_string();
+            let engine = if crate::settings::get(&app).transcription.engine == "local" {
+                "local"
+            } else {
+                "groq"
+            };
+            store::history_add(&crate::db::conn(&app), &id, &text, 0, engine, None)?;
+            ok(json!({ "text": text, "historyId": id }))
+        }
+        "pendingList" => ok(store::pending_list(&crate::db::conn(&app))?),
+        "deletePending" => {
+            let sid = args::<A>(a)?.session_id;
+            let path = store::session_delete(&crate::db::conn(&app), &sid)?;
+            if let Some(p) = path {
+                let _ = std::fs::remove_file(p);
+            }
+            ok(true)
+        }
+        "openSessionsFolder" => {
+            crate::platform::open_path(&crate::paths::sessions_dir(&app))
+                .map_err(|e| AppError::new("open", "No se pudo abrir la carpeta.").with_detail(e.to_string()))?;
+            ok(true)
+        }
+        "history" => {
+            let a: A = args(a)?;
+            let (items, total) = store::history_list(&crate::db::conn(&app), &a.query, a.offset, a.limit.unwrap_or(50))?;
+            ok(json!({ "items": items, "total": total }))
+        }
+        "historyUpdate" => {
+            let a: A = args(a)?;
+            ok(store::history_update(&crate::db::conn(&app), &a.id, a.text.trim())?)
+        }
+        "historyDelete" => ok(store::history_delete(&crate::db::conn(&app), &args::<A>(a)?.id)?),
+        "copyText" => ok(copy_text(&app, &args::<A>(a)?.text)?),
+        "dictList" => ok(store::dict_list(&crate::db::conn(&app), &args::<A>(a)?.query)?),
+        "dictAdd" => {
+            let a: A = args(a)?;
+            if a.from.trim().is_empty() || a.to.trim().is_empty() {
+                return Err(AppError::new("bad_rule", "Completá la palabra detectada y su corrección."));
+            }
+            let r = store::dict_add(&crate::db::conn(&app), &a.from, &a.to)?;
+            session::dict_changed();
+            ok(r)
+        }
+        "dictUpdate" => {
+            let r: dict::DictRule = args(a)?;
+            if r.from.trim().is_empty() || r.to.trim().is_empty() {
+                return Err(AppError::new("bad_rule", "Completá la palabra detectada y su corrección."));
+            }
+            let changed = store::dict_update(&crate::db::conn(&app), &r)?;
+            session::dict_changed();
+            ok(changed)
+        }
+        "dictDelete" => {
+            let changed = store::dict_delete(&crate::db::conn(&app), &args::<A>(a)?.id)?;
+            session::dict_changed();
+            ok(changed)
+        }
+        "localModelStatus" => ok(local::status(&app)),
+        "localModelInstall" => {
+            let model = args::<A>(a)?.model;
+            // Long download: run in the background, progress via events.
+            if local::model_spec(&model).is_none() {
+                return Err(AppError::bad_args(format!("modelo desconocido: {model}")));
+            }
+            let a2 = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = local::install(&a2, &model).await;
+            });
+            ok(true)
+        }
+        "localModelRemove" => ok(local::remove(&app)?),
+        "setFolderPosition" => {
+            let a: A = args(a)?;
+            window::save_position(&app, a.x.round() as i32, a.y.round() as i32);
+            ok(true)
+        }
+        "setFolderSize" => {
+            let a: A = args(a)?;
+            window::set_size(&app, a.width, a.height);
+            ok(true)
+        }
+        _ => Err(AppError::unknown_method("dictation", method)),
+    }
 }

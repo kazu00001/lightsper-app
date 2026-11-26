@@ -1,0 +1,407 @@
+/* Dictation folder models. S13: transform/opacity animations only, no
+   filters, nothing animates while idle. Model colors are the folder's own
+   palette (--fc), not theme colors; chrome around it uses theme variables. */
+
+.ctf {
+  --u: calc(1px * var(--s, 1));
+  --lvl: 0;
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: calc(96 * var(--u));
+  height: calc(84 * var(--u));
+  contain: layout;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.ctf__shadow {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  bottom: calc(-4 * var(--u));
+  height: calc(12 * var(--u));
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.42), transparent);
+  opacity: 0.85;
+}
+.ctf[data-surface="light"] .ctf__shadow {
+  opacity: 0.45;
+}
+
+.ctf__body {
+  position: absolute;
+  inset: 0;
+  perspective: calc(320 * var(--u));
+}
+
+.ctf__back {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: calc(68 * var(--u));
+  border-radius: calc(10 * var(--u));
+  background: linear-gradient(180deg, color-mix(in oklab, var(--fc) 78%, black), color-mix(in oklab, var(--fc) 55%, black));
+}
+.ctf__tab {
+  position: absolute;
+  top: calc(-9 * var(--u));
+  left: calc(9 * var(--u));
+  width: calc(36 * var(--u));
+  height: calc(14 * var(--u));
+  border-radius: calc(6 * var(--u)) calc(7 * var(--u)) 0 0;
+  background: color-mix(in oklab, var(--fc) 78%, black);
+}
+
+/* Papers: the wrapper follows the mic level (transition), each paper runs
+   its own keyframes (Ola / Escalera). Separate layers, no conflicts. */
+.ctf__papers {
+  position: absolute;
+  left: calc(14 * var(--u));
+  right: calc(14 * var(--u));
+  bottom: calc(12 * var(--u));
+  height: calc(62 * var(--u));
+  transform: translate3d(0, calc(var(--lvl) * -11 * var(--u)), 0);
+  transition: transform 90ms linear;
+  will-change: transform;
+}
+.ctf__paper {
+  position: absolute;
+  bottom: 0;
+  width: calc(58 * var(--u));
+  height: calc(56 * var(--u));
+  border-radius: calc(4 * var(--u));
+  background:
+    repeating-linear-gradient(180deg, transparent 0 calc(7 * var(--u)), rgba(90, 70, 130, 0.16) calc(7 * var(--u)) calc(8 * var(--u))) 0 calc(12 * var(--u)) / 100% 70% no-repeat,
+    #fbf8ff;
+  box-shadow: 0 calc(1 * var(--u)) 0 rgba(0, 0, 0, 0.08);
+  will-change: transform;
+}
+.ctf__paper--1 {
+  left: 0;
+  transform: rotate(-5deg);
+}
+.ctf__paper--2 {
+  left: calc(10 * var(--u));
+  bottom: calc(3 * var(--u));
+}
+.ctf__paper--3 {
+  left: calc(6 * var(--u));
+  transform: rotate(4deg);
+}
+
+.ctf__front {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: calc(54 * var(--u));
+  border-radius: calc(7 * var(--u)) calc(7 * var(--u)) calc(10 * var(--u)) calc(10 * var(--u));
+  transform-origin: 50% 100%;
+  transform: rotateX(-10deg);
+  background: linear-gradient(172deg, color-mix(in oklab, var(--fc) 62%, white) 0%, var(--fc) 52%, color-mix(in oklab, var(--fc) 78%, black) 100%);
+  box-shadow: inset 0 calc(1 * var(--u)) 0 rgba(255, 255, 255, 0.35);
+  overflow: hidden;
+  will-change: transform;
+}
+.ctf__shine {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), transparent 45%);
+}
+
+.ctf__badge {
+  position: absolute;
+  right: calc(-4 * var(--u));
+  top: calc(4 * var(--u));
+  width: calc(24 * var(--u));
+  height: calc(24 * var(--u));
+  padding: calc(3 * var(--u));
+  border-radius: 50%;
+  color: #fff;
+  background: var(--st-ready);
+  box-shadow: 0 0 0 calc(2 * var(--u)) var(--bg);
+  animation: ctf-pop 320ms var(--ease-spring) both;
+}
+.ctf__badge--error {
+  background: var(--danger);
+}
+
+/* ---------------------------------------------------------- metallic ---- */
+
+.ctf--metallic .ctf__back,
+.ctf--metallic .ctf__tab {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--fc) 70%, black), color-mix(in oklab, var(--fc) 42%, black));
+}
+.ctf--metallic .ctf__front {
+  background: linear-gradient(
+    165deg,
+    color-mix(in oklab, var(--fc) 28%, white) 0%,
+    color-mix(in oklab, var(--fc) 80%, white) 20%,
+    var(--fc) 46%,
+    color-mix(in oklab, var(--fc) 85%, white) 62%,
+    color-mix(in oklab, var(--fc) 58%, black) 100%
+  );
+  box-shadow:
+    inset 0 calc(1.5 * var(--u)) 0 rgba(255, 255, 255, 0.75),
+    inset 0 calc(-2 * var(--u)) 0 rgba(0, 0, 0, 0.18);
+}
+/* Highlights stay white whatever the tint ("conservando los brillos"). */
+.ctf--metallic .ctf__shine {
+  background:
+    linear-gradient(104deg, transparent 28%, rgba(255, 255, 255, 0.6) 41%, rgba(255, 255, 255, 0.08) 52%, transparent 60%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.35), transparent 40%);
+}
+
+/* --------------------------------------------- realistic (obsidian) ---- */
+
+.ctf--realistic .ctf__back,
+.ctf--realistic .ctf__tab {
+  background: linear-gradient(180deg, #221c2a, #0b090f);
+  box-shadow: inset 0 0 0 calc(1 * var(--u)) color-mix(in oklab, var(--fc) 45%, transparent);
+}
+.ctf--realistic .ctf__paper {
+  background:
+    repeating-linear-gradient(180deg, transparent 0 calc(7 * var(--u)), rgba(110, 80, 30, 0.18) calc(7 * var(--u)) calc(8 * var(--u))) 0 calc(12 * var(--u)) / 100% 70% no-repeat,
+    #f1e8d4;
+}
+.ctf--realistic .ctf__front {
+  background: linear-gradient(158deg, #3a3144 0%, #17131d 38%, #0a080d 72%, #1b1622 100%);
+  box-shadow:
+    inset 0 0 0 calc(1.5 * var(--u)) var(--fc),
+    inset 0 calc(2.5 * var(--u)) 0 color-mix(in oklab, var(--fc) 55%, white),
+    inset 0 calc(-3 * var(--u)) calc(6 * var(--u)) rgba(0, 0, 0, 0.6);
+}
+.ctf--realistic .ctf__shine {
+  background:
+    linear-gradient(115deg, transparent 20%, rgba(255, 255, 255, 0.14) 34%, transparent 46%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12), transparent 35%);
+}
+.ctf__clasp {
+  position: absolute;
+  left: 50%;
+  top: calc(8 * var(--u));
+  width: calc(18 * var(--u));
+  height: calc(8 * var(--u));
+  margin-left: calc(-9 * var(--u));
+  border-radius: calc(3 * var(--u));
+  background: linear-gradient(180deg, color-mix(in oklab, var(--fc) 50%, white), var(--fc) 55%, color-mix(in oklab, var(--fc) 60%, black));
+  box-shadow: 0 calc(1 * var(--u)) calc(2 * var(--u)) rgba(0, 0, 0, 0.5);
+}
+
+/* ------------------------------------------------------- animations ---- */
+
+.ctf[data-state="listening"][data-motion="wave"] .ctf__paper {
+  animation: ctf-wave 1.15s ease-in-out infinite;
+}
+.ctf[data-state="listening"][data-motion="wave"] .ctf__paper--2 {
+  animation-delay: -0.38s;
+}
+.ctf[data-state="listening"][data-motion="wave"] .ctf__paper--3 {
+  animation-delay: -0.76s;
+}
+.ctf[data-state="listening"][data-motion="stairs"] .ctf__paper {
+  animation: ctf-stairs 1.6s cubic-bezier(0.3, 0.7, 0.2, 1) infinite;
+}
+.ctf[data-state="listening"][data-motion="stairs"] .ctf__paper--2 {
+  animation-delay: -0.4s;
+}
+.ctf[data-state="listening"][data-motion="stairs"] .ctf__paper--3 {
+  animation-delay: -0.8s;
+}
+
+.ctf[data-state="paused"] .ctf__paper {
+  animation: ctf-wave 1.15s ease-in-out infinite paused;
+}
+.ctf[data-state="paused"] .ctf__body {
+  opacity: 0.72;
+  transition: opacity 160ms;
+}
+
+.ctf[data-state="transcribing"] .ctf__front {
+  animation: ctf-flap 0.82s ease-in-out infinite alternate;
+}
+.ctf[data-state="transcribing"] .ctf__papers {
+  transform: translate3d(0, calc(-5 * var(--u)), 0);
+}
+
+.ctf[data-state="done"] .ctf__papers {
+  transform: translate3d(0, calc(5 * var(--u)), 0);
+  transition-duration: 260ms;
+}
+.ctf[data-state="error"] .ctf__body {
+  animation: ctf-shake 380ms ease-out both;
+}
+
+@keyframes ctf-wave {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-2deg);
+  }
+  50% {
+    transform: translate3d(0, calc(-8 * var(--u)), 0) rotate(2deg);
+  }
+}
+@keyframes ctf-stairs {
+  0%,
+  18% {
+    transform: translate3d(0, 0, 0);
+  }
+  25%,
+  43% {
+    transform: translate3d(0, calc(-5 * var(--u)), 0);
+  }
+  50%,
+  68% {
+    transform: translate3d(0, calc(-10 * var(--u)), 0);
+  }
+  75%,
+  93% {
+    transform: translate3d(0, calc(-5 * var(--u)), 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes ctf-flap {
+  from {
+    transform: rotateX(-10deg);
+  }
+  to {
+    transform: rotateX(-46deg);
+  }
+}
+@keyframes ctf-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(calc(-5 * var(--u)), 0, 0);
+  }
+  45% {
+    transform: translate3d(calc(4 * var(--u)), 0, 0);
+  }
+  70% {
+    transform: translate3d(calc(-2 * var(--u)), 0, 0);
+  }
+}
+@keyframes ctf-pop {
+  from {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* ------------------------------------------------------------- pill ---- */
+/* Minimal model and performance fallback: no infinite animation while
+   listening, bars only follow the level (20 Hz transitions). */
+
+.ctf--pill {
+  width: calc(100 * var(--u));
+  height: calc(36 * var(--u));
+  contain: layout;
+}
+.ctf-pill {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(9 * var(--u));
+  padding: 0 calc(14 * var(--u));
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 calc(6 * var(--u)) calc(18 * var(--u)) rgba(0, 0, 0, 0.28);
+}
+.ctf-pill__dot {
+  flex: none;
+  width: calc(9 * var(--u));
+  height: calc(9 * var(--u));
+  border-radius: 50%;
+  background: var(--text-3);
+  transition: background-color 160ms;
+}
+.ctf--pill[data-state="listening"] .ctf-pill__dot {
+  background: var(--st-recording);
+}
+.ctf--pill[data-state="paused"] .ctf-pill__dot {
+  background: var(--st-paused);
+}
+.ctf--pill[data-state="transcribing"] .ctf-pill__dot {
+  background: var(--st-transcribing);
+}
+.ctf--pill[data-state="done"] .ctf-pill__dot {
+  background: var(--st-ready);
+}
+.ctf--pill[data-state="error"] .ctf-pill__dot {
+  background: var(--danger);
+}
+.ctf-pill__bars {
+  display: flex;
+  align-items: center;
+  gap: calc(4 * var(--u));
+  height: calc(20 * var(--u));
+}
+.ctf-pill__bars i {
+  width: calc(4 * var(--u));
+  height: 100%;
+  border-radius: 999px;
+  background: var(--fc);
+  transform: scaleY(calc(0.22 + var(--lvl) * var(--k) * 0.78));
+  transition: transform 90ms linear;
+  will-change: transform;
+}
+.ctf--pill[data-state="transcribing"] .ctf-pill__bars i {
+  transform: scaleY(0.45);
+  animation: ctf-ripple 0.9s ease-in-out infinite;
+}
+.ctf--pill[data-state="transcribing"] .ctf-pill__bars i:nth-child(2) {
+  animation-delay: 0.12s;
+}
+.ctf--pill[data-state="transcribing"] .ctf-pill__bars i:nth-child(3) {
+  animation-delay: 0.24s;
+}
+.ctf--pill[data-state="transcribing"] .ctf-pill__bars i:nth-child(4) {
+  animation-delay: 0.36s;
+}
+.ctf--pill[data-state="transcribing"] .ctf-pill__bars i:nth-child(5) {
+  animation-delay: 0.48s;
+}
+.ctf--pill .ctf__badge {
+  position: static;
+  flex: none;
+  width: calc(18 * var(--u));
+  height: calc(18 * var(--u));
+  padding: calc(2 * var(--u));
+  margin-left: auto;
+  box-shadow: none;
+}
+@keyframes ctf-ripple {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Stop everything when the window is hidden or the user asks for less motion. */
+.ctf[data-state="idle"] *,
+.ct-hidden .ctf * {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ctf *,
+  .ctf {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

@@ -1,0 +1,224 @@
+//! Groq Whisper transcription (OpenAI-compatible endpoint).
+//! Request building and error mapping are pure and unit-tested; the network
+//! call uses the shared pooled client (warm TLS, see `net::prewarm`).
+
+use std::time::Duration;
+
+use crate::error::{AppError, AppResult};
+
+pub const ENDPOINT: &str = "https://api.groq.com/openai/v1/audio/transcriptions";
+pub const PREWARM_URL: &str = "https://api.groq.com/";
+/// Groq caps `prompt` at 224 tokens; stay well under it in characters.
+pub const PROMPT_MAX_CHARS: usize = 600;
+
+/// Text fields of the multipart request (the audio goes in `file`).
+pub fn form_fields(model: &str, language: &str, prompt: Option<&str>) -> Vec<(&'static str, String)> {
+    let model = match model {
+        "whisper-large-v3" | "whisper-large-v3-turbo" => model,
+        _ => "whisper-large-v3-turbo",
+    };
+    let mut f = vec![
+        ("model", model.to_string()),
+        ("response_format", "json".to_string()),
+        ("temperature", "0".to_string()),
+    ];
+    if matches!(language, "es" | "en" | "pt") {
+        f.push(("language", language.to_string()));
+    }
+    if let Some(p) = prompt.map(str::trim).filter(|p| !p.is_empty()) {
+        f.push(("prompt", p.chars().take(PROMPT_MAX_CHARS).collect()));
+    }
+    f
+}
+
+pub fn build_form(wav: Vec<u8>, fields: Vec<(&'static str, String)>) -> AppResult<reqwest::multipart::Form> {
+    let part = reqwest::multipart::Part::bytes(wav)
+        .file_name("audio.wav")
+        .mime_str("audio/wav")
+        .map_err(AppError::internal)?;
+    let mut form = reqwest::multipart::Form::new().part("file", part);
+    for (k, v) in fields {
+        form = form.text(k, v);
+    }
+    Ok(form)
+}
+
+pub fn missing_key() -> AppError {
+    AppError::new("groq_key_missing", "Falta la clave de Groq. Agregala en Configuración > Transcripción.")
+}
+
+/// Map an HTTP failure to a short Spanish message (body kept as detail).
+pub fn map_status(status: u16, body: &str) -> AppError {
+    let detail: String = body.chars().take(400).collect();
+    let e = match status {
+        401 | 403 => AppError::new("groq_key_invalid", "Groq rechazó la clave. Revisala en Configuración > Transcripción."),
+        413 => AppError::new("audio_too_large", "El audio es demasiado grande para Groq. Probá con uno más corto."),
+        429 => AppError::new("groq_rate_limit", "Groq está limitando los pedidos. Esperá un minuto y reintentá."),
+        400 | 422 => AppError::new("groq_bad_request", "Groq no pudo leer el audio. Reintentá o probá con otro archivo."),
+        s if s >= 500 => AppError::new("groq_unavailable", "Groq no responde ahora. Reintentá en unos segundos."),
+        _ => AppError::new("groq_error", "Groq devolvió un error. Reintentá."),
+    };
+    e.with_detail(format!("HTTP {status}: {detail}"))
+}
+
+pub fn map_transport(e: &reqwest::Error) -> AppError {
+    if e.is_timeout() {
+        AppError::new("timeout", "Groq tardó demasiado en responder. Reintentá.").with_detail(e.to_string())
+    } else {
+        AppError::new("offline", "No hay conexión con Groq. Revisá internet y reintentá.").with_detail(e.to_string())
+    }
+}
+
+/// Errors worth one quick automatic retry.
+pub fn retryable(e: &AppError) -> bool {
+    matches!(e.code.as_str(), "offline" | "timeout" | "groq_unavailable")
+}
+
+pub fn parse_text(body: &str) -> AppResult<String> {
+    let v: serde_json::Value =
+        serde_json::from_str(body).map_err(|e| AppError::new("groq_bad_response", "Groq respondió algo inesperado. Reintentá.").with_detail(e.to_string()))?;
+    v.get("text")
+        .and_then(|t| t.as_str())
+        .map(|t| t.trim().to_string())
+        .ok_or_else(|| AppError::new("groq_bad_response", "Groq respondió algo inesperado. Reintentá.").with_detail(body.chars().take(200).collect::<String>()))
+}
+
+/// Request timeout: generous for long audio, short for dictation chunks.
+pub fn timeout_for(audio_secs: f32) -> Duration {
+    Duration::from_secs_f32(15.0 + audio_secs / 3.0)
+}
+
+async fn send_once(key: &str, wav: Vec<u8>, fields: Vec<(&'static str, String)>, timeout: Duration) -> AppResult<String> {
+    let form = build_form(wav, fields)?;
+    let resp = crate::net::client()
+        .post(ENDPOINT)
+        .bearer_auth(key)
+        .multipart(form)
+        .timeout(timeout)
+        .send()
+        .await
+        .map_err(|e| map_transport(&e))?;
+    let status = resp.status().as_u16();
+    let body = resp.text().await.map_err(|e| map_transport(&e))?;
+    if status != 200 {
+        return Err(map_status(status, &body));
+    }
+    parse_text(&body)
+}
+
+/// Transcribe 16 kHz mono samples. One quick retry on transient failures.
+pub async fn transcribe(samples16k: &[f32], model: &str, language: &str, prompt: Option<&str>) -> AppResult<String> {
+    let key = crate::secrets::groq_key().ok_or_else(missing_key)?;
+    let secs = samples16k.len() as f32 / super::dsp::RATE as f32;
+    let wav = super::dsp::wav_bytes(samples16k);
+    let fields = form_fields(model, language, prompt);
+    let t0 = std::time::Instant::now();
+    let res = match send_once(&key, wav.clone(), fields.clone(), timeout_for(secs)).await {
+        Err(e) if retryable(&e) => {
+            log::warn!("groq: {} — retrying once", e.code);
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            send_once(&key, wav, fields, timeout_for(secs)).await
+        }
+        r => r,
+    };
+    log::info!(
+        "groq: {:.1}s audio -> {} in {} ms",
+        secs,
+        if res.is_ok() { "ok" } else { "error" },
+        t0.elapsed().as_millis()
+    );
+    res
+}
+
+/// Upload an already-encoded file as is (formats symphonia can't decode,
+/// e.g. Opus in WebM). Groq accepts flac, mp3, mp4, mpeg, mpga, m4a, ogg, wav, webm.
+pub async fn transcribe_file_raw(path: &std::path::Path, model: &str, language: &str, prompt: Option<&str>) -> AppResult<String> {
+    let key = crate::secrets::groq_key().ok_or_else(missing_key)?;
+    let bytes = tokio::fs::read(path).await?;
+    // Groq checks the extension; .opus files are Ogg containers.
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("wav").to_ascii_lowercase();
+    let name = format!("audio.{}", if ext == "opus" { "ogg" } else { ext.as_str() });
+    let part = reqwest::multipart::Part::bytes(bytes).file_name(name);
+    let mut form = reqwest::multipart::Form::new().part("file", part);
+    for (k, v) in form_fields(model, language, prompt) {
+        form = form.text(k, v);
+    }
+    let resp = crate::net::client()
+        .post(ENDPOINT)
+        .bearer_auth(&key)
+        .multipart(form)
+        .timeout(Duration::from_secs(600))
+        .send()
+        .await
+        .map_err(|e| map_transport(&e))?;
+    let status = resp.status().as_u16();
+    let body = resp.text().await.map_err(|e| map_transport(&e))?;
+    if status != 200 {
+        return Err(map_status(status, &body));
+    }
+    parse_text(&body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn get<'a>(f: &'a [(&'static str, String)], k: &str) -> Option<&'a str> {
+        f.iter().find(|(n, _)| *n == k).map(|(_, v)| v.as_str())
+    }
+
+    #[test]
+    fn fields_include_model_language_and_prompt() {
+        let f = form_fields("whisper-large-v3", "es", Some("Whisper, ChatGPT"));
+        assert_eq!(get(&f, "model"), Some("whisper-large-v3"));
+        assert_eq!(get(&f, "language"), Some("es"));
+        assert_eq!(get(&f, "prompt"), Some("Whisper, ChatGPT"));
+        assert_eq!(get(&f, "response_format"), Some("json"));
+        assert_eq!(get(&f, "temperature"), Some("0"));
+    }
+
+    #[test]
+    fn auto_language_and_empty_prompt_are_omitted() {
+        let f = form_fields("whisper-large-v3-turbo", "auto", Some("  "));
+        assert_eq!(get(&f, "language"), None);
+        assert_eq!(get(&f, "prompt"), None);
+    }
+
+    #[test]
+    fn unknown_model_falls_back_to_turbo_and_prompt_is_capped() {
+        let long = "a".repeat(2000);
+        let f = form_fields("whatever", "pt", Some(&long));
+        assert_eq!(get(&f, "model"), Some("whisper-large-v3-turbo"));
+        assert_eq!(get(&f, "prompt").unwrap().len(), PROMPT_MAX_CHARS);
+    }
+
+    #[test]
+    fn form_builds() {
+        assert!(build_form(vec![0u8; 10], form_fields("whisper-large-v3-turbo", "es", None)).is_ok());
+    }
+
+    #[test]
+    fn status_mapping() {
+        assert_eq!(map_status(401, "").code, "groq_key_invalid");
+        assert_eq!(map_status(413, "").code, "audio_too_large");
+        assert_eq!(map_status(429, "").code, "groq_rate_limit");
+        assert_eq!(map_status(503, "").code, "groq_unavailable");
+        assert_eq!(map_status(418, "x").code, "groq_error");
+        assert!(map_status(500, "boom").detail.unwrap().contains("boom"));
+        assert!(retryable(&map_status(502, "")));
+        assert!(!retryable(&map_status(401, "")));
+    }
+
+    #[test]
+    fn parses_text() {
+        assert_eq!(parse_text(r#"{"text":" hola mundo ","x_groq":{}}"#).unwrap(), "hola mundo");
+        assert_eq!(parse_text("nope").unwrap_err().code, "groq_bad_response");
+        assert_eq!(parse_text("{}").unwrap_err().code, "groq_bad_response");
+    }
+
+    #[test]
+    fn timeout_grows_with_audio() {
+        assert!(timeout_for(600.0) > timeout_for(10.0));
+        assert!(timeout_for(0.0) >= Duration::from_secs(15));
+    }
+}

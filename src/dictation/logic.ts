@@ -1,0 +1,55 @@
+// Pure helpers for the dictation UI (folder window and recorder).
+
+import type { DictationPhase, DictationState, FolderModel } from "../shared/types";
+import type { FolderVisualState } from "./Folder";
+
+/** The model's original color (used when the user color is null). */
+export const MODEL_COLORS: Record<FolderModel, string> = {
+  animated: "#8b5cf6",
+  metallic: "#a3abb6",
+  realistic: "#d4a64a",
+  pill: "#8b5cf6",
+};
+
+export function folderColor(model: FolderModel, color: string | null): string {
+  return color && /^#[0-9a-f]{6}$/i.test(color) ? color : MODEL_COLORS[model] ?? MODEL_COLORS.animated;
+}
+
+export function toVisual(phase: DictationPhase): FolderVisualState {
+  return phase === "recording" ? "listening" : phase;
+}
+
+/** Elapsed ms to show now: the Rust value plus local time while recording. */
+export function elapsedNow(s: Pick<DictationState, "phase" | "elapsedMs">, receivedAt: number, now: number): number {
+  return s.phase === "recording" ? s.elapsedMs + Math.max(0, now - receivedAt) : s.elapsedMs;
+}
+
+/** Which sound a phase change plays. */
+export function soundFor(prev: DictationPhase | null, next: DictationPhase): "start" | "stop" | null {
+  const wasCapturing = prev === "recording" || prev === "paused";
+  if (next === "recording" && !wasCapturing) return "start";
+  if (next === "transcribing" && wasCapturing) return "stop";
+  return null;
+}
+
+const RETRYABLE = new Set(["offline", "timeout", "groq_unavailable", "groq_rate_limit", "groq_error", "groq_bad_response", "groq_bad_request", "local_failed"]);
+const NEEDS_SETTINGS = new Set(["groq_key_missing", "groq_key_invalid", "local_model_missing", "mic_unavailable"]);
+
+/** Buttons the error bubble offers for an error code. */
+export function errorActions(code: string | undefined): { retry: boolean; settings: boolean } {
+  return { retry: !!code && RETRYABLE.has(code), settings: !!code && NEEDS_SETTINGS.has(code) };
+}
+
+export type DeliveryOutcome = "pasted" | "copied" | "none";
+
+export function deliveryNote(o: DeliveryOutcome | null): string {
+  if (o === "pasted") return "Pegado donde estabas";
+  if (o === "copied") return "Copiado: pegalo con Ctrl+V";
+  return "Listo";
+}
+
+/** One-line preview for bubbles. */
+export function preview(text: string | null, max = 80): string {
+  const t = (text ?? "").replace(/\s+/g, " ").trim();
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+}

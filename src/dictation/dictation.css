@@ -1,0 +1,330 @@
+/* Floating dictation window. Content is anchored at the bottom-center, the
+   same anchor Rust uses when it resizes the window, so nothing jumps. */
+
+.dw {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  translate: -50% 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  padding: 12px 14px 14px;
+  font-size: var(--fs-s);
+  color: var(--text);
+}
+
+/* ------------------------------------------------------------ stage ---- */
+
+.dw-stage {
+  display: grid;
+  gap: 10px;
+  align-items: center;
+  justify-items: center;
+  transform-origin: 50% 100%;
+  transition:
+    opacity 150ms ease,
+    transform 240ms var(--ease-spring);
+}
+.dw[data-phase="idle"] .dw-stage {
+  opacity: 0;
+  transform: scale(0.88);
+}
+.dw[data-pos="right"] .dw-stage {
+  grid-template-areas: "folder ctl" "timer .";
+}
+.dw[data-pos="left"] .dw-stage {
+  grid-template-areas: "ctl folder" ". timer";
+}
+.dw[data-pos="top"] .dw-stage {
+  grid-template-areas: "ctl" "folder" "timer";
+}
+.dw[data-pos="bottom"] .dw-stage {
+  grid-template-areas: "folder" "timer" "ctl";
+}
+
+.dw-folder {
+  grid-area: folder;
+  cursor: grab;
+  touch-action: none;
+}
+.dw-folder:active {
+  cursor: grabbing;
+}
+
+/* -------------------------------------------- liquid controls ---- */
+
+.dw-ctl {
+  grid-area: ctl;
+  position: relative;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  --fx: 0px;
+  --fy: 0px;
+}
+.dw[data-pos="right"] .dw-ctl,
+.dw[data-pos="left"] .dw-ctl {
+  flex-direction: column;
+}
+.dw[data-pos="right"] .dw-ctl {
+  --fx: -22px;
+}
+.dw[data-pos="left"] .dw-ctl {
+  --fx: 22px;
+}
+.dw[data-pos="top"] .dw-ctl {
+  --fy: 22px;
+}
+.dw[data-pos="bottom"] .dw-ctl {
+  --fy: -22px;
+}
+.dw-ctl:not([data-open="true"]) {
+  pointer-events: none;
+}
+
+/* The "liquid": a capsule that stretches out of the folder side with a
+   spring, then the buttons drop in one after another. */
+.dw-ctl__goo {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
+  opacity: 0;
+  transition:
+    transform 460ms var(--ease-spring),
+    opacity 140ms ease;
+}
+.dw[data-pos="right"] .dw-ctl__goo {
+  transform-origin: 0 50%;
+  transform: scale(0.15, 0.4);
+}
+.dw[data-pos="left"] .dw-ctl__goo {
+  transform-origin: 100% 50%;
+  transform: scale(0.15, 0.4);
+}
+.dw[data-pos="top"] .dw-ctl__goo {
+  transform-origin: 50% 100%;
+  transform: scale(0.4, 0.15);
+}
+.dw[data-pos="bottom"] .dw-ctl__goo {
+  transform-origin: 50% 0;
+  transform: scale(0.4, 0.15);
+}
+.dw-ctl[data-open="true"] .dw-ctl__goo {
+  opacity: 1;
+  transform: none;
+}
+
+.dw-ctl__btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  opacity: 0;
+  transform: translate(var(--fx), var(--fy)) scale(0.4);
+  transition:
+    transform 400ms var(--ease-spring) calc(var(--i) * 45ms + 60ms),
+    opacity 160ms ease calc(var(--i) * 45ms + 60ms),
+    background-color var(--dur-fast);
+}
+.dw-ctl[data-open="true"] .dw-ctl__btn {
+  opacity: 1;
+  transform: none;
+}
+.dw-ctl__btn:hover {
+  background: var(--surface-2);
+}
+.dw-ctl__btn:active {
+  background: var(--raised);
+}
+.dw-ctl__btn.is-on {
+  color: var(--danger);
+}
+.dw-ctl__btn--stop {
+  color: var(--st-recording);
+}
+
+/* ------------------------------------------------------------ timer ---- */
+
+.dw-timer {
+  grid-area: timer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 6px 0 10px;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+  font-weight: 560;
+  white-space: nowrap;
+  transition: opacity 150ms;
+}
+.dw-timer[data-phase="done"],
+.dw-timer[data-phase="error"],
+.dw-timer[data-phase="idle"] {
+  opacity: 0;
+  pointer-events: none;
+}
+.dw-timer[data-phase="transcribing"] {
+  padding-left: 10px;
+  color: var(--st-transcribing);
+}
+.dw-timer__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--st-recording);
+}
+.dw-timer[data-phase="recording"] .dw-timer__dot {
+  animation: dw-blink 1.2s steps(2, jump-none) infinite;
+}
+.dw-timer[data-phase="paused"] .dw-timer__dot {
+  background: var(--st-paused);
+}
+.dw-timer__tag {
+  color: var(--text-2);
+  font-weight: 500;
+}
+.dw-timer:not(:has(.dw-x)) {
+  padding-right: 10px;
+}
+
+/* ---------------------------------------------------------- bubbles ---- */
+
+.dw-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 256px;
+  padding: 10px 10px 10px 12px;
+  border-radius: var(--r-l);
+  background: var(--glass);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
+  animation: dw-in 200ms var(--ease-out) both;
+}
+.dw-bubble--error {
+  border-color: color-mix(in oklab, var(--danger) 45%, transparent);
+}
+.dw-bubble__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+}
+.dw-bubble__text strong {
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.dw-bubble__text span {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.dw-bubble__text--btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.dw-detail {
+  max-height: 72px;
+  overflow: auto;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.dw-bubble__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dw-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-s);
+  font-weight: 560;
+  transition: background-color var(--dur-fast);
+}
+.dw-chip:hover {
+  background: var(--raised);
+}
+.dw-chip--primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-ink);
+}
+.dw-chip--primary:hover {
+  background: var(--accent-2);
+}
+.dw-x {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-2);
+}
+.dw-x:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.dw-x--s {
+  width: 18px;
+  height: 18px;
+  margin-left: 2px;
+}
+
+@keyframes dw-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes dw-blink {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dw *,
+  .dw {
+    transition-duration: 1ms !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

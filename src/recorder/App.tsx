@@ -1,0 +1,498 @@
+// Recorder window (S6 "Ventana de grabadora completa" + "Transcribir archivo").
+// Records without pasting: stop and transcribe, or keep the audio without
+// transcribing; edit, copy and retry; pending audios and their folder.
+
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { Copy, FileAudio, FolderOpen, History, Mic, MicOff, Pause, Play, RotateCcw, Save, Square, Trash2, Upload, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { app, dictation } from "../shared/api";
+import { useSettings } from "../shared/bootstrap";
+import { on, RpcError } from "../shared/rpc";
+import { playSound, warmUpSounds } from "../shared/sounds";
+import type { DictationPhase, DictationState, PendingAudio } from "../shared/types";
+import { Button, ConfirmButton, formatDuration, formatWhen, IconButton, SaveIndicator, Spinner, type SaveState } from "../shared/ui";
+import { dictInternal, EV, type RecorderTab } from "../dictation/api";
+import { elapsedNow, soundFor } from "../dictation/logic";
+import { canSave, fileName, isMediaPath, MEDIA_EXTS } from "./logic";
+import "./recorder.css";
+
+const IDLE: DictationState = { phase: "idle", elapsedMs: 0, muted: false, text: null, error: null, sessionId: null };
+
+function message(e: unknown): string {
+  return e instanceof RpcError ? e.message : "Algo salió mal. Probá de nuevo.";
+}
+
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const t = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(t);
+  }, [active]);
+  return now;
+}
+
+// ------------------------------------------------------------- editor ----
+
+interface Result {
+  text: string;
+  historyId: string | null;
+  sessionId: string | null;
+}
+
+function ResultEditor({ result, onRetry, retrying }: { result: Result; onRetry?: () => void; retrying?: boolean }) {
+  const [text, setText] = useState(result.text);
+  const [saved, setSaved] = useState(result.text);
+  const [save, setSave] = useState<SaveState>("idle");
+  useEffect(() => {
+    setText(result.text);
+    setSaved(result.text);
+    setSave("idle");
+  }, [result]);
+
+  const doSave = async () => {
+    if (!result.historyId) return;
+    setSave("saving");
+    try {
+      await dictation.historyUpdate(result.historyId, text);
+      setSaved(text);
+      setSave("saved");
+    } catch {
+      setSave("error");
+    }
+  };
+
+  return (
+    <div className="rec-result">
+      <textarea
+        className="rec-result__text"
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          setSave("idle");
+        }}
+        spellCheck
+        aria-label="Transcripción"
+      />
+      <div className="rec-result__bar">
+        <Button variant="primary" icon={<Copy size={15} />} onClick={() => void dictation.copyText(text).catch(() => {})} disabled={!text.trim()}>
+          Copiar
+        </Button>
+        {result.historyId && (
+          <Button icon={<Save size={15} />} onClick={() => void doSave()} disabled={!canSave(saved, text)}>
+            Guardar cambios
+          </Button>
+        )}
+        {onRetry && (
+          <Button variant="ghost" icon={<RotateCcw size={15} />} onClick={onRetry} loading={retrying}>
+            Reintentar
+          </Button>
+        )}
+        <span className="rec-grow" />
+        <SaveIndicator state={save} />
+      </div>
+    </div>
+  );
+}
+
+// --------------------------------------------------------- record tab ----
+
+function RecordTab({ st, receivedAt, level, onRecordingStart }: { st: DictationState; receivedAt: number; level: number; onRecordingStart: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<Result | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [lastSession, setLastSession] = useState<string | null>(null);
+  const capturing = st.phase === "recording" || st.phase === "paused";
+  const now = useNow(st.phase === "recording");
+  // After switching tabs the last result comes back from the session state.
+  const fromState = useMemo<Result | null>(
+    () => (st.phase === "done" && st.text ? { text: st.text, historyId: st.sessionId, sessionId: st.sessionId } : null),
+    [st.phase, st.text, st.sessionId],
+  );
+  const shown = result ?? fromState;
+  const shownError = error ?? (st.phase === "error" ? (st.error?.message ?? null) : null);
+  const session = lastSession ?? st.sessionId;
+
+  const start = async () => {
+    setError(null);
+    setResult(null);
+    setSaved(null);
+    setBusy(true);
+    try {
+      await dictation.recorderStart();
+      onRecordingStart();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const stop = async (transcribe: boolean) => {
+    setError(null);
+    try {
+      const r = await dictInternal.recorderStop(transcribe);
+      setLastSession(r.sessionId);
+      if (r.text != null) setResult({ text: r.text, historyId: r.historyId, sessionId: r.sessionId });
+      else setSaved("Audio guardado en Pendientes, sin transcribir.");
+    } catch (e) {
+      if (e instanceof RpcError && e.code === "cancelled") return;
+      setError(message(e));
+    }
+  };
+
+  const retry = async () => {
+    if (!session) return;
+    setRetrying(true);
+    setError(null);
+    try {
+      const r = await dictInternal.retry(session);
+      setResult({ text: r.text, historyId: r.historyId, sessionId: session });
+      setSaved(null);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  if (capturing) {
+    const elapsed = elapsedNow(st, receivedAt, now);
+    return (
+      <section className="rec-live" data-phase={st.phase}>
+        <div className="rec-live__time">
+          <i className="rec-live__dot" />
+          {formatDuration(elapsed)}
+          {st.phase === "paused" && <span className="rec-tag">En pausa</span>}
+          {st.muted && <span className="rec-tag">Silenciado</span>}
+        </div>
+        <div className="rec-meter" aria-hidden>
+          <i style={{ "--lvl": st.muted || st.phase === "paused" ? 0 : level } as CSSProperties} />
+        </div>
+        <div className="rec-live__controls">
+          <IconButton label={st.muted ? "Activar micrófono" : "Silenciar"} active={st.muted} onClick={() => void dictation.setMuted(!st.muted)}>
+            {st.muted ? <MicOff size={18} /> : <Mic size={18} />}
+          </IconButton>
+          <IconButton label={st.phase === "paused" ? "Reanudar" : "Pausar"} onClick={() => void (st.phase === "paused" ? dictation.resume() : dictation.pause())}>
+            {st.phase === "paused" ? <Play size={18} /> : <Pause size={18} />}
+          </IconButton>
+        </div>
+        <div className="rec-live__actions">
+          <Button variant="primary" size="l" icon={<Square size={14} fill="currentColor" />} onClick={() => void stop(true)}>
+            Detener y transcribir
+          </Button>
+          <Button size="l" icon={<Save size={16} />} onClick={() => void stop(false)}>
+            Guardar sin transcribir
+          </Button>
+          <Button variant="ghost" size="l" icon={<X size={16} />} onClick={() => void dictation.cancel()}>
+            Descartar
+          </Button>
+        </div>
+      </section>
+    );
+  }
+
+  if (st.phase === "transcribing") {
+    return (
+      <section className="rec-center">
+        <Spinner size={28} />
+        <p>Transcribiendo…</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="rec-record">
+      {!shown && (
+        <div className="rec-center">
+          <button type="button" className="rec-big" onClick={() => void start()} disabled={busy} aria-label="Grabar">
+            {busy ? <Spinner size={26} /> : <Mic size={30} />}
+          </button>
+          <p className="rec-hint">Grabá, detené y transcribí. Nada se pega solo: editá y copiá cuando quieras.</p>
+        </div>
+      )}
+      {saved && <p className="rec-notice">{saved}</p>}
+      {shownError && (
+        <p className="rec-notice rec-notice--error" role="alert">
+          {shownError}
+          {session && (
+            <Button size="s" variant="ghost" icon={<RotateCcw size={13} />} onClick={() => void retry()} loading={retrying}>
+              Reintentar
+            </Button>
+          )}
+        </p>
+      )}
+      {shown && (
+        <>
+          <ResultEditor result={shown} onRetry={session ? () => void retry() : undefined} retrying={retrying} />
+          <div className="rec-again">
+            <Button icon={<Mic size={15} />} onClick={() => void start()} loading={busy}>
+              Nueva grabación
+            </Button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+// ----------------------------------------------------------- file tab ----
+
+function FileTab() {
+  const [hover, setHover] = useState(false);
+  const [working, setWorking] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<Result | null>(null);
+  const workingRef = useRef(false);
+
+  const run = useCallback(async (path: string) => {
+    if (workingRef.current) return;
+    if (!isMediaPath(path)) {
+      setError("Ese archivo no es un audio o video compatible. Probá con wav, mp3, ogg, flac, webm o m4a.");
+      return;
+    }
+    workingRef.current = true;
+    setWorking(fileName(path));
+    setError(null);
+    setResult(null);
+    try {
+      const r = await dictInternal.transcribeFile(path);
+      setResult({ text: r.text, historyId: r.historyId, sessionId: null });
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      workingRef.current = false;
+      setWorking(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    let un: (() => void) | null = null;
+    let dead = false;
+    void getCurrentWebview()
+      .onDragDropEvent((e) => {
+        const p = e.payload;
+        if (p.type === "enter" || p.type === "over") setHover(true);
+        else if (p.type === "leave") setHover(false);
+        else if (p.type === "drop") {
+          setHover(false);
+          if (p.paths[0]) void run(p.paths[0]);
+        }
+      })
+      .then((u) => (dead ? u() : (un = u)));
+    return () => {
+      dead = true;
+      un?.();
+    };
+  }, [run]);
+
+  const pick = async () => {
+    const p = await openDialog({ multiple: false, directory: false, filters: [{ name: "Audio y video", extensions: MEDIA_EXTS }] });
+    if (typeof p === "string") void run(p);
+  };
+
+  return (
+    <section className="rec-file">
+      <div className={`rec-drop ${hover ? "is-hover" : ""}`} data-busy={!!working}>
+        {working ? (
+          <>
+            <Spinner size={26} />
+            <p>
+              Transcribiendo <strong>{working}</strong>…
+            </p>
+            <span className="rec-hint">Los archivos largos se procesan por partes.</span>
+          </>
+        ) : (
+          <>
+            <FileAudio size={34} strokeWidth={1.6} />
+            <p>Arrastrá un audio acá o elegí uno</p>
+            <span className="rec-hint">wav, mp3, ogg, flac, webm, m4a y otros</span>
+            <Button variant="primary" icon={<Upload size={15} />} onClick={() => void pick()}>
+              Elegir archivo
+            </Button>
+          </>
+        )}
+      </div>
+      {error && (
+        <p className="rec-notice rec-notice--error" role="alert">
+          {error}
+        </p>
+      )}
+      {result && <ResultEditor result={result} />}
+    </section>
+  );
+}
+
+// -------------------------------------------------------- pending tab ----
+
+function PendingTab({ refreshKey }: { refreshKey: number }) {
+  const [items, setItems] = useState<PendingAudio[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [results, setResults] = useState<Record<string, Result>>({});
+
+  const load = useCallback(() => {
+    void dictation
+      .pendingList()
+      .then(setItems)
+      .catch(() => setItems([]));
+  }, []);
+  useEffect(load, [load, refreshKey]);
+
+  const transcribe = async (id: string) => {
+    setBusy(id);
+    setErrors((e) => ({ ...e, [id]: "" }));
+    try {
+      const r = await dictInternal.retry(id);
+      setResults((m) => ({ ...m, [id]: { text: r.text, historyId: r.historyId, sessionId: id } }));
+    } catch (e) {
+      setErrors((m) => ({ ...m, [id]: message(e) }));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async (id: string) => {
+    await dictation.deletePending(id).catch(() => {});
+    setItems((l) => (l ?? []).filter((p) => p.sessionId !== id));
+  };
+
+  return (
+    <section className="rec-pending">
+      <header className="rec-pending__head">
+        <p className="rec-hint">Audios que no se transcribieron o que guardaste sin transcribir. Se borran solos a las 48 horas.</p>
+        <Button size="s" icon={<FolderOpen size={14} />} onClick={() => void dictation.openSessionsFolder().catch(() => {})}>
+          Abrir carpeta
+        </Button>
+      </header>
+      {items === null ? (
+        <div className="rec-center">
+          <Spinner />
+        </div>
+      ) : items.length === 0 && Object.keys(results).length === 0 ? (
+        <div className="rec-center rec-empty">
+          <p>No hay audios pendientes.</p>
+        </div>
+      ) : (
+        <ul className="rec-list">
+          {items.map((p) => (
+            <li key={p.sessionId} className="rec-item">
+              <div className="rec-item__row">
+                <div className="rec-item__info">
+                  <strong>{formatWhen(p.createdAt)}</strong>
+                  <span>
+                    {formatDuration(p.durationMs)}
+                    {p.error ? ` · ${p.error}` : " · Sin transcribir"}
+                  </span>
+                </div>
+                <Button size="s" variant="primary" icon={<RotateCcw size={13} />} onClick={() => void transcribe(p.sessionId)} loading={busy === p.sessionId} disabled={!!busy && busy !== p.sessionId}>
+                  Transcribir
+                </Button>
+                <ConfirmButton label="Eliminar" icon={<Trash2 size={13} />} onConfirm={() => void remove(p.sessionId)} />
+              </div>
+              {errors[p.sessionId] && <p className="rec-notice rec-notice--error">{errors[p.sessionId]}</p>}
+              {results[p.sessionId] && <ResultEditor result={results[p.sessionId]} />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+// --------------------------------------------------------------- app ----
+
+const TABS: { id: RecorderTab; label: string }[] = [
+  { id: "record", label: "Grabar" },
+  { id: "file", label: "Transcribir archivo" },
+  { id: "pending", label: "Pendientes" },
+];
+
+export function App() {
+  const [settings] = useSettings();
+  const [tab, setTab] = useState<RecorderTab>("record");
+  const [st, setSt] = useState<DictationState>(IDLE);
+  const [receivedAt, setReceivedAt] = useState(() => Date.now());
+  const [level, setLevel] = useState(0);
+  const [pendingKey, setPendingKey] = useState(0);
+  const prev = useRef<DictationPhase | null>(null);
+  const soundsRef = useRef(settings.sounds);
+  soundsRef.current = settings.sounds;
+
+  useEffect(() => {
+    warmUpSounds();
+    const apply = (s: DictationState) => {
+      const sound = soundFor(prev.current, s.phase);
+      const snd = soundsRef.current;
+      if (sound && snd.enabled) playSound(snd.pair, sound === "start", snd.volume);
+      prev.current = s.phase;
+      setSt(s);
+      setReceivedAt(Date.now());
+      if (s.phase === "done" || s.phase === "error") setPendingKey((k) => k + 1);
+    };
+    void dictInternal
+      .recorderStatus()
+      .then((r) => r.active && apply(r.state))
+      .catch(() => {});
+    void dictInternal
+      .recorderTab()
+      .then((t) => t && setTab(t))
+      .catch(() => {});
+    const offs = [
+      on<DictationState>(EV.recState, apply),
+      on<number>(EV.recLevel, setLevel),
+      on<RecorderTab>(EV.recTab, (t) => setTab(t)),
+    ];
+    return () => offs.forEach((f) => f());
+  }, []);
+
+  const capturing = st.phase === "recording" || st.phase === "paused";
+
+  return (
+    <div className="rec">
+      <header className="rec-head" data-tauri-drag-region>
+        <h1 data-tauri-drag-region>Grabadora</h1>
+        <nav className="rec-tabs" role="tablist" aria-label="Secciones">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              className={`rec-tab ${tab === t.id ? "is-active" : ""}`}
+              onClick={() => {
+                setTab(t.id);
+                if (t.id === "pending") setPendingKey((k) => k + 1);
+              }}
+            >
+              {t.label}
+              {t.id === "record" && capturing && <i className="rec-tab__live" aria-label="Grabando" />}
+            </button>
+          ))}
+        </nav>
+        <span className="rec-grow" data-tauri-drag-region />
+        <Button size="s" variant="ghost" icon={<History size={14} />} onClick={() => void app.openSettings("history")}>
+          Historial
+        </Button>
+        <IconButton label="Minimizar" size="s" onClick={() => void getCurrentWindow().minimize()}>
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+            <path d="M2 6h8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+          </svg>
+        </IconButton>
+        <IconButton label="Cerrar" size="s" onClick={() => void getCurrentWindow().close()}>
+          <X size={14} />
+        </IconButton>
+      </header>
+      <main className="rec-body">
+        {tab === "record" && <RecordTab st={st} receivedAt={receivedAt} level={level} onRecordingStart={() => setLevel(0)} />}
+        {tab === "file" && <FileTab />}
+        {tab === "pending" && <PendingTab refreshKey={pendingKey} />}
+      </main>
+    </div>
+  );
+}

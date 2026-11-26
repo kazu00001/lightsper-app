@@ -1,0 +1,357 @@
+//! Persistence: transcript history, audio sessions (pending audio for
+//! retry), dictionary rules. Tables are prefixed `dictation_`.
+//! Sessions and transcripts are deleted automatically after 48 h.
+
+use std::path::{Path, PathBuf};
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::Serialize;
+use tauri::AppHandle;
+
+use super::dict::DictRule;
+use crate::db;
+use crate::error::AppResult;
+
+pub const RETENTION_MS: i64 = 48 * 3600 * 1000;
+
+pub fn create_tables(c: &Connection) -> rusqlite::Result<()> {
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS dictation_history (
+            id TEXT PRIMARY KEY,
+            text TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            duration_ms INTEGER NOT NULL DEFAULT 0,
+            engine TEXT NOT NULL DEFAULT '',
+            session_id TEXT
+         );
+         CREATE INDEX IF NOT EXISTS dictation_history_created ON dictation_history(created_at DESC);
+         CREATE TABLE IF NOT EXISTS dictation_sessions (
+            id TEXT PRIMARY KEY,
+            path TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            duration_ms INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL,
+            error TEXT
+         );
+         CREATE TABLE IF NOT EXISTS dictation_dict (
+            id TEXT PRIMARY KEY,
+            from_text TEXT NOT NULL,
+            to_text TEXT NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            created_at INTEGER NOT NULL
+         );",
+    )
+}
+
+// --------------------------------------------------------------- pure ----
+
+/// Ids whose `created_at` is at least `ttl` old.
+pub fn expired(rows: &[(String, i64)], now: i64, ttl: i64) -> Vec<String> {
+    rows.iter().filter(|(_, t)| now - *t >= ttl).map(|(id, _)| id.clone()).collect()
+}
+
+/// LIKE pattern for a user query (escapes `%`, `_` and `\`).
+pub fn like_pattern(q: &str) -> String {
+    let mut s = String::from("%");
+    for ch in q.trim().chars() {
+        if matches!(ch, '%' | '_' | '\\') {
+            s.push('\\');
+        }
+        s.push(ch);
+    }
+    s.push('%');
+    s
+}
+
+// ------------------------------------------------------------ history ----
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptItem {
+    pub id: String,
+    pub text: String,
+    pub created_at: i64,
+    pub duration_ms: i64,
+    pub engine: String,
+    pub session_id: Option<String>,
+}
+
+pub fn history_add(c: &Connection, id: &str, text: &str, duration_ms: i64, engine: &str, session_id: Option<&str>) -> rusqlite::Result<()> {
+    c.execute(
+        "INSERT OR REPLACE INTO dictation_history (id, text, created_at, duration_ms, engine, session_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![id, text, db::now_ms(), duration_ms, engine, session_id],
+    )?;
+    Ok(())
+}
+
+pub fn history_list(c: &Connection, query: &str, offset: i64, limit: i64) -> rusqlite::Result<(Vec<TranscriptItem>, i64)> {
+    let pat = like_pattern(query);
+    let total: i64 = c.query_row("SELECT COUNT(*) FROM dictation_history WHERE text LIKE ?1 ESCAPE '\\'", [&pat], |r| r.get(0))?;
+    let mut st = c.prepare(
+        "SELECT id, text, created_at, duration_ms, engine, session_id FROM dictation_history
+         WHERE text LIKE ?1 ESCAPE '\\' ORDER BY created_at DESC LIMIT ?2 OFFSET ?3",
+    )?;
+    let items = st
+        .query_map(params![pat, limit.clamp(1, 500), offset.max(0)], |r| {
+            Ok(TranscriptItem {
+                id: r.get(0)?,
+                text: r.get(1)?,
+                created_at: r.get(2)?,
+                duration_ms: r.get(3)?,
+                engine: r.get(4)?,
+                session_id: r.get(5)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((items, total))
+}
+
+pub fn history_update(c: &Connection, id: &str, text: &str) -> rusqlite::Result<bool> {
+    Ok(c.execute("UPDATE dictation_history SET text = ?2 WHERE id = ?1", params![id, text])? > 0)
+}
+
+pub fn history_delete(c: &Connection, id: &str) -> rusqlite::Result<bool> {
+    Ok(c.execute("DELETE FROM dictation_history WHERE id = ?1", [id])? > 0)
+}
+
+pub fn history_last(c: &Connection) -> rusqlite::Result<Option<String>> {
+    c.query_row("SELECT text FROM dictation_history ORDER BY created_at DESC LIMIT 1", [], |r| r.get(0))
+        .optional()
+}
+
+// ----------------------------------------------------------- sessions ----
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingAudio {
+    pub session_id: String,
+    pub path: String,
+    pub created_at: i64,
+    pub duration_ms: i64,
+    pub error: Option<String>,
+}
+
+/// status: "pending" (being transcribed), "error", "saved" (kept without
+/// transcribing), "done".
+pub fn session_upsert(c: &Connection, id: &str, path: &Path, duration_ms: i64, status: &str, error: Option<&str>) -> rusqlite::Result<()> {
+    c.execute(
+        "INSERT INTO dictation_sessions (id, path, created_at, duration_ms, status, error) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(id) DO UPDATE SET status = excluded.status, error = excluded.error, duration_ms = excluded.duration_ms",
+        params![id, path.to_string_lossy(), db::now_ms(), duration_ms, status, error],
+    )?;
+    Ok(())
+}
+
+pub fn session_set_status(c: &Connection, id: &str, status: &str, error: Option<&str>) -> rusqlite::Result<()> {
+    c.execute(
+        "UPDATE dictation_sessions SET status = ?2, error = ?3 WHERE id = ?1",
+        params![id, status, error],
+    )?;
+    Ok(())
+}
+
+pub fn session_get(c: &Connection, id: &str) -> rusqlite::Result<Option<(PathBuf, i64)>> {
+    c.query_row("SELECT path, duration_ms FROM dictation_sessions WHERE id = ?1", [id], |r| {
+        Ok((PathBuf::from(r.get::<_, String>(0)?), r.get(1)?))
+    })
+    .optional()
+}
+
+pub fn pending_list(c: &Connection) -> rusqlite::Result<Vec<PendingAudio>> {
+    let mut st = c.prepare(
+        "SELECT id, path, created_at, duration_ms, error FROM dictation_sessions
+         WHERE status IN ('error', 'saved', 'pending') ORDER BY created_at DESC",
+    )?;
+    let rows = st
+        .query_map([], |r| {
+            Ok(PendingAudio {
+                session_id: r.get(0)?,
+                path: r.get(1)?,
+                created_at: r.get(2)?,
+                duration_ms: r.get(3)?,
+                error: r.get(4)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows.into_iter().filter(|p| Path::new(&p.path).exists()).collect())
+}
+
+pub fn session_delete(c: &Connection, id: &str) -> rusqlite::Result<Option<PathBuf>> {
+    let p = session_get(c, id)?.map(|(p, _)| p);
+    c.execute("DELETE FROM dictation_sessions WHERE id = ?1", [id])?;
+    Ok(p)
+}
+
+/// Sessions left "pending" by a crash are retryable errors.
+pub fn mark_interrupted(c: &Connection) -> rusqlite::Result<()> {
+    c.execute(
+        "UPDATE dictation_sessions SET status = 'error', error = 'Se interrumpió la transcripción.' WHERE status = 'pending'",
+        [],
+    )?;
+    Ok(())
+}
+
+// ---------------------------------------------------------- dictionary ----
+
+pub fn dict_list(c: &Connection, query: &str) -> rusqlite::Result<Vec<DictRule>> {
+    let pat = like_pattern(query);
+    let mut st = c.prepare(
+        "SELECT id, from_text, to_text, enabled FROM dictation_dict
+         WHERE from_text LIKE ?1 ESCAPE '\\' OR to_text LIKE ?1 ESCAPE '\\' ORDER BY created_at DESC",
+    )?;
+    let rows = st
+        .query_map([pat], |r| {
+            Ok(DictRule {
+                id: r.get(0)?,
+                from: r.get(1)?,
+                to: r.get(2)?,
+                enabled: r.get::<_, i64>(3)? != 0,
+            })
+        })?
+        .collect();
+    rows
+}
+
+pub fn dict_add(c: &Connection, from: &str, to: &str) -> rusqlite::Result<DictRule> {
+    let rule = DictRule {
+        id: uuid::Uuid::new_v4().to_string(),
+        from: from.trim().to_string(),
+        to: to.trim().to_string(),
+        enabled: true,
+    };
+    c.execute(
+        "INSERT INTO dictation_dict (id, from_text, to_text, enabled, created_at) VALUES (?1, ?2, ?3, 1, ?4)",
+        params![rule.id, rule.from, rule.to, db::now_ms()],
+    )?;
+    Ok(rule)
+}
+
+pub fn dict_update(c: &Connection, r: &DictRule) -> rusqlite::Result<bool> {
+    Ok(c.execute(
+        "UPDATE dictation_dict SET from_text = ?2, to_text = ?3, enabled = ?4 WHERE id = ?1",
+        params![r.id, r.from.trim(), r.to.trim(), r.enabled as i64],
+    )? > 0)
+}
+
+pub fn dict_delete(c: &Connection, id: &str) -> rusqlite::Result<bool> {
+    Ok(c.execute("DELETE FROM dictation_dict WHERE id = ?1", [id])? > 0)
+}
+
+// ------------------------------------------------------------ cleanup ----
+
+/// Delete transcripts, sessions and audio files older than 48 h.
+pub fn cleanup(app: &AppHandle) -> AppResult<usize> {
+    let now = db::now_ms();
+    let (files, removed) = {
+        let c = db::conn(app);
+        let rows: Vec<(String, i64)> = c
+            .prepare("SELECT id, created_at FROM dictation_sessions")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        let mut files = Vec::new();
+        for id in expired(&rows, now, RETENTION_MS) {
+            if let Some(p) = session_delete(&c, &id)? {
+                files.push(p);
+            }
+        }
+        let n = c.execute("DELETE FROM dictation_history WHERE created_at <= ?1", [now - RETENTION_MS])?;
+        (files, n)
+    };
+    for f in &files {
+        let _ = std::fs::remove_file(f);
+    }
+    // Orphan audio files (crash between write and insert).
+    let dir = crate::paths::sessions_dir(app);
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let old = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .map(|age| age.as_millis() as i64 >= RETENTION_MS)
+                .unwrap_or(false);
+            if old {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    Ok(files.len() + removed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mem() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        create_tables(&c).unwrap();
+        c
+    }
+
+    #[test]
+    fn expired_selects_at_or_past_ttl() {
+        let rows = vec![("old".to_string(), 0), ("edge".to_string(), 100), ("new".to_string(), 101)];
+        assert_eq!(expired(&rows, 200, 100), vec!["old".to_string(), "edge".to_string()]);
+        assert!(expired(&rows, 50, 100).is_empty());
+    }
+
+    #[test]
+    fn like_pattern_escapes_wildcards() {
+        assert_eq!(like_pattern(" 50%_x\\ "), "%50\\%\\_x\\\\%");
+        assert_eq!(like_pattern(""), "%%");
+    }
+
+    #[test]
+    fn history_search_paginates_and_counts() {
+        let c = mem();
+        for i in 0..5 {
+            history_add(&c, &format!("h{i}"), &format!("texto {i} 100%"), 1000, "groq", None).unwrap();
+        }
+        history_add(&c, "z", "otra cosa", 0, "local", Some("s1")).unwrap();
+        let (items, total) = history_list(&c, "100%", 0, 2).unwrap();
+        assert_eq!(total, 5);
+        assert_eq!(items.len(), 2);
+        let (_, all) = history_list(&c, "", 0, 50).unwrap();
+        assert_eq!(all, 6);
+        assert!(history_update(&c, "z", "editado").unwrap());
+        assert_eq!(history_list(&c, "editado", 0, 10).unwrap().1, 1);
+        assert!(history_delete(&c, "z").unwrap());
+        assert!(!history_delete(&c, "z").unwrap());
+    }
+
+    #[test]
+    fn dictionary_crud() {
+        let c = mem();
+        let r = dict_add(&c, " guisper ", "Whisper").unwrap();
+        assert_eq!(r.from, "guisper");
+        let mut r2 = r.clone();
+        r2.enabled = false;
+        assert!(dict_update(&c, &r2).unwrap());
+        let list = dict_list(&c, "whis").unwrap();
+        assert_eq!(list, vec![r2.clone()]);
+        assert!(dict_delete(&c, &r.id).unwrap());
+        assert!(dict_list(&c, "").unwrap().is_empty());
+    }
+
+    #[test]
+    fn pending_lists_only_failed_or_saved_with_existing_files() {
+        let c = mem();
+        let dir = std::env::temp_dir().join(format!("ct-store-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("a.wav");
+        std::fs::write(&f, b"x").unwrap();
+        session_upsert(&c, "a", &f, 1000, "error", Some("sin red")).unwrap();
+        session_upsert(&c, "b", &dir.join("missing.wav"), 1000, "saved", None).unwrap();
+        session_upsert(&c, "c", &f, 1000, "done", None).unwrap();
+        let p = pending_list(&c).unwrap();
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].session_id, "a");
+        assert_eq!(p[0].error.as_deref(), Some("sin red"));
+        session_upsert(&c, "d", &f, 1000, "pending", None).unwrap();
+        mark_interrupted(&c).unwrap();
+        assert_eq!(pending_list(&c).unwrap().len(), 2);
+        assert_eq!(session_delete(&c, "a").unwrap(), Some(f.clone()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

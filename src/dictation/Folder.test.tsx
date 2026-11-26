@@ -1,0 +1,40 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import type { FolderModel } from "../shared/types";
+import { Folder, type FolderVisualState } from "./Folder";
+
+const MODELS: FolderModel[] = ["animated", "metallic", "realistic", "pill"];
+const STATES: FolderVisualState[] = ["idle", "listening", "paused", "transcribing", "done", "error"];
+
+describe("Folder", () => {
+  it("renders every model in every state with its state attribute", () => {
+    for (const model of MODELS) {
+      for (const state of STATES) {
+        const html = renderToStaticMarkup(<Folder model={model} color={null} scale={1} motion="wave" state={state} level={0.5} />);
+        expect(html).toContain(`data-state="${state}"`);
+        expect(html).toContain(`ctf--${model}`);
+      }
+    }
+  });
+
+  it("uses the level only while listening", () => {
+    const on = renderToStaticMarkup(<Folder model="animated" color={null} scale={1} motion="wave" state="listening" level={0.5} />);
+    const off = renderToStaticMarkup(<Folder model="animated" color={null} scale={1} motion="wave" state="paused" level={0.5} />);
+    expect(on).toContain("--lvl:0.500");
+    expect(off).toContain("--lvl:0.000");
+  });
+
+  it("clamps the scale and applies the user color", () => {
+    const html = renderToStaticMarkup(<Folder model="metallic" color="#112233" scale={3} motion="stairs" state="idle" />);
+    expect(html).toContain("--s:1.25");
+    expect(html).toContain("--fc:#112233");
+    expect(html).toContain('data-motion="stairs"');
+  });
+
+  it("the pill is minimal: five level bars, a badge only when finished", () => {
+    const html = renderToStaticMarkup(<Folder model="pill" color={null} scale={1} motion="wave" state="listening" level={1} />);
+    expect(html.match(/--k:/g)?.length).toBe(5);
+    expect(html).not.toContain("ctf__badge");
+    expect(renderToStaticMarkup(<Folder model="pill" color={null} scale={1} motion="wave" state="done" />)).toContain("ctf__badge--done");
+  });
+});

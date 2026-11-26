@@ -1,0 +1,436 @@
+//! Local engine: whisper.cpp CLI (`whisper-cli`) as a subprocess.
+//!
+//! Sources (verified 2026-11-26):
+//! - Binary: GitHub release `b5907` of ggml-org/whisper.cpp, asset
+//!   `whisper-bin-x64.zip` (CPU build, sha256 from the GitHub release API).
+//!   Version tags (v1.9.x) ship no assets; the `bNNNN` build tags do.
+//! - CLI flags: examples/cli/README.md at tag b5907 (`-m -f -l -t -nt -np
+//!   -otxt -of --prompt -sns`; supported inputs: flac, mp3, ogg, wav).
+//! - Models: huggingface.co/ggerganov/whisper.cpp (sha256 = LFS oid from the
+//!   Hugging Face tree API).
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Emitter};
+
+use crate::error::{AppError, AppResult};
+
+pub struct Asset {
+    pub url: &'static str,
+    pub sha256: &'static str,
+    pub size: u64,
+}
+
+pub struct ModelSpec {
+    pub id: &'static str,
+    pub file: &'static str,
+    pub asset: Asset,
+}
+
+pub const BIN: Asset = Asset {
+    url: "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip",
+    sha256: "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b",
+    size: 9_168_428,
+};
+
+pub const MODELS: [ModelSpec; 3] = [
+    ModelSpec {
+        id: "base",
+        file: "ggml-base.bin",
+        asset: Asset {
+            url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin",
+            sha256: "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+            size: 147_951_465,
+        },
+    },
+    ModelSpec {
+        id: "small",
+        file: "ggml-small.bin",
+        asset: Asset {
+            url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
+            sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+            size: 487_601_967,
+        },
+    },
+    // Quantized turbo: ~1/3 of the full download with near-identical accuracy.
+    ModelSpec {
+        id: "large-v3-turbo",
+        file: "ggml-large-v3-turbo-q5_0.bin",
+        asset: Asset {
+            url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
+            sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+            size: 574_041_195,
+        },
+    },
+];
+
+pub fn model_spec(id: &str) -> Option<&'static ModelSpec> {
+    MODELS.iter().find(|m| m.id == id)
+}
+
+#[cfg(windows)]
+const CLI: &str = "whisper-cli.exe";
+#[cfg(not(windows))]
+const CLI: &str = "whisper-cli";
+
+/// Arguments for one transcription. Output goes to `<out_base>.txt`.
+pub fn cli_args(model: &Path, wav: &Path, out_base: &Path, language: &str, prompt: Option<&str>, threads: usize) -> Vec<String> {
+    let lang = if matches!(language, "es" | "en" | "pt") { language } else { "auto" };
+    let mut a: Vec<String> = vec![
+        "-m".into(),
+        model.to_string_lossy().into_owned(),
+        "-f".into(),
+        wav.to_string_lossy().into_owned(),
+        "-l".into(),
+        lang.into(),
+        "-t".into(),
+        threads.clamp(1, 16).to_string(),
+        "-nt".into(),
+        "-np".into(),
+        "-sns".into(),
+        "-otxt".into(),
+        "-of".into(),
+        out_base.to_string_lossy().into_owned(),
+    ];
+    if let Some(p) = prompt.map(str::trim).filter(|p| !p.is_empty()) {
+        a.push("--prompt".into());
+        a.push(p.to_string());
+    }
+    a
+}
+
+/// whisper.cpp text output → one paragraph, without non-speech markers.
+pub fn parse_output(txt: &str) -> String {
+    let re = regex::Regex::new(r"\[(?:BLANK_AUDIO|MUSIC|NO_SPEECH|SILENCE)\]|\((?:música|music|silencio)\)").expect("regex");
+    let joined = txt.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+    re.replace_all(&joined, "").split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Flatten a zip entry to a bare file name (also blocks `..` traversal).
+pub fn zip_entry_name(entry: &str) -> Option<String> {
+    if entry.ends_with('/') || entry.ends_with('\\') {
+        return None;
+    }
+    let name = entry.rsplit(['/', '\\']).next()?.trim();
+    if name.is_empty() || name == "." || name == ".." {
+        return None;
+    }
+    Some(name.to_string())
+}
+
+// ------------------------------------------------------------ install ----
+
+fn root(app: &AppHandle) -> PathBuf {
+    crate::paths::tools_dir(app).join("whisper")
+}
+
+fn bin_dir(app: &AppHandle) -> PathBuf {
+    root(app).join("bin")
+}
+
+fn models_dir(app: &AppHandle) -> PathBuf {
+    root(app).join("models")
+}
+
+pub fn cli_path(app: &AppHandle) -> PathBuf {
+    bin_dir(app).join(CLI)
+}
+
+pub fn model_path(app: &AppHandle, id: &str) -> Option<PathBuf> {
+    model_spec(id).map(|m| models_dir(app).join(m.file))
+}
+
+fn model_ready(app: &AppHandle, id: &str) -> bool {
+    match (model_spec(id), model_path(app, id)) {
+        (Some(spec), Some(p)) => std::fs::metadata(p).map(|m| m.len() == spec.asset.size).unwrap_or(false),
+        _ => false,
+    }
+}
+
+pub fn is_installed(app: &AppHandle, id: &str) -> bool {
+    cli_path(app).exists() && model_ready(app, id)
+}
+
+static INSTALLING: AtomicBool = AtomicBool::new(false);
+static LAST: parking_lot::Mutex<(Option<String>, Option<f64>, Option<String>)> = parking_lot::Mutex::new((None, None, None));
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalModelStatus {
+    pub installed: bool,
+    pub model: String,
+    pub size_bytes: u64,
+    pub installing: bool,
+    pub progress: Option<f64>,
+    pub error: Option<String>,
+}
+
+pub fn status(app: &AppHandle) -> LocalModelStatus {
+    let installing = INSTALLING.load(Ordering::SeqCst);
+    let (busy_model, progress, error) = LAST.lock().clone();
+    let model = if installing {
+        busy_model.unwrap_or_default()
+    } else {
+        crate::settings::get(app).transcription.local_model
+    };
+    let size_bytes = model_spec(&model).map(|m| m.asset.size).unwrap_or(0);
+    LocalModelStatus {
+        installed: is_installed(app, &model),
+        model,
+        size_bytes,
+        installing,
+        progress: if installing { progress } else { None },
+        error,
+    }
+}
+
+fn emit(app: &AppHandle) {
+    let _ = app.emit("dictation:local-model", status(app));
+}
+
+async fn download(app: &AppHandle, asset: &Asset, dest: &Path, done_before: u64, total: u64) -> AppResult<()> {
+    use futures_util::StreamExt;
+    use tokio::io::AsyncWriteExt;
+    let part = dest.with_extension("part");
+    let net_err =
+        |e: reqwest::Error| AppError::new("download_failed", "No se pudo descargar el modelo. Revisá internet y reintentá.").with_detail(e.to_string());
+    let resp = crate::net::client()
+        .get(asset.url)
+        .timeout(Duration::from_secs(3600))
+        .send()
+        .await
+        .map_err(net_err)?;
+    if !resp.status().is_success() {
+        return Err(
+            AppError::new("download_failed", "No se pudo descargar el modelo. Reintentá más tarde.").with_detail(format!(
+                "HTTP {} {}",
+                resp.status(),
+                asset.url
+            )),
+        );
+    }
+    let mut file = tokio::fs::File::create(&part).await?;
+    let mut hasher = Sha256::new();
+    let mut got: u64 = 0;
+    let mut last_emit = Instant::now();
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(net_err)?;
+        hasher.update(&chunk);
+        file.write_all(&chunk).await?;
+        got += chunk.len() as u64;
+        if last_emit.elapsed() > Duration::from_millis(120) {
+            last_emit = Instant::now();
+            LAST.lock().1 = Some(((done_before + got) as f64 / total.max(1) as f64).min(1.0));
+            emit(app);
+        }
+    }
+    file.flush().await?;
+    drop(file);
+    let digest = format!("{:x}", hasher.finalize());
+    if digest != asset.sha256 || got != asset.size {
+        let _ = tokio::fs::remove_file(&part).await;
+        return Err(AppError::new("checksum", "La descarga llegó dañada. Reintentá la instalación.").with_detail(format!("sha256 {digest}, {got} bytes")));
+    }
+    tokio::fs::rename(&part, dest).await?;
+    Ok(())
+}
+
+fn extract_zip(zip_path: &Path, dir: &Path) -> AppResult<()> {
+    let f = std::fs::File::open(zip_path)?;
+    let mut z = zip::ZipArchive::new(f).map_err(|e| AppError::new("unzip", "No se pudo abrir el motor descargado. Reintentá.").with_detail(e.to_string()))?;
+    std::fs::create_dir_all(dir)?;
+    for i in 0..z.len() {
+        let mut entry = z.by_index(i).map_err(|e| AppError::internal(e))?;
+        let Some(name) = zip_entry_name(entry.name()) else { continue };
+        let mut out = std::fs::File::create(dir.join(name))?;
+        std::io::copy(&mut entry, &mut out)?;
+    }
+    Ok(())
+}
+
+async fn install_inner(app: &AppHandle, id: &str) -> AppResult<()> {
+    if cfg!(not(windows)) {
+        return Err(AppError::new("local_unsupported", "El motor local todavía no está disponible en este sistema."));
+    }
+    let spec = model_spec(id).ok_or_else(|| AppError::bad_args(format!("modelo desconocido: {id}")))?;
+    let need_bin = !cli_path(app).exists();
+    let need_model = !model_ready(app, id);
+    let total = if need_bin { BIN.size } else { 0 } + if need_model { spec.asset.size } else { 0 };
+    let mut done = 0;
+    if need_bin {
+        let zip_path = root(app).join("whisper-bin.zip");
+        std::fs::create_dir_all(root(app))?;
+        download(app, &BIN, &zip_path, 0, total).await?;
+        let (zp, bd) = (zip_path.clone(), bin_dir(app));
+        tokio::task::spawn_blocking(move || extract_zip(&zp, &bd)).await.map_err(AppError::internal)??;
+        let _ = std::fs::remove_file(&zip_path);
+        if !cli_path(app).exists() {
+            return Err(AppError::new(
+                "local_bin_missing",
+                "El paquete descargado no trae whisper-cli. Reintentá más tarde.",
+            ));
+        }
+        done += BIN.size;
+    }
+    if need_model {
+        std::fs::create_dir_all(models_dir(app))?;
+        let dest = model_path(app, id).expect("known model");
+        download(app, &spec.asset, &dest, done, total).await?;
+    }
+    Ok(())
+}
+
+pub async fn install(app: &AppHandle, id: &str) -> AppResult<bool> {
+    if INSTALLING.swap(true, Ordering::SeqCst) {
+        return Err(AppError::new("busy", "Ya se está instalando un modelo."));
+    }
+    *LAST.lock() = (Some(id.to_string()), Some(0.0), None);
+    emit(app);
+    let res = install_inner(app, id).await;
+    INSTALLING.store(false, Ordering::SeqCst);
+    match &res {
+        Ok(()) => {
+            LAST.lock().2 = None;
+            if crate::settings::get(app).transcription.local_model != id {
+                let id = id.to_string();
+                let _ = crate::settings::mutate(app, |s| s.transcription.local_model = id);
+            }
+            log::info!("local whisper model '{id}' installed");
+        }
+        Err(e) => {
+            LAST.lock().2 = Some(e.message.clone());
+            log::warn!("local model install: {e}");
+        }
+    }
+    emit(app);
+    res.map(|_| true)
+}
+
+pub fn remove(app: &AppHandle) -> AppResult<bool> {
+    if INSTALLING.load(Ordering::SeqCst) {
+        return Err(AppError::new("busy", "Esperá a que termine la instalación."));
+    }
+    let r = root(app);
+    if r.exists() {
+        std::fs::remove_dir_all(&r)?;
+    }
+    *LAST.lock() = (None, None, None);
+    emit(app);
+    Ok(true)
+}
+
+// ---------------------------------------------------------------- run ----
+
+pub fn missing() -> AppError {
+    AppError::new("local_model_missing", "Instalá el modelo local en Configuración > Transcripción.")
+}
+
+/// Transcribe 16 kHz samples with whisper-cli.
+pub async fn transcribe(app: &AppHandle, samples16k: &[f32], language: &str, prompt: Option<&str>) -> AppResult<String> {
+    let id = crate::settings::get(app).transcription.local_model;
+    if !is_installed(app, &id) {
+        return Err(missing());
+    }
+    let model = model_path(app, &id).expect("known model");
+    let tmp = crate::paths::temp_dir(app);
+    let stem = format!("whisper-{}", uuid::Uuid::new_v4());
+    let wav = tmp.join(format!("{stem}.wav"));
+    let out_base = tmp.join(&stem);
+    tokio::fs::write(&wav, super::dsp::wav_bytes(samples16k)).await?;
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
+    let mut cmd = tokio::process::Command::new(cli_path(app));
+    cmd.args(cli_args(&model, &wav, &out_base, language, prompt, threads))
+        .current_dir(bin_dir(app))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let t0 = Instant::now();
+    let secs = samples16k.len() as f32 / super::dsp::RATE as f32;
+    let run = cmd.output();
+    let output = tokio::time::timeout(Duration::from_secs_f32(60.0 + secs * 3.0), run)
+        .await
+        .map_err(|_| AppError::new("timeout", "El motor local tardó demasiado. Probá un modelo más chico."))?
+        .map_err(|e| AppError::new("local_failed", "No se pudo iniciar el motor local. Reinstalalo en Configuración.").with_detail(e.to_string()));
+    let _ = tokio::fs::remove_file(&wav).await;
+    let output = output?;
+    let txt_path = out_base.with_extension("txt");
+    let txt = tokio::fs::read_to_string(&txt_path).await.unwrap_or_default();
+    let _ = tokio::fs::remove_file(&txt_path).await;
+    if !output.status.success() {
+        let err: String = String::from_utf8_lossy(&output.stderr)
+            .chars()
+            .rev()
+            .take(400)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        return Err(AppError::new("local_failed", "El motor local falló. Reintentá o reinstalá el modelo.").with_detail(err));
+    }
+    log::info!("whisper.cpp: {:.1}s audio in {} ms", secs, t0.elapsed().as_millis());
+    Ok(parse_output(&txt))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_models() {
+        assert_eq!(model_spec("small").unwrap().file, "ggml-small.bin");
+        assert_eq!(model_spec("large-v3-turbo").unwrap().file, "ggml-large-v3-turbo-q5_0.bin");
+        assert!(model_spec("tiny").is_none());
+        assert!(MODELS.iter().all(|m| m.asset.sha256.len() == 64 && m.asset.url.ends_with(m.file)));
+        assert_eq!(BIN.sha256.len(), 64);
+    }
+
+    #[test]
+    fn cli_args_have_required_flags() {
+        let a = cli_args(Path::new("m.bin"), Path::new("a.wav"), Path::new("out"), "es", Some("Whisper"), 6);
+        let s = a.join(" ");
+        assert!(s.starts_with("-m m.bin -f a.wav -l es -t 6"), "{s}");
+        for flag in ["-nt", "-np", "-otxt", "-sns"] {
+            assert!(a.iter().any(|x| x == flag), "missing {flag}");
+        }
+        let of = a.iter().position(|x| x == "-of").unwrap();
+        assert_eq!(a[of + 1], "out");
+        let p = a.iter().position(|x| x == "--prompt").unwrap();
+        assert_eq!(a[p + 1], "Whisper");
+    }
+
+    #[test]
+    fn cli_args_auto_language_and_no_prompt() {
+        let a = cli_args(Path::new("m"), Path::new("a"), Path::new("o"), "auto", None, 64);
+        let l = a.iter().position(|x| x == "-l").unwrap();
+        assert_eq!(a[l + 1], "auto");
+        assert!(!a.iter().any(|x| x == "--prompt"));
+        let t = a.iter().position(|x| x == "-t").unwrap();
+        assert_eq!(a[t + 1], "16");
+    }
+
+    #[test]
+    fn parse_output_joins_lines_and_drops_markers() {
+        assert_eq!(parse_output(" Hola mundo.\n\n [BLANK_AUDIO]\n Segunda línea. \n"), "Hola mundo. Segunda línea.");
+        assert_eq!(parse_output("[BLANK_AUDIO]"), "");
+    }
+
+    #[test]
+    fn zip_entries_are_flattened_safely() {
+        assert_eq!(zip_entry_name("Release/whisper-cli.exe").as_deref(), Some("whisper-cli.exe"));
+        assert_eq!(zip_entry_name("ggml.dll").as_deref(), Some("ggml.dll"));
+        assert_eq!(zip_entry_name("../../evil.dll").as_deref(), Some("evil.dll"));
+        assert_eq!(zip_entry_name("a\\b\\c.dll").as_deref(), Some("c.dll"));
+        assert_eq!(zip_entry_name("Release/"), None);
+        assert_eq!(zip_entry_name("x/.."), None);
+    }
+}
