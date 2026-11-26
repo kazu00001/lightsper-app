@@ -69,6 +69,10 @@ fn setup(app: &AppHandle) {
     log::info!("CaptionTool {} starting", app.package_info().version);
 
     let s = settings::init(app);
+    // Asset-scope grants are not persisted: re-allow the custom background folder.
+    if let Some(dir) = s.appearance.custom_background.as_deref().and_then(|p| std::path::Path::new(p).parent()) {
+        let _ = app.asset_protocol_scope().allow_directory(dir, false);
+    }
     if let Err(e) = db::init(app) {
         log::error!("database: {e:#}");
     }

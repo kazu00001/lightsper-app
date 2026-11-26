@@ -67,8 +67,13 @@ the repo root and load `src/<page>/main.tsx`.
 | `recording:tools` | `ToolStatus` | C |
 | `clipboard:changed` | — | D |
 
-Module-internal events (e.g. capture overlay commands) are prefixed with the
-module name and documented in the module.
+Module-internal events are prefixed with the module name and documented in the
+module: `capture:begin`, `capture:end`, `capture:claim` (capture/mod.rs),
+`dictation:recorder-level` (dictation/session.rs), `clipboard:shelf-changed`.
+
+Events Rust sends with `emit_to(label, …)` to one window (`popup:opened`,
+`settings:navigate`, `toast:show`) must be heard with `onSelf()` from
+`src/shared/rpc.ts`; `on()` hears events aimed at every window.
 
 ## UI seams
 
