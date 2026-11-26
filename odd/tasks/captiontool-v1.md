@@ -33,13 +33,13 @@ Assumptions (mine, marked): UI copy in Spanish (the user's spec language and str
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T0 | S0 S1 S3 S10 S11 S12 | inline (contracts, core, shared UI kit) | in progress | |
-| T1 | S0 S2 | delegated writer A (parallel units) | pending | |
-| T2 | S0 S6 | delegated writer B (parallel units) | pending | |
-| T3 | S0 S7 S8 | delegated writer C (parallel units) | pending | |
-| T4 | S0 S9 | delegated writer D (parallel units) | pending | |
-| T5 | S0 S3 S4 S5 | delegated writer E (parallel units) | pending | |
-| T6 | all | inline seam check: full build, tests, live run with latency measurements | pending | |
+| T0 | S0 S1 S3 S10 S11 S12 | inline (contracts, core, shared UI kit) | done | 8d472d2, 76db067 |
+| T1 | S0 S2 | delegated writer A (parallel units) | done (live run pending) | 0580fe6 |
+| T2 | S0 S6 | delegated writer B (parallel units) | partial: live latency, folder CPU, paste unproven | a3d63ce |
+| T3 | S0 S7 S8 | delegated writer C (parallel units) | partial: ffmpeg runtime not run (download needs consent) | 12ecd87 |
+| T4 | S0 S9 | delegated writer D (parallel units) | done (live run pending) | a564246 |
+| T5 | S0 S3 S4 S5 | delegated writer E (parallel units) | done (live run pending) | 40c37b6 |
+| T6 | all | inline seam check: full build, tests, live run with latency measurements | in progress | |
 
 Route evidence: T1–T5 are independent units of behavior with disjoint edit surfaces, each several thousand lines, launched together → Writer trigger (a). T0 defines every seam first so the units can run in parallel.
 
@@ -279,3 +279,9 @@ L5 (2026-11-26, user, verbatim): si laa carpeta da lag delay o cosas asi que afe
 
 L6 (2026-11-26, progress): T0 partial. Done: Rust core compiles clean, 24 unit tests pass (settings schema/merge/migration, hotkeys validation, tray placement, platform bitmap/BMP, rpc decode, status, secrets mask). Module stubs + Cargo features in place; build target dir moved to C:/Users/franc/.cache/ctt (MAX_PATH). Frontend shared: types.ts, rpc.ts, api.ts (contract), theme.css (6 themes), base.css, theme.ts, bootstrap.tsx, hotkeyFormat.ts. Icons generated from assets/crystal.svg.
 Next: shared UI kit (src/shared/ui), sounds.ts, vite.config.ts multi-page + 12 html entries, tsconfig, docs/contracts.md; then launch writers A–E (T1–T5); then T6 live latency verification.
+
+L7 (2026-11-26): T0 done. Core + UI kit committed (8d472d2, 76db067). Dev boot observed: "startup core ready in 804 ms", tray visible. Writers A-E launched in parallel (Writer trigger (a): five independent units with disjoint surfaces, each several files / 100+ lines).
+
+L8 (2026-11-26): Writers A-E finished inside their surfaces. Seam check on all features: cargo test --lib 150 passed, cargo check 0 warnings, tsc 0 errors, vitest 111 passed (17 files), vite build OK. Core fixes from writer reports: monitor-name cache, onSelf() for window-targeted events, settings section via URL on first open, custom background dir re-allowed at startup (a3585dc). RDD assess: high_risk (process_boundary), 152 files / 28742 lines; consent relayed to user. Next: live run (ffmpeg 119 MB download needs user OK), latency measurements.
+
+L9 (2026-11-26, user): "Claro q se active al iniciar y se desactive al terminar" — the microphone opens when a dictation starts and closes as soon as it ends (20 s warm stream and 200 ms pre-roll removed).
