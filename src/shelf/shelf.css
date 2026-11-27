@@ -1,70 +1,99 @@
-/* Shelf window ("Estante"). Theme variables only. */
+/* Shelf window ("Estante"), opaque and resizable (min 260×240).
+   Estudio: a walnut console with a Big Shoulders title, items that light
+   up like the tray menu rows and a recessed drop well. Theme tokens only. */
 
 .sh {
   position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--surface);
+  background-color: var(--surface);
+  background-image: var(--bg-image, var(--panel));
+  background-size: cover;
+  background-position: center;
   color: var(--text);
-  border: 1px solid var(--line);
+  border: 1px solid var(--panel-border);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.07);
+}
+[data-custom-bg="true"] .sh {
+  /* Keep text readable over a custom image. */
+  box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--bg) 55%, transparent);
 }
 
 .sh-head {
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 40px;
-  padding: 0 6px 0 12px;
+  height: 46px;
+  padding: 0 8px 0 12px;
   border-bottom: 1px solid var(--line);
 }
 .sh-title {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  font-size: var(--fs-m);
+  gap: 9px;
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1;
   color: var(--text);
 }
 .sh-title svg {
+  flex: none;
   color: var(--accent);
   pointer-events: none;
+  transition: filter var(--dur);
 }
+.sh.is-over .sh-title svg {
+  filter: drop-shadow(0 0 5px rgba(255, 181, 71, 0.7));
+}
+/* Item count: an amber readout in a small well. */
 .sh-count {
+  min-width: 22px;
   padding: 0 7px;
   border-radius: 999px;
-  background: var(--accent-soft);
+  border: 1px solid var(--panel-border);
+  background: var(--well);
+  box-shadow: var(--well-shadow);
   color: var(--accent);
-  font-size: var(--fs-xs);
-  line-height: 18px;
+  font-size: var(--fs-s);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .sh-list {
   flex: 1;
   min-height: 0;
   margin: 0;
-  padding: 6px;
+  padding: 8px;
   list-style: none;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
+  scrollbar-color: var(--key-border) transparent;
 }
 .sh-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   height: 52px;
   padding: 0 6px 0 8px;
-  border-radius: var(--r-m);
+  border-radius: var(--r-s);
   cursor: grab;
 }
 .sh-item:hover {
-  background: var(--surface-2);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--key-border);
 }
 .sh-item:active {
   cursor: grabbing;
 }
+/* Tiles sit in a small recessed well. */
 .sh-tile {
   flex: none;
   display: grid;
@@ -72,9 +101,14 @@
   width: 36px;
   height: 36px;
   border-radius: var(--r-s);
-  background: var(--surface-2);
+  background: var(--well);
+  border: 1px solid var(--line);
+  box-shadow: var(--well-shadow);
   color: var(--text-2);
   overflow: hidden;
+}
+.sh-item--image .sh-tile {
+  border-color: var(--key-border);
 }
 .sh-tile img {
   width: 100%;
@@ -89,17 +123,27 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: var(--fs-s);
+  font-weight: 500;
 }
 .sh-actions {
   flex: none;
   display: flex;
-  gap: 1px;
+  gap: 2px;
   opacity: 0;
   transition: opacity var(--dur-fast);
 }
 .sh-item:hover .sh-actions,
 .sh-item:focus-within .sh-actions {
   opacity: 1;
+}
+/* The hovered item is already raised: hovered keys step up once more. */
+.sh-actions .ct-icon-btn:hover {
+  background: var(--key-hover);
+  box-shadow: inset 0 0 0 1px var(--key-border), 0 1px 0 var(--key-drop);
+}
+.sh-actions .ct-icon-btn.is-danger:hover {
+  background: var(--danger-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent);
 }
 
 .sh-empty {
@@ -116,16 +160,23 @@
 }
 .sh-empty strong {
   color: var(--text);
-  font-size: var(--fs-m);
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
 }
+/* The drop well. */
 .sh-drop {
   display: grid;
   place-items: center;
-  width: 64px;
-  height: 64px;
-  margin-bottom: 6px;
-  border: 1.5px dashed var(--line-strong);
+  width: 72px;
+  height: 72px;
+  margin-bottom: 8px;
+  border: 1.5px dashed var(--key-border);
   border-radius: var(--r-l);
+  background: var(--well);
+  box-shadow: var(--well-shadow);
   color: var(--accent);
 }
 
@@ -134,9 +185,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 38px;
-  padding: 0 6px 0 12px;
+  height: 40px;
+  padding: 0 8px 0 12px;
   border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--well) 40%, transparent);
   font-size: var(--fs-xs);
   color: var(--text-3);
 }
@@ -151,16 +203,24 @@
   font-weight: 600;
 }
 
+/* Drag-over: the whole shelf becomes a lit drop well. */
 .sh-overlay {
   position: absolute;
-  inset: 6px;
+  inset: 8px;
   display: grid;
   place-items: center;
+  padding: 0 16px;
   border: 2px dashed var(--accent);
   border-radius: var(--r-l);
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  box-shadow: inset 0 0 28px rgba(255, 181, 71, 0.16);
   color: var(--accent);
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+  text-align: center;
   pointer-events: none;
   animation: sh-in var(--dur-fast) var(--ease-out);
 }
@@ -174,7 +234,8 @@
   .sh-overlay {
     animation: none;
   }
-  .sh-actions {
+  .sh-actions,
+  .sh-title svg {
     transition: none;
   }
 }

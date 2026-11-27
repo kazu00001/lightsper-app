@@ -1,14 +1,26 @@
-/* Clipboard panel (400×560). Theme variables only; a custom panel color
-   swaps the text ink via .ink-light / .ink-dark so it stays readable. */
+/* Clipboard panel (400×560, opaque window with the OS shadow).
+   Estudio: a walnut console with a recessed search well, a filter strip
+   whose active key carries a lit amber lamp, and list rows that light up
+   like the tray menu rows. Theme tokens only; a custom panel color swaps
+   the ink and the hardware tokens via .ink-light / .ink-dark so it stays
+   readable. Row height is fixed by ROW_H (Row.tsx): keep .cb-row in sync. */
 
 .cb-panel {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--surface);
+  background-color: var(--surface);
+  background-image: var(--bg-image, var(--panel));
+  background-size: cover;
+  background-position: center;
   color: var(--text);
-  border: 1px solid var(--line);
+  border: 1px solid var(--panel-border);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.07);
   overflow: hidden;
+}
+[data-custom-bg="true"] .cb-panel:not(.ink-light):not(.ink-dark) {
+  /* Keep text readable over a custom image. */
+  box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--bg) 55%, transparent);
 }
 .cb-panel.ink-dark {
   --text: rgba(12, 10, 16, 0.92);
@@ -18,6 +30,13 @@
   --line-strong: rgba(12, 10, 16, 0.18);
   --surface-2: rgba(12, 10, 16, 0.06);
   --raised: rgba(12, 10, 16, 0.1);
+  --well: rgba(12, 10, 16, 0.08);
+  --well-shadow: inset 0 1px 2px rgba(12, 10, 16, 0.18);
+  --key: rgba(255, 255, 255, 0.4);
+  --key-hover: rgba(255, 255, 255, 0.55);
+  --key-border: rgba(12, 10, 16, 0.2);
+  --key-drop: rgba(12, 10, 16, 0.25);
+  --panel-border: rgba(12, 10, 16, 0.22);
 }
 .cb-panel.ink-light {
   --text: rgba(255, 255, 255, 0.94);
@@ -27,29 +46,40 @@
   --line-strong: rgba(255, 255, 255, 0.18);
   --surface-2: rgba(255, 255, 255, 0.07);
   --raised: rgba(255, 255, 255, 0.12);
+  --well: rgba(0, 0, 0, 0.22);
+  --well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
+  --key: rgba(255, 255, 255, 0.1);
+  --key-hover: rgba(255, 255, 255, 0.16);
+  --key-border: rgba(255, 255, 255, 0.2);
+  --key-drop: rgba(0, 0, 0, 0.35);
+  --panel-border: rgba(255, 255, 255, 0.14);
 }
+
+/* Search well and settings key. */
 
 .cb-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 10px 10px 6px;
+  gap: 8px;
+  padding: 12px 12px 8px;
 }
 .cb-search {
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 8px 0 11px;
+  gap: 9px;
+  height: 38px;
+  padding: 0 8px 0 12px;
   border-radius: var(--r-m);
-  background: var(--surface-2);
+  background: var(--well);
   border: 1px solid var(--line);
+  box-shadow: var(--well-shadow);
   color: var(--text-3);
-  transition: border-color var(--dur-fast);
+  transition: border-color var(--dur-fast), color var(--dur-fast);
 }
 .cb-search:focus-within {
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  color: var(--accent);
 }
 .cb-search input {
   flex: 1;
@@ -79,49 +109,97 @@
   background: var(--raised);
   color: var(--text);
 }
+.cb-head > .ct-icon-btn {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--key-border);
+  border-radius: var(--r-s);
+  background: var(--key);
+  color: var(--text);
+  box-shadow: var(--key-shadow);
+}
+.cb-head > .ct-icon-btn:hover {
+  background: var(--key-hover);
+}
+.cb-head > .ct-icon-btn:active {
+  transform: translateY(2px);
+  box-shadow: var(--key-shadow-pressed);
+}
+
+/* Filter strip: a recessed track; the active filter is a raised key with
+   its lamp lit. */
 
 .cb-filters {
   display: flex;
   gap: 2px;
-  padding: 2px 10px 8px;
+  margin: 0 12px 10px;
+  padding: 3px;
+  border-radius: var(--r-m);
+  background: var(--well);
+  border: 1px solid var(--line);
+  box-shadow: var(--well-shadow);
 }
 .cb-filters button {
+  position: relative;
   flex: 1 1 auto;
-  height: 26px;
-  padding: 0 6px;
+  height: 30px;
+  /* Room under the label for the lamp. */
+  padding: 0 4px 3px;
   border: 0;
-  border-radius: 999px;
+  border-radius: calc(var(--r-m) - 3px);
   background: transparent;
   color: var(--text-2);
   font: inherit;
   font-size: var(--fs-s);
+  font-weight: 560;
   white-space: nowrap;
   transition: background-color var(--dur-fast), color var(--dur-fast);
 }
 .cb-filters button:hover {
-  background: var(--surface-2);
   color: var(--text);
 }
 .cb-filters button.is-on {
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 600;
+  background: var(--key);
+  color: var(--text);
+  font-weight: 650;
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.09), 0 1px 0 var(--key-drop);
+}
+.cb-filters button.is-on::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 4px 1px rgba(255, 181, 71, 0.7);
 }
 
 .cb-banner {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 10px 6px;
+  margin: 0 12px 8px;
   padding: 4px 4px 4px 10px;
   border-radius: var(--r-s);
-  background: var(--accent-soft);
+  background: var(--well);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  box-shadow: var(--well-shadow);
   color: var(--text-2);
   font-size: var(--fs-s);
+}
+.cb-banner > svg {
+  flex: none;
+  color: var(--accent);
 }
 .cb-banner span {
   flex: 1;
 }
+
+/* List. */
 
 .cb-list {
   position: relative;
@@ -129,9 +207,9 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 0 6px;
+  padding: 0 8px;
   scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
+  scrollbar-color: var(--key-border) transparent;
   contain: strict;
 }
 .cb-list__inner {
@@ -146,18 +224,20 @@
   height: 56px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 8px;
-  border-radius: var(--r-m);
+  gap: 12px;
+  padding: 0 10px 0 8px;
+  border-radius: var(--r-s);
   contain: layout paint;
 }
 .cb-row.is-selected {
-  background: var(--accent-soft);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--key-border);
 }
 .cb-row[draggable="true"] {
   -webkit-user-drag: element;
 }
 
+/* Tiles sit in a small recessed well. */
 .cb-tile {
   position: relative;
   flex: none;
@@ -166,7 +246,9 @@
   width: 40px;
   height: 40px;
   border-radius: var(--r-s);
-  background: var(--surface-2);
+  background: var(--well);
+  border: 1px solid var(--line);
+  box-shadow: var(--well-shadow);
   color: var(--text-2);
   overflow: hidden;
 }
@@ -174,7 +256,11 @@
   color: var(--accent);
 }
 .cb-tile--swatch {
-  border: 1px solid var(--line-strong);
+  border-color: var(--key-border);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15);
+}
+.cb-tile--thumb {
+  border-color: var(--key-border);
 }
 .cb-tile--thumb img {
   width: 100%;
@@ -189,8 +275,9 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
+  background: rgba(29, 24, 20, 0.72);
+  border: 1px solid rgba(255, 236, 214, 0.25);
+  color: #f1e6d6;
 }
 .cb-tile__count {
   position: absolute;
@@ -202,6 +289,7 @@
   border-radius: 999px;
   background: var(--accent);
   color: var(--accent-ink);
+  box-shadow: 0 0 8px rgba(255, 181, 71, 0.45);
   font-size: 10px;
   font-weight: 700;
   line-height: 16px;
@@ -220,15 +308,17 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: var(--fs-m);
+  font-weight: 500;
   color: var(--text);
 }
 .cb-row__text.is-mono {
   font-family: "Cascadia Mono", Consolas, "Courier New", monospace;
   font-size: var(--fs-s);
+  font-weight: 400;
   white-space: pre;
 }
 .cb-row__text b {
-  font-weight: 600;
+  font-weight: 650;
 }
 .cb-dim {
   color: var(--text-3);
@@ -242,30 +332,45 @@
 }
 .cb-row__pin {
   flex: none;
-  color: var(--accent);
   display: grid;
+  color: var(--accent);
+  filter: drop-shadow(0 0 4px rgba(255, 181, 71, 0.45));
 }
 .cb-row__actions {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
   animation: cb-fade var(--dur-fast) var(--ease-out);
 }
+/* The selected row is already raised: hovered keys step up once more. */
+.cb-row__actions .ct-icon-btn:hover {
+  background: var(--key-hover);
+  box-shadow: inset 0 0 0 1px var(--key-border), 0 1px 0 var(--key-drop);
+}
+.cb-row__actions .ct-icon-btn.is-danger:hover {
+  background: var(--danger-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent);
+}
+/* Armed delete: a lit red key. */
 .cb-confirm {
   height: 26px;
-  padding: 0 9px;
-  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  padding: 0 10px;
+  border: 1px solid #ff8a7c;
   border-radius: var(--r-s);
-  background: var(--danger-soft);
-  color: var(--danger);
+  background: linear-gradient(180deg, #ff6a5a, #f0412f);
+  color: #2a0d08;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 2px 0 #5e1810, 0 0 12px rgba(255, 77, 61, 0.3);
   font: inherit;
   font-size: var(--fs-s);
-  font-weight: 600;
+  font-weight: 700;
 }
 .cb-confirm:hover {
-  background: var(--danger);
-  color: var(--accent-ink);
+  filter: brightness(1.06);
+}
+.cb-confirm:active {
+  transform: translateY(2px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 0 0 #5e1810;
 }
 
 @keyframes cb-fade {
@@ -279,6 +384,7 @@
   }
 }
 
+/* Empty state: an unlit lamp over the message. */
 .cb-empty {
   position: absolute;
   inset: 0;
@@ -292,23 +398,38 @@
   color: var(--text-3);
   font-size: var(--fs-s);
 }
+.cb-empty::before {
+  content: "";
+  width: 34px;
+  height: 34px;
+  margin-bottom: 8px;
+  border-radius: 50%;
+  border: 1px solid var(--key-border);
+  background: radial-gradient(circle, var(--raised) 0 5px, transparent 5.5px), var(--well);
+  box-shadow: var(--well-shadow), 0 1px 0 rgba(255, 236, 214, 0.05);
+}
 .cb-empty strong {
   color: var(--text);
-  font-size: var(--fs-m);
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
 }
 .cb-empty .ct-btn {
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
+/* Footer: keycap hints and the shelf key. */
 .cb-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 36px;
-  padding: 0 6px 0 12px;
+  height: 40px;
+  padding: 0 8px 0 12px;
   border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--well) 40%, transparent);
   font-size: var(--fs-xs);
   color: var(--text-3);
 }
@@ -319,16 +440,19 @@
 }
 .cb-hints kbd {
   display: inline-block;
-  min-width: 16px;
-  margin: 0 2px 0 6px;
-  padding: 0 4px;
-  border: 1px solid var(--line-strong);
+  min-width: 18px;
+  margin: 0 3px 0 7px;
+  padding: 0 5px;
+  border: 1px solid var(--key-border);
   border-radius: var(--r-xs);
+  background: var(--well);
+  box-shadow: 0 1px 0 var(--key-drop);
   font: inherit;
   font-size: 10.5px;
+  font-weight: 600;
   line-height: 15px;
   text-align: center;
-  color: var(--text-2);
+  color: var(--text);
 }
 .cb-hints kbd:first-child {
   margin-left: 0;
@@ -348,5 +472,9 @@
   .cb-search,
   .cb-filters button {
     transition: none;
+  }
+  .cb-head > .ct-icon-btn:active,
+  .cb-confirm:active {
+    transform: none;
   }
 }
