@@ -1,4 +1,5 @@
-/* Toast window is 420×72, transparent and click-through. */
+/* Toast window is 420×72, transparent and click-through. A small hardware
+   panel with one status lamp (green = done, amber = info, red = error). */
 
 .toast-stage {
   display: grid;
@@ -10,17 +11,18 @@
 .toast {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   max-width: 400px;
   height: 44px;
-  padding: 0 18px 0 12px;
-  border-radius: 999px;
-  border: 1px solid var(--line-strong);
-  background: var(--raised);
+  padding: 0 18px 0 16px;
+  border-radius: 13px;
+  border: 1px solid var(--panel-border);
+  background: var(--panel);
   color: var(--text);
+  font-size: 14.5px;
   font-weight: 600;
   /* Fits the 14 px margin of the 72 px window. */
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.26);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.07), 0 4px 10px rgba(12, 7, 3, 0.45);
   animation: toast-in 170ms var(--ease-out) both;
   transition: opacity 200ms ease, transform 200ms ease;
 }
@@ -29,28 +31,24 @@
   transform: translateY(6px) scale(0.98);
 }
 
-.toast__icon {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
+.toast__lamp {
+  width: 10px;
+  height: 10px;
   flex: none;
   border-radius: 50%;
+  background: var(--accent);
+  box-shadow: var(--glow-amber);
 }
-.toast--success .toast__icon {
-  background: color-mix(in srgb, var(--st-ready) 22%, transparent);
-  color: var(--st-ready);
+.toast--success .toast__lamp {
+  background: var(--st-ready);
+  box-shadow: var(--glow-green);
 }
-.toast--info .toast__icon {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.toast--error .toast__icon {
-  background: var(--danger-soft);
-  color: var(--danger);
+.toast--error .toast__lamp {
+  background: var(--st-recording);
+  box-shadow: var(--glow-red);
 }
 .toast--error {
-  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  border-color: color-mix(in srgb, var(--st-recording) 40%, var(--panel-border));
 }
 
 .toast__text {
