@@ -37,7 +37,13 @@ export function Folder({ model, color, scale, motion, state, level = 0, surface 
     return (
       <div className="ctf ctf--pill" data-state={state} data-surface={surface} style={style} role="img" aria-label={label}>
         <div className="ctf-pill">
-          <i className="ctf-pill__dot" />
+          <i className="ctf-pill__dot">
+            {/* Estudio lamp disc: a mic glyph, lit in the state color. */}
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <rect x="9" y="3" width="6" height="11" rx="3" />
+              <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+            </svg>
+          </i>
           <span className="ctf-pill__bars" aria-hidden>
             <i style={{ "--k": 0.5 } as CSSProperties} />
             <i style={{ "--k": 0.85 } as CSSProperties} />
