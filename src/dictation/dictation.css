@@ -1,5 +1,9 @@
 /* Floating dictation window. Content is anchored at the bottom-center, the
-   same anchor Rust uses when it resizes the window, so nothing jumps. */
+   same anchor Rust uses when it resizes the window, so nothing jumps.
+   Estudio: hardware panels, keys with relief, an amber Big Shoulders timer
+   and LED lamps. The window is sized to this element (padding included), so
+   every shadow and glow stays within a few pixels of its element, inside the
+   padding. No backdrop-filter, no animated blur: this is an overlay. */
 
 .dw {
   position: fixed;
@@ -60,8 +64,8 @@
   grid-area: ctl;
   position: relative;
   display: flex;
-  gap: 2px;
-  padding: 4px;
+  gap: 5px;
+  padding: 6px;
   --fx: 0px;
   --fy: 0px;
 }
@@ -85,15 +89,18 @@
   pointer-events: none;
 }
 
-/* The "liquid": a capsule that stretches out of the folder side with a
-   spring, then the buttons drop in one after another. */
+/* The "liquid": a hardware panel that stretches out of the folder side with
+   a spring, then the keys drop in one after another. */
 .dw-ctl__goo {
   position: absolute;
   inset: 0;
-  border-radius: 999px;
-  background: var(--glass);
-  border: 1px solid var(--line-strong);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
+  border-radius: 13px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 214, 0.07),
+    0 2px 3px rgba(12, 7, 3, 0.4),
+    0 4px 8px rgba(12, 7, 3, 0.3);
   opacity: 0;
   transition:
     transform 460ms var(--ease-spring),
@@ -120,39 +127,69 @@
   transform: none;
 }
 
+/* Keys. `transform` carries the staggered entry; the press uses the
+   separate `translate` property so it is never delayed by the stagger. */
 .dw-ctl__btn {
   position: relative;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--text);
+  border: 1px solid var(--key-border);
+  border-radius: 9px;
+  background: var(--key);
+  color: #e9dccb;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 214, 0.08),
+    0 2px 0 var(--key-drop);
   opacity: 0;
   transform: translate(var(--fx), var(--fy)) scale(0.4);
   transition:
     transform 400ms var(--ease-spring) calc(var(--i) * 45ms + 60ms),
     opacity 160ms ease calc(var(--i) * 45ms + 60ms),
-    background-color var(--dur-fast);
+    translate var(--dur-fast),
+    box-shadow var(--dur-fast),
+    color var(--dur-fast);
 }
 .dw-ctl[data-open="true"] .dw-ctl__btn {
   opacity: 1;
   transform: none;
 }
 .dw-ctl__btn:hover {
-  background: var(--surface-2);
+  background: var(--key-hover);
+  color: var(--text);
 }
 .dw-ctl__btn:active {
-  background: var(--raised);
+  translate: 0 2px;
+  box-shadow: var(--key-shadow-pressed);
 }
+.dw-ctl__btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+/* Muted: the key sits down in a well, its glyph lit red. */
 .dw-ctl__btn.is-on {
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--key-border));
+  background: var(--well);
   color: var(--danger);
+  box-shadow: var(--well-shadow);
 }
+/* Stop: the red studio key. */
 .dw-ctl__btn--stop {
-  color: var(--st-recording);
+  border-color: #ff8a7c;
+  background: linear-gradient(180deg, #ff6a5a, #f0412f);
+  color: #2a0d08;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 2px 0 #5e1810;
+}
+.dw-ctl__btn--stop:hover {
+  background: linear-gradient(180deg, #ff7a6b, #f44e3c);
+  color: #2a0d08;
+}
+.dw-ctl__btn--stop:active {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 
 /* ------------------------------------------------------------ timer ---- */
@@ -161,14 +198,15 @@
   grid-area: timer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 6px 0 10px;
-  border-radius: 999px;
-  background: var(--glass);
-  border: 1px solid var(--line);
-  font-variant-numeric: tabular-nums;
-  font-weight: 560;
+  gap: 8px;
+  height: 34px;
+  padding: 0 6px 0 12px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 214, 0.07),
+    0 2px 4px rgba(12, 7, 3, 0.35);
   white-space: nowrap;
   transition: opacity 150ms;
 }
@@ -179,27 +217,58 @@
   pointer-events: none;
 }
 .dw-timer[data-phase="transcribing"] {
-  padding-left: 10px;
+  padding-left: 12px;
   color: var(--st-transcribing);
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
 }
+/* LED: red and blinking while recording, amber-yellow while paused. */
 .dw-timer__dot {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--st-recording);
+  box-shadow: 0 0 5px 1px rgba(255, 77, 61, 0.7);
 }
 .dw-timer[data-phase="recording"] .dw-timer__dot {
   animation: dw-blink 1.2s steps(2, jump-none) infinite;
 }
 .dw-timer[data-phase="paused"] .dw-timer__dot {
   background: var(--st-paused);
+  box-shadow: 0 0 5px 1px rgba(242, 193, 78, 0.6);
 }
+.dw-timer__time {
+  min-width: 40px;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  text-shadow: 0 0 10px rgba(255, 181, 71, 0.35);
+}
+.dw-timer[data-phase="paused"] .dw-timer__time {
+  color: var(--st-paused);
+  text-shadow: none;
+}
+/* Lamp labels. */
 .dw-timer__tag {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--well);
+  box-shadow: var(--well-shadow);
   color: var(--text-2);
-  font-weight: 500;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 .dw-timer:not(:has(.dw-x)) {
-  padding-right: 10px;
+  padding-right: 12px;
 }
 
 /* ---------------------------------------------------------- bubbles ---- */
@@ -207,29 +276,38 @@
 .dw-bubble {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
   width: 256px;
-  padding: 10px 10px 10px 12px;
-  border-radius: var(--r-l);
-  background: var(--glass);
-  border: 1px solid var(--line-strong);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
+  padding: 11px 10px 10px 13px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 214, 0.07),
+    0 2px 3px rgba(12, 7, 3, 0.4),
+    0 5px 10px rgba(12, 7, 3, 0.3);
   animation: dw-in 200ms var(--ease-out) both;
 }
 .dw-bubble--error {
-  border-color: color-mix(in oklab, var(--danger) 45%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--panel-border));
 }
 .dw-bubble__text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
   text-align: left;
 }
+/* The transcript: warm ivory interface type. */
 .dw-bubble__text strong {
+  color: var(--text);
+  font-size: var(--fs-m);
   font-weight: 600;
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+.dw-bubble--error .dw-bubble__text strong {
+  color: #ff8a7c;
 }
 .dw-bubble__text span {
   color: var(--text-2);
@@ -244,7 +322,12 @@
 }
 .dw-detail {
   max-height: 72px;
+  margin-top: 3px;
+  padding: 6px 8px;
   overflow: auto;
+  border-radius: 6px;
+  background: var(--well);
+  box-shadow: var(--well-shadow);
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
   white-space: pre-wrap;
   user-select: text;
@@ -258,26 +341,51 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  color: var(--text);
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--key-border);
+  background: var(--key);
+  color: #e9dccb;
   font-size: var(--fs-s);
-  font-weight: 560;
-  transition: background-color var(--dur-fast);
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 214, 0.08),
+    0 2px 0 var(--key-drop);
+  transition:
+    transform var(--dur-fast),
+    box-shadow var(--dur-fast),
+    color var(--dur-fast);
 }
 .dw-chip:hover {
-  background: var(--raised);
+  background: var(--key-hover);
+  color: var(--text);
 }
+.dw-chip:active {
+  transform: translateY(2px);
+  box-shadow: var(--key-shadow-pressed);
+}
+/* Primary: the lit amber key. */
 .dw-chip--primary {
-  background: var(--accent);
-  border-color: transparent;
+  background: radial-gradient(ellipse at 50% 20%, #ffd08a 0%, var(--accent) 55%, var(--accent-2) 100%);
+  border-color: #ffc56e;
   color: var(--accent-ink);
+  font-weight: 700;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 2px 0 #6b3d08;
 }
 .dw-chip--primary:hover {
-  background: var(--accent-2);
+  background: radial-gradient(ellipse at 50% 20%, #ffdba3 0%, #ffbf5e 55%, var(--accent) 100%);
+  color: var(--accent-ink);
+}
+.dw-chip--primary:active {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.dw-chip:focus-visible,
+.dw-x:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .dw-x {
   display: grid;
@@ -287,18 +395,22 @@
   margin-left: auto;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: 7px;
   background: transparent;
-  color: var(--text-2);
+  color: var(--text-3);
+  transition:
+    background-color var(--dur-fast),
+    color var(--dur-fast);
 }
 .dw-x:hover {
   background: var(--surface-2);
   color: var(--text);
 }
 .dw-x--s {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   margin-left: 2px;
+  border-radius: 6px;
 }
 
 @keyframes dw-in {

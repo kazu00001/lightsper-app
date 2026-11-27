@@ -1,4 +1,7 @@
-/* Recorder window. Theme variables only. */
+/* Recorder window. Estudio: a walnut room, a hardware header with a tab
+   well, a big red record lamp, a Big Shoulders timer, a VU well and keys
+   with relief. Theme tokens first; hard-coded colors only for lamp and key
+   highlights, as in the recording bar. */
 
 .rec {
   display: flex;
@@ -6,33 +9,48 @@
   height: 100%;
   background: transparent;
 }
+/* The room light. Skipped when the user set a custom background image. */
+:root:not([data-custom-bg="true"]) .rec {
+  background: radial-gradient(ellipse 70% 65% at 50% 42%, #3e342d 0%, var(--bg) 62%, #241f1b 100%);
+}
 
 .rec-head {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 52px;
+  height: 56px;
   padding: 0 10px 0 18px;
-  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  border-bottom: 1px solid var(--panel-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 214, 0.07),
+    0 2px 6px rgba(12, 7, 3, 0.3);
   flex: none;
+  position: relative;
 }
 .rec-head h1 {
   margin: 0 8px 0 0;
-  font-size: var(--fs-l);
-  font-weight: 650;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  color: #f6eada;
 }
 .rec-grow {
   flex: 1;
   align-self: stretch;
 }
 
+/* Tabs: keys set in a well; the active one stands up. */
 .rec-tabs {
   display: flex;
-  gap: 2px;
+  gap: 3px;
   padding: 3px;
   border-radius: var(--r-m);
-  background: var(--surface);
+  background: var(--well);
   border: 1px solid var(--line);
+  box-shadow: var(--well-shadow);
 }
 .rec-tab {
   position: relative;
@@ -42,7 +60,7 @@
   border-radius: var(--r-s);
   background: transparent;
   color: var(--text-2);
-  font-weight: 560;
+  font-weight: 600;
   transition:
     background-color var(--dur-fast),
     color var(--dur-fast);
@@ -51,8 +69,16 @@
   color: var(--text);
 }
 .rec-tab.is-active {
-  background: var(--raised);
+  background: var(--key);
   color: var(--text);
+  box-shadow:
+    inset 0 0 0 1px var(--key-border),
+    inset 0 1px 0 rgba(255, 236, 214, 0.09),
+    0 1px 0 var(--key-drop);
+}
+.rec-tab:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 .rec-tab__live {
   position: absolute;
@@ -62,6 +88,7 @@
   height: 6px;
   border-radius: 50%;
   background: var(--st-recording);
+  box-shadow: 0 0 4px 1px rgba(255, 77, 61, 0.75);
 }
 
 .rec-body {
@@ -76,7 +103,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 16px;
   min-height: 260px;
   text-align: center;
   color: var(--text-2);
@@ -91,23 +118,42 @@
   margin: 0;
 }
 
+/* The record lamp: a lit red disc in a dark bezel. */
 .rec-big {
   display: grid;
   place-items: center;
-  width: 92px;
-  height: 92px;
+  width: 96px;
+  height: 96px;
+  margin: 10px;
   border: 0;
   border-radius: 50%;
-  background: var(--st-recording);
-  color: #fff;
-  box-shadow: 0 0 0 8px color-mix(in oklab, var(--st-recording) 18%, transparent);
+  background: radial-gradient(circle at 50% 36%, #ff9d90 0%, var(--st-recording) 55%, #d12f20 100%);
+  color: #fff4ef;
+  box-shadow:
+    inset 0 -4px 8px rgba(90, 10, 0, 0.35),
+    0 0 0 6px #2a231e,
+    0 0 0 7px var(--key-border),
+    0 3px 0 7px var(--key-drop),
+    var(--glow-red);
   transition: transform var(--dur) var(--ease-spring);
 }
 .rec-big:hover:not(:disabled) {
-  transform: scale(1.05);
+  transform: scale(1.04);
 }
 .rec-big:active:not(:disabled) {
   transform: scale(0.97);
+}
+.rec-big:disabled {
+  background: radial-gradient(circle at 50% 36%, #7a3a32 0%, #4a2420 100%);
+  color: #d9a59c;
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.45),
+    0 0 0 6px #2a231e,
+    0 0 0 7px var(--key-border);
+}
+.rec-big:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 10px;
 }
 
 .rec-notice {
@@ -117,12 +163,15 @@
   margin: 0 0 14px;
   padding: 10px 12px;
   border-radius: var(--r-m);
-  background: var(--surface-2);
+  background: var(--well);
+  border: 1px solid var(--line);
+  box-shadow: var(--well-shadow);
   color: var(--text-2);
 }
 .rec-notice--error {
   background: var(--danger-soft);
-  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  color: #ff8a7c;
 }
 
 /* -------------------------------------------------------------- live ---- */
@@ -131,64 +180,131 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 22px;
-  padding-top: 26px;
+  gap: 24px;
+  padding-top: 22px;
 }
 .rec-live__time {
   display: flex;
   align-items: center;
-  gap: 12px;
-  font-size: 44px;
-  font-weight: 600;
+  gap: 16px;
+  font-family: var(--font-display);
+  font-size: 72px;
+  font-weight: 700;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
+  letter-spacing: 0.02em;
+  color: #f6eada;
 }
+.rec-live[data-phase="paused"] .rec-live__time {
+  color: var(--st-paused);
+}
+/* LED. */
 .rec-live__dot {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: var(--st-recording);
+  box-shadow: var(--glow-red);
 }
 .rec-live[data-phase="recording"] .rec-live__dot {
   animation: rec-blink 1.2s steps(2, jump-none) infinite;
 }
 .rec-live[data-phase="paused"] .rec-live__dot {
   background: var(--st-paused);
+  box-shadow: 0 0 8px 1px rgba(242, 193, 78, 0.6);
 }
+/* Lamp label. */
 .rec-tag {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--surface-2);
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: var(--well);
+  box-shadow: var(--well-shadow);
   color: var(--text-2);
-  font-size: var(--fs-s);
-  font-weight: 560;
-  letter-spacing: 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
+
+/* VU meter: an amber fill in a well, cut into segments by a static mask. */
 .rec-meter {
+  position: relative;
   width: min(420px, 100%);
-  height: 8px;
-  border-radius: 999px;
-  background: var(--surface-2);
+  height: 12px;
+  padding: 2px;
+  border-radius: 4px;
+  background: var(--well);
+  border: 1px solid var(--line);
+  box-shadow: var(--well-shadow);
   overflow: hidden;
 }
 .rec-meter i {
   display: block;
   height: 100%;
-  border-radius: inherit;
+  border-radius: 2px;
   background: var(--accent);
+  box-shadow: 0 0 8px rgba(255, 181, 71, 0.45);
   transform-origin: 0 50%;
   transform: scaleX(var(--lvl, 0));
   transition: transform 90ms linear;
 }
+.rec-meter::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 7px, var(--well) 7px 9px);
+  pointer-events: none;
+}
+
+/* Mute and pause become square keys, like the recording bar. */
 .rec-live__controls {
   display: flex;
   gap: 10px;
+}
+.rec-live__controls .ct-icon-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--key-border);
+  background: var(--key);
+  color: #e9dccb;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 214, 0.08),
+    0 2px 0 var(--key-drop);
+}
+.rec-live__controls .ct-icon-btn:hover {
+  background: var(--key-hover);
+  color: var(--text);
+}
+.rec-live__controls .ct-icon-btn:active {
+  transform: translateY(2px);
+  box-shadow: var(--key-shadow-pressed);
+}
+.rec-live__controls .ct-icon-btn.is-active {
+  background: var(--well);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--key-border));
+  box-shadow: var(--well-shadow);
 }
 .rec-live__actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
+}
+/* "Detener y transcribir" is the red studio stop key. */
+.rec-live__actions .ct-btn--primary {
+  background: linear-gradient(180deg, #ff6a5a, #f0412f);
+  border-color: #ff8a7c;
+  color: #2a0d08;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 2px 0 #5e1810,
+    0 0 16px rgba(255, 77, 61, 0.3);
+}
+.rec-live__actions .ct-btn--primary:active:not(:disabled) {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 
 /* ------------------------------------------------------------ result ---- */
@@ -198,14 +314,16 @@
   flex-direction: column;
   gap: 10px;
 }
+/* The transcript sits in a well, in warm ivory. */
 .rec-result__text {
   width: 100%;
   min-height: 220px;
   resize: vertical;
   padding: 14px 16px;
   border-radius: var(--r-m);
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
+  border: 1px solid var(--key-border);
+  background: var(--well);
+  box-shadow: var(--well-shadow);
   color: var(--text);
   font: inherit;
   font-size: var(--fs-l);
@@ -242,8 +360,9 @@
   min-height: 230px;
   padding: 24px;
   border-radius: var(--r-l);
-  border: 1.5px dashed var(--line-strong);
-  background: var(--surface);
+  border: 1.5px dashed var(--key-border);
+  background: var(--well);
+  box-shadow: var(--well-shadow);
   color: var(--text-2);
   text-align: center;
   transition:
@@ -253,11 +372,14 @@
 .rec-drop p {
   margin: 0;
   color: var(--text);
-  font-weight: 560;
+  font-weight: 600;
 }
 .rec-drop.is-hover {
   border-color: var(--accent);
   background: var(--accent-soft);
+}
+.rec-drop.is-hover > svg {
+  color: var(--accent);
 }
 
 /* ----------------------------------------------------------- pending ---- */
@@ -272,7 +394,7 @@
 .rec-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -283,8 +405,11 @@
   gap: 10px;
   padding: 12px 14px;
   border-radius: var(--r-m);
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 214, 0.07),
+    0 2px 4px rgba(12, 7, 3, 0.3);
 }
 .rec-item__row {
   display: flex;
@@ -296,6 +421,10 @@
   flex-direction: column;
   flex: 1;
   min-width: 0;
+}
+.rec-item__info strong {
+  color: var(--text);
+  font-weight: 600;
 }
 .rec-item__info span {
   overflow: hidden;
