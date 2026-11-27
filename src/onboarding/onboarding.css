@@ -1,4 +1,5 @@
-/* Onboarding window (760×560, fixed). Reuses settings.css helpers. */
+/* Onboarding window (760×560, fixed). Reuses settings.css helpers.
+   Estudio look: a walnut room, hardware panels, lamps for each step. */
 
 .ob {
   display: flex;
@@ -13,14 +14,17 @@
   height: 36px;
   flex: none;
   padding-left: 14px;
+  background: color-mix(in srgb, var(--well) 55%, transparent);
 }
 .ob-titlebar__brand {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: var(--fs-s);
-  font-weight: 650;
-  color: var(--text-2);
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: var(--text);
 }
 .ob-titlebar__brand > * {
   pointer-events: none;
@@ -33,21 +37,25 @@
   border: 0;
   background: transparent;
   color: var(--text-2);
+  transition: background-color var(--dur-fast), color var(--dur-fast);
 }
 .ob-close:hover {
-  background: var(--danger);
-  color: #fff;
+  background: linear-gradient(180deg, #ff6a5a, #f0412f);
+  color: #2a0d08;
 }
 
+/* Progress: a recessed track with an amber lamp strip. */
 .ob-progress {
-  height: 3px;
+  height: 4px;
   flex: none;
-  background: var(--line);
+  background: var(--well);
+  box-shadow: var(--well-shadow);
 }
 .ob-progress i {
   display: block;
   height: 100%;
-  background: var(--accent);
+  background: linear-gradient(90deg, var(--accent-2), var(--accent));
+  box-shadow: 0 0 10px rgba(255, 181, 71, 0.6);
   transform-origin: left;
   transition: transform var(--dur-slow) var(--ease-out);
 }
@@ -79,6 +87,7 @@
   }
 }
 
+/* Footer: the console strip that holds the navigation keys. */
 .ob-foot {
   display: flex;
   align-items: center;
@@ -86,7 +95,9 @@
   height: 68px;
   flex: none;
   padding: 0 28px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--panel-border);
+  background: var(--panel);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.06);
 }
 .ob-foot__count {
   flex: 1;
@@ -111,11 +122,16 @@
   gap: 12px;
   padding-top: 34px;
 }
+.ob-welcome > svg:first-child {
+  filter: drop-shadow(0 0 18px rgba(255, 181, 71, 0.35));
+}
 .ob-welcome h1 {
   margin: 10px 0 0;
-  font-size: 28px;
-  font-weight: 720;
-  letter-spacing: -0.015em;
+  font-family: var(--font-display);
+  font-size: 44px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.02em;
 }
 .ob-welcome p {
   margin: 0 0 14px;
@@ -136,34 +152,45 @@
 
 .ob-head {
   display: flex;
+  align-items: center;
   gap: 14px;
   margin-bottom: 18px;
 }
+/* The step's key: raised, with its icon lit amber. */
 .ob-head__icon {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   flex: none;
   border-radius: var(--r-m);
-  background: var(--accent-soft);
+  border: 1px solid var(--key-border);
+  background: var(--key);
+  box-shadow: var(--key-shadow);
   color: var(--accent);
+}
+.ob-head__icon svg {
+  filter: drop-shadow(0 0 6px rgba(255, 181, 71, 0.5));
 }
 .ob-head h2 {
   margin: 0;
-  font-size: var(--fs-xl);
-  font-weight: 700;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
 }
 .ob-head p {
-  margin: 3px 0 0;
+  margin: 4px 0 0;
   color: var(--text-2);
   max-width: 60ch;
 }
 .ob-card {
   padding: 0 18px;
   border-radius: var(--r-l);
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.06), 0 2px 6px rgba(12, 7, 3, 0.25);
 }
 .ob-sub {
   margin: 18px 0 8px;
@@ -190,8 +217,9 @@
   gap: 8px;
   padding: 14px 16px;
   border-radius: var(--r-l);
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.06), 0 2px 6px rgba(12, 7, 3, 0.25);
 }
 .ob-key .groq-key {
   width: 100%;
@@ -203,23 +231,39 @@
   padding: 12px 14px;
   border-radius: var(--r-m);
   border: 1px solid color-mix(in srgb, var(--st-paused) 40%, transparent);
-  background: color-mix(in srgb, var(--st-paused) 10%, var(--surface));
+  background: color-mix(in srgb, var(--st-paused) 10%, var(--well));
+  box-shadow: var(--well-shadow);
   color: var(--text-2);
   font-size: var(--fs-s);
+}
+.ob-note::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--st-paused);
+  box-shadow: 0 0 8px 1px rgba(242, 193, 78, 0.7);
+}
+.ob-note > span {
+  flex: 1;
 }
 .ob-guide-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 18px 0 8px;
+  margin: 20px 0 10px;
 }
 .ob-guide-head h3 {
   margin: 0;
-  font-size: var(--fs-s);
-  font-weight: 650;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   color: var(--text-2);
 }
 
+/* Groq key guide: four small panels, each numbered with a lit lamp. */
 .groq-guide {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -231,7 +275,12 @@
 .groq-guide li {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
+  padding: 8px 8px 10px;
+  border-radius: var(--r-m);
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.06), 0 2px 6px rgba(12, 7, 3, 0.25);
 }
 .groq-guide p {
   margin: 0;
@@ -242,17 +291,20 @@
 .groq-guide b {
   display: inline-grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
-  margin-right: 5px;
+  width: 17px;
+  height: 17px;
+  margin-right: 6px;
   border-radius: 50%;
-  background: var(--accent);
+  background: radial-gradient(circle at 50% 38%, #ffd691 0%, var(--accent) 60%, var(--accent-2) 100%);
+  box-shadow: 0 0 8px rgba(255, 181, 71, 0.55);
   color: var(--accent-ink);
-  font-size: 10px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 800;
   vertical-align: 1px;
 }
 
-/* Illustrations (inline SVG) — theme colors via classes. */
+/* Illustrations (inline SVG): theme tokens via classes. */
 .gi {
   width: 100%;
   height: auto;
@@ -260,8 +312,8 @@
 }
 .gi-frame,
 .gi-card {
-  fill: var(--surface);
-  stroke: var(--line-strong);
+  fill: var(--well);
+  stroke: var(--key-border);
   stroke-width: 1;
 }
 .gi-card {
@@ -275,7 +327,7 @@
   fill: var(--text-3);
 }
 .gi-url {
-  fill: var(--bg);
+  fill: var(--well);
 }
 .gi-url-text,
 .gi-input-text {
@@ -295,8 +347,8 @@
   opacity: 0.5;
 }
 .gi-input {
-  fill: var(--bg);
-  stroke: var(--line-strong);
+  fill: var(--well);
+  stroke: var(--key-border);
 }
 .gi-hi {
   fill: var(--accent);
@@ -329,6 +381,7 @@
   display: block;
   width: 320px;
   margin: 22px auto 0;
+  filter: drop-shadow(0 2px 0 var(--key-drop));
 }
 
 .ob-privacy {
@@ -345,13 +398,15 @@
   gap: 12px;
   padding: 16px;
   border-radius: var(--r-l);
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.06), 0 2px 6px rgba(12, 7, 3, 0.25);
   font-weight: 560;
 }
 .ob-privacy svg {
   flex: none;
   color: var(--accent);
+  filter: drop-shadow(0 0 6px rgba(255, 181, 71, 0.45));
 }
 
 .ob-done {
@@ -362,14 +417,16 @@
   gap: 10px;
   padding-top: 30px;
 }
+/* The "ready" lamp: green, lit. */
 .ob-done__badge {
   display: grid;
   place-items: center;
   width: 64px;
   height: 64px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--st-ready) 20%, transparent);
-  color: var(--st-ready);
+  background: radial-gradient(circle at 50% 38%, #c9f3b5 0%, var(--st-ready) 55%, #6fb554 100%);
+  color: #13240c;
+  box-shadow: inset 0 -3px 6px rgba(20, 60, 10, 0.35), var(--glow-green), 0 0 0 4px var(--well), 0 0 0 5px var(--key-border);
   animation: ob-pop 420ms var(--ease-spring) both;
 }
 @keyframes ob-pop {
@@ -379,9 +436,12 @@
   }
 }
 .ob-done h1 {
-  margin: 6px 0 0;
-  font-size: 28px;
-  font-weight: 720;
+  margin: 10px 0 0;
+  font-family: var(--font-display);
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.02em;
 }
 .ob-done p {
   margin: 0;
@@ -391,4 +451,21 @@
 .ob-done__keys {
   margin: 6px 0 10px;
   transform: scale(1.35);
+}
+
+/* Over a custom image, titles sit on the raw picture: lift them. */
+[data-custom-bg="true"] .ob-welcome h1,
+[data-custom-bg="true"] .ob-welcome p,
+[data-custom-bg="true"] .ob-head h2,
+[data-custom-bg="true"] .ob-head p,
+[data-custom-bg="true"] .ob-done h1,
+[data-custom-bg="true"] .ob-done p {
+  text-shadow: 0 1px 10px color-mix(in srgb, var(--bg) 80%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-step,
+  .ob-done__badge {
+    animation: none;
+  }
 }
