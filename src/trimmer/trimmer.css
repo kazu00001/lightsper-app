@@ -1,4 +1,6 @@
-/* Trimmer window. Colors from theme tokens only. */
+/* Trimmer window, Estudio look: a walnut console with the video in a well,
+   display-type readouts and amber trim handles. Opaque window; colors from
+   theme tokens. */
 
 .tr {
   display: flex;
@@ -13,8 +15,10 @@
   gap: 10px;
   height: 46px;
   padding: 0 8px 0 14px;
-  border-bottom: 1px solid var(--line);
-  color: var(--text-2);
+  border-bottom: 1px solid var(--panel-border);
+  background: var(--panel);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.07);
+  color: var(--accent);
 }
 
 .tr__title {
@@ -27,7 +31,11 @@
 
 .tr__title strong {
   color: var(--text);
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.03em;
   white-space: nowrap;
 }
 
@@ -39,20 +47,24 @@
   color: var(--text-3);
 }
 
+/* The video sits in a recessed well. */
 .tr__stage {
   flex: 1;
   min-height: 0;
   display: grid;
   place-items: center;
   padding: 14px;
-  background: var(--surface);
+  background: var(--well);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45);
 }
 
 .tr__video {
   max-width: 100%;
   max-height: 100%;
+  border: 1px solid var(--panel-border);
   border-radius: var(--r-s);
-  background: var(--bg);
+  background: #000;
+  box-shadow: 0 2px 0 var(--key-drop), 0 10px 24px rgba(12, 7, 3, 0.45);
   cursor: pointer;
 }
 
@@ -61,7 +73,9 @@
   flex-direction: column;
   gap: 10px;
   padding: 12px 16px 14px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--panel-border);
+  background: var(--panel);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.07);
 }
 
 .tr__row {
@@ -71,37 +85,95 @@
   min-height: 34px;
 }
 
+/* Play/pause: a square key with relief. */
+.tr__row > .ct-icon-btn--m {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--key-border);
+  border-radius: 10px;
+  background: var(--key);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.08), 0 2px 0 var(--key-drop);
+  color: #e9dccb;
+}
+.tr__row > .ct-icon-btn--m:hover:not(:disabled) {
+  background: var(--key-hover);
+  color: var(--text);
+}
+.tr__row > .ct-icon-btn--m:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: var(--key-shadow-pressed);
+}
+
 .tr__spacer {
   flex: 1;
 }
 
+/* Timer readout. */
 .tr__time {
+  margin-left: 4px;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
-  color: var(--text);
+  color: #f6eada;
 }
 
-.tr__time span,
+.tr__time span {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
 .tr__len,
 .tr__mark {
-  color: var(--text-3);
+  font-family: var(--font-display);
   font-variant-numeric: tabular-nums;
-  font-size: var(--fs-s);
+  font-weight: 700;
+  letter-spacing: 0.03em;
 }
 
+.tr__len {
+  font-size: 17px;
+  color: var(--accent);
+}
+
+/* In/out marks: small display plates in a well. */
 .tr__mark {
   min-width: 56px;
+  padding: 3px 8px;
+  border: 1px solid var(--key-border);
+  border-radius: 6px;
+  background: var(--well);
+  box-shadow: var(--well-shadow);
+  color: var(--text-2);
+  font-size: 15px;
+  line-height: 1.1;
+  text-align: center;
 }
 
 .tr__ok {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   color: var(--st-ready);
   font-size: var(--fs-s);
   max-width: 40%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Ready lamp. */
+.tr__ok::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 2px 0 4px;
+  border-radius: 50%;
+  background: var(--st-ready);
+  box-shadow: var(--glow-green);
 }
 
 .tr__error {
@@ -119,11 +191,14 @@
   container-type: inline-size;
 }
 
+/* The rail is a recessed slot. */
 .tr__rail {
   position: absolute;
-  inset: 14px 0;
+  inset: 13px 0;
+  border: 1px solid var(--key-drop);
   border-radius: 6px;
-  background: var(--surface-2);
+  background: var(--well);
+  box-shadow: var(--well-shadow), 0 1px 0 rgba(255, 236, 214, 0.06);
 }
 
 .tr__sel {
@@ -132,7 +207,7 @@
   bottom: 10px;
   border-radius: 6px;
   background: var(--accent-soft);
-  box-shadow: inset 0 0 0 2px var(--accent);
+  box-shadow: inset 0 0 0 2px var(--accent), 0 0 12px rgba(255, 181, 71, 0.22);
   pointer-events: none;
 }
 
@@ -143,11 +218,14 @@
   bottom: 4px;
   width: 2px;
   margin-left: -1px;
-  background: var(--text);
+  border-radius: 1px;
+  background: #f6eada;
+  box-shadow: 0 0 0 1px rgba(12, 7, 3, 0.45);
   pointer-events: none;
   will-change: transform;
 }
 
+/* Trim handles: lit amber keys. */
 .tr__handle {
   position: absolute;
   top: 4px;
@@ -155,9 +233,10 @@
   width: 14px;
   margin-left: -7px;
   padding: 0;
-  border: 0;
+  border: 1px solid #ffc56e;
   border-radius: 5px;
-  background: var(--accent);
+  background: radial-gradient(ellipse at 50% 20%, #ffd08a 0%, var(--accent) 55%, var(--accent-2) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 #6b3d08;
   cursor: ew-resize;
   transition: transform var(--dur-fast);
 }
@@ -165,7 +244,7 @@
 .tr__handle::after {
   content: "";
   position: absolute;
-  left: 6px;
+  left: 5px;
   top: 10px;
   bottom: 10px;
   width: 2px;
