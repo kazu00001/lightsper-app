@@ -448,7 +448,7 @@ export function Panel() {
             <kbd>↵</kbd> pegar <kbd>Ctrl C</kbd> copiar <kbd>Ctrl P</kbd> fijar <kbd>Supr</kbd> eliminar
           </span>
         )}
-        <Button size="s" variant="ghost" icon={<IconShelf />} onClick={() => void clipboard.shelfOpen().catch((e) => flashError(errorText(e)))}>
+        <Button size="s" variant="secondary" icon={<IconShelf />} onClick={() => void clipboard.shelfOpen().catch((e) => flashError(errorText(e)))}>
           Estante
         </Button>
       </footer>
