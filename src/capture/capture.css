@@ -1,12 +1,14 @@
-/* Capture overlay. Theme colors come from theme.css variables; the scrims
-   and the selection chrome are neutral on purpose (they sit on top of any
-   screenshot), and --cap-sel is the user's selection color from settings.
-   Only transform/opacity animate; nothing runs while idle. */
+/* Capture overlay, Estudio look. The scrims and the selection chrome stay
+   neutral on purpose (they sit on top of any screenshot; the scrim only
+   carries a faint warm tint), and --cap-sel is the user's selection color
+   from settings. Toolbars, hints and cards are walnut console panels with
+   keys. Latency: no backdrop-filter, no filters, no blurs on full-screen
+   layers; only transform/opacity animate and nothing runs while idle. */
 
 .cap-root {
-  --cap-scrim: rgba(0, 0, 0, 0.42);
-  --cap-scrim-strong: rgba(0, 0, 0, 0.66);
-  --cap-scrim-light: rgba(0, 0, 0, 0.34);
+  --cap-scrim: rgba(16, 10, 6, 0.44);
+  --cap-scrim-strong: rgba(16, 10, 6, 0.68);
+  --cap-scrim-light: rgba(16, 10, 6, 0.36);
   --cap-ink: rgba(0, 0, 0, 0.45);
   position: fixed;
   inset: 0;
@@ -67,50 +69,74 @@
     0 1px 3px var(--cap-ink);
 }
 
+/* "W × H" readout: an opaque display plate, readable on any screenshot.
+   Height stays 22px (CaptureApp places it with that size). */
 .cap-size {
-  padding: 3px 7px;
+  padding: 2px 8px;
+  border: 1px solid var(--panel-border);
   border-radius: var(--r-xs);
-  background: rgba(0, 0, 0, 0.72);
-  color: #fff;
-  font-size: var(--fs-xs);
-  font-weight: 600;
+  background: var(--well);
+  color: #f6eada;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.03em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  box-shadow: 0 1px 0 var(--key-drop);
 }
 
+/* Hint pill: a small console strip with a ready lamp. */
 .cap-hint {
   top: 24px;
   left: 50%;
   transform: translateX(-50%);
-  padding: 8px 14px;
-  border: 1px solid var(--line-strong);
+  padding: 7px 15px 7px 12px;
+  border: 1px solid var(--panel-border);
   border-radius: 999px;
-  background: var(--glass);
+  background: var(--panel);
   color: var(--text-2);
-  box-shadow: var(--shadow);
+  box-shadow: var(--panel-shadow);
   font-size: var(--fs-s);
   white-space: nowrap;
   animation: cap-fade 180ms var(--ease-out) both;
+}
+.cap-hint::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 9px 1px 0;
+  vertical-align: middle;
+  border-radius: 50%;
+  background: var(--st-ready);
+  box-shadow: var(--glow-green);
 }
 .cap-hint--editor {
   color: var(--text);
   font-weight: 600;
 }
+.cap-hint--editor::before {
+  background: var(--accent);
+  box-shadow: var(--glow-amber);
+}
 .cap-hint-sep {
   margin: 0 4px;
   color: var(--text-3);
 }
+/* Keycaps. */
 .cap-root kbd {
   display: inline-block;
   min-width: 18px;
-  padding: 0 5px;
-  border: 1px solid var(--line-strong);
-  border-bottom-width: 2px;
+  padding: 0 6px;
+  border: 1px solid var(--key-border);
   border-radius: var(--r-xs);
-  background: var(--surface-2);
-  color: var(--text);
+  background: var(--well);
+  color: #e3d4c0;
+  box-shadow: 0 1px 0 var(--key-drop);
   font: inherit;
-  font-size: var(--fs-xs);
+  font-size: 11px;
   font-weight: 600;
   line-height: 18px;
   text-align: center;
@@ -128,29 +154,52 @@
   width: max-content;
   max-width: 440px;
   padding: 22px 28px 18px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--panel-border);
   border-radius: var(--r-l);
-  background: var(--glass);
+  background: var(--panel);
   color: var(--text);
-  box-shadow: var(--shadow);
+  box-shadow: var(--panel-shadow);
   text-align: center;
   animation: cap-fade 200ms var(--ease-out) both;
 }
+.cap-video-card > .ct-cinecam {
+  color: var(--accent);
+}
 .cap-video-title {
-  font-size: var(--fs-xl);
-  font-weight: 650;
+  font-family: var(--font-display);
+  font-size: var(--fs-xxl);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
 }
 .cap-video-sub {
   color: var(--text-2);
 }
+/* Monitor name: an amber lamp label. */
 .cap-video-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   margin-top: 2px;
-  padding: 4px 12px;
+  padding: 4px 12px 4px 10px;
+  border: 1px solid var(--key-border);
   border-radius: 999px;
-  background: var(--accent-soft);
+  background: var(--well);
+  box-shadow: var(--well-shadow);
   color: var(--accent);
-  font-size: var(--fs-s);
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.cap-video-name::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: var(--glow-amber);
 }
 .cap-video-keys {
   margin-top: 4px;
@@ -195,33 +244,38 @@
   visibility: visible;
 }
 
+/* Walnut console panel. */
 .cap-bar {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 4px;
-  border: 1px solid var(--line-strong);
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--panel-border);
   border-radius: var(--r-m);
-  background: var(--glass);
+  background: var(--panel);
   color: var(--text);
-  box-shadow: var(--shadow);
+  box-shadow: var(--panel-shadow);
   animation: cap-in 150ms var(--ease-out) both;
 }
 .cap-bar.is-vertical {
   flex-direction: column;
+  padding-bottom: 7px;
+}
+.cap-bar.is-horizontal {
+  padding-bottom: 7px;
 }
 .cap-sep {
   flex: none;
-  background: var(--line-strong);
+  background: var(--key-border);
 }
 .is-vertical > .cap-sep {
-  width: 20px;
+  width: 22px;
   height: 1px;
   margin: 3px 0;
 }
 .is-horizontal > .cap-sep {
   width: 1px;
-  height: 20px;
+  height: 22px;
   margin: 0 3px;
 }
 
@@ -231,6 +285,10 @@
   border-radius: var(--r-xs);
   color: var(--text-3);
   cursor: grab;
+  transition: color var(--dur-fast);
+}
+.cap-grip:hover {
+  color: var(--text-2);
 }
 .cap-grip:active {
   cursor: grabbing;
@@ -244,31 +302,65 @@
   height: 32px;
 }
 
+/* Every bar button is a square key with relief. */
+.cap-bar .cap-btn {
+  border: 1px solid var(--key-border);
+  border-radius: 8px;
+  background: var(--key);
+  color: #e9dccb;
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.08), 0 2px 0 var(--key-drop);
+  transition: color var(--dur-fast), transform var(--dur-fast);
+}
+.cap-bar .cap-btn:hover:not(:disabled) {
+  background: var(--key-hover);
+  color: var(--text);
+}
+.cap-bar .cap-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: var(--key-shadow-pressed);
+}
+/* Selected tool: the key stays pressed into a well, with an amber icon. */
+.cap-bar .cap-btn.is-active,
+.cap-bar .cap-btn.is-active:hover:not(:disabled) {
+  border-color: var(--key-drop);
+  background: var(--well);
+  color: var(--accent);
+  box-shadow: var(--well-shadow);
+  transform: translateY(1px);
+}
+.cap-bar .cap-btn.is-danger:hover:not(:disabled) {
+  color: #ff8a7c;
+}
 .cap-btn:disabled {
   opacity: 0.35;
   cursor: default;
 }
-.cap-btn:disabled:hover {
-  background: transparent;
-}
-.cap-btn--primary {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.cap-btn--primary:hover {
-  background: var(--accent);
+/* Copy and close: the lit amber key. */
+.cap-bar .cap-btn--primary {
+  border-color: #ffc56e;
+  background: radial-gradient(ellipse at 50% 20%, #ffd08a 0%, var(--accent) 55%, var(--accent-2) 100%);
   color: var(--accent-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 #6b3d08, 0 0 14px rgba(255, 181, 71, 0.3);
+}
+.cap-bar .cap-btn--primary:hover:not(:disabled) {
+  background: radial-gradient(ellipse at 50% 20%, #ffdba2 0%, #ffc15f 55%, var(--accent) 100%);
+  color: var(--accent-ink);
+}
+.cap-bar .cap-btn--primary:active:not(:disabled) {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 0 10px rgba(255, 181, 71, 0.2);
 }
 .cap-rot-45 {
   transform: rotate(-45deg);
 }
+/* The user's drawing color, shown as is (never tinted by the theme). */
 .cap-swatch {
   width: 16px;
   height: 16px;
   border-radius: 50%;
   box-shadow:
     inset 0 0 0 1px rgba(0, 0, 0, 0.25),
-    0 0 0 1.5px var(--line-strong);
+    0 0 0 1.5px var(--key-drop),
+    0 0 0 2.5px var(--key-border);
 }
 .cap-stroke-dot {
   display: block;
@@ -286,12 +378,12 @@
   position: absolute;
   z-index: 2;
   display: flex;
-  gap: 2px;
-  padding: 4px;
-  border: 1px solid var(--line-strong);
+  gap: 4px;
+  padding: 6px 6px 8px;
+  border: 1px solid var(--panel-border);
   border-radius: var(--r-m);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  background: var(--panel);
+  box-shadow: var(--panel-shadow);
   animation: cap-fade 120ms var(--ease-out) both;
 }
 .cap-pop--left {
@@ -319,12 +411,17 @@
 .cap-pop--grid {
   display: grid;
   grid-template-columns: repeat(3, 32px);
+  gap: 5px;
 }
+/* Color palette: the swatches sit in a well so every color, light or dark,
+   reads against the same neutral ground. */
 .cap-pop--colors {
   display: grid;
   grid-template-columns: repeat(3, 26px);
-  gap: 7px;
-  padding: 9px;
+  gap: 8px;
+  padding: 10px;
+  background: var(--well);
+  box-shadow: var(--panel-shadow), var(--well-shadow);
 }
 .cap-color {
   position: relative;
@@ -332,13 +429,19 @@
   height: 26px;
   border: 0;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.25),
+    0 0 0 1px var(--key-border);
   cursor: pointer;
+  transition: transform var(--dur-fast);
+}
+.cap-color:hover {
+  transform: scale(1.08);
 }
 .cap-color.is-active {
   box-shadow:
     inset 0 0 0 1px rgba(0, 0, 0, 0.25),
-    0 0 0 2px var(--surface),
+    0 0 0 2px var(--well),
     0 0 0 4px var(--accent);
 }
 .cap-color--custom {
@@ -364,11 +467,12 @@
   position: absolute;
   z-index: 3;
   padding: 4px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--key-border);
   border-radius: var(--r-xs);
-  background: var(--raised);
+  background: var(--well);
   color: var(--text);
-  box-shadow: var(--shadow);
+  box-shadow: 0 2px 0 var(--key-drop), var(--shadow);
+  font-family: var(--font);
   font-size: var(--fs-xs);
   font-weight: 500;
   white-space: nowrap;
@@ -423,6 +527,11 @@
   .cap-hint,
   .cap-video-card {
     animation: none;
+  }
+  .cap-bar .cap-btn,
+  .cap-color,
+  .cap-grip {
+    transition: none;
   }
   [data-tip]::after {
     transition: none;
