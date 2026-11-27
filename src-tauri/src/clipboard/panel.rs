@@ -59,7 +59,7 @@ pub fn toggle(app: &AppHandle) {
         TARGET.store(win::paste_target(), Ordering::SeqCst);
     }
     let scale = win::cursor_scale();
-    let size = ((W * scale).round() as i32, (H * scale).round() as i32);
+    let size = (crate::platform::web_px(W, scale), crate::platform::web_px(H, scale));
     if winmgr::toggle_popup_near_cursor(app, LABEL, size) {
         *OPENED_AT.lock() = Some(t0);
         log::info!(
@@ -81,7 +81,7 @@ pub fn painted() {
 
 pub fn hide(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(LABEL) {
-        let _ = w.hide();
+        crate::platform::hide_window(&w);
     }
 }
 

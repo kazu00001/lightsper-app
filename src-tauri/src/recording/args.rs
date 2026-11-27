@@ -196,7 +196,7 @@ pub fn capture_args(
 
     for inp in audio {
         a.extend(
-            ["-thread_queue_size", "4096", "-f", "f32le", "-ar"]
+            ["-f", "f32le", "-ar"]
                 .map(String::from)
                 .into_iter()
                 .chain([
@@ -224,7 +224,7 @@ pub fn capture_args(
         ),
         Grabber::Gdi => {
             a.extend(
-                ["-thread_queue_size", "64", "-f", "gdigrab", "-framerate"]
+                ["-f", "gdigrab", "-framerate"]
                     .map(String::from)
                     .into_iter()
                     .chain([
@@ -456,6 +456,25 @@ mod tests {
             "-movflags +frag_keyframe+empty_moov+default_base_moof -f mp4 C:/w/seg_000.mp4"
         ));
         assert!(a.contains(&"-debug_ts".to_string()));
+    }
+
+    /// ffmpeg 9 rejects `-thread_queue_size` on inputs ("cannot be applied to
+    /// input url"), which made every recording attempt fail before its first
+    /// frame.
+    #[test]
+    fn no_input_option_rejected_by_ffmpeg_9() {
+        let out = PathBuf::from("o.mp4");
+        let mic = AudioInput {
+            pipe: r"\\.\pipe\ct-mic".into(),
+            rate: 48000,
+            channels: 2,
+        };
+        for g in [Grabber::Gdi, Grabber::Dda { adapter: 0, output: 0 }] {
+            for p in [Profile::Record, Profile::Replay] {
+                let a = capture_args(&spec(g), std::slice::from_ref(&mic), Encoder::X264, p, &Output::Fmp4(&out));
+                assert!(!a.iter().any(|x| x == "-thread_queue_size"), "{g:?} {p:?}: {}", joined(&a));
+            }
+        }
     }
 
     #[test]

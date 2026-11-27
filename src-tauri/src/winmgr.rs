@@ -175,11 +175,29 @@ pub fn on_focus_changed(w: &tauri::Window, focused: bool) {
     let is_popup = POPUPS.lock().get_or_insert_with(HashSet::new).contains(&label);
     if is_popup && !focused {
         if w.is_visible().unwrap_or(false) {
+            // The click that opened the popup (tray icon, taskbar) can hand
+            // focus back to the shell right after we took it. A blur that
+            // early is not the user clicking elsewhere: take focus back.
+            let since = SHOWN_AT.lock().get_or_insert_with(HashMap::new).get(&label).map(|t| t.elapsed());
+            if since.is_some_and(|d| d < Duration::from_millis(EARLY_BLUR_MS)) {
+                log::debug!("popup {label}: early blur after {} ms, refocusing", since.unwrap_or_default().as_millis());
+                if let Some(ww) = w.app_handle().get_webview_window(&label) {
+                    platform::show_and_focus(&ww);
+                }
+                return;
+            }
+            log::debug!("popup {label}: blur after {:?} → hide", since);
+            // Popups are shown through Tauri, so its own hide is in sync.
             let _ = w.hide();
             BLUR_HIDDEN_AT.lock().get_or_insert_with(HashMap::new).insert(label, Instant::now());
         }
     }
 }
+
+/// Blurs this soon after a popup opened are treated as the shell taking focus
+/// back from the opening click, not as a click outside.
+const EARLY_BLUR_MS: u64 = 350;
+static SHOWN_AT: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 
 /// Was this popup hidden by a blur in the last `ms` milliseconds? (The click
 /// on the tray icon blurs the menu first; that same click must not reopen it.)
@@ -197,7 +215,7 @@ pub fn hidden_by_blur_recently(label: &str, ms: u64) -> bool {
 pub fn toggle_popup_near_cursor(app: &AppHandle, label: &str, size_physical: (i32, i32)) -> bool {
     let Some(w) = app.get_webview_window(label) else { return false };
     if w.is_visible().unwrap_or(false) {
-        let _ = w.hide();
+        crate::platform::hide_window(&w);
         return false;
     }
     if hidden_by_blur_recently(label, 300) {
@@ -209,6 +227,7 @@ pub fn toggle_popup_near_cursor(app: &AppHandle, label: &str, size_physical: (i3
         platform::set_window_rect(&w, Rect::new(x, y, size_physical.0, size_physical.1));
     }
     let _ = tauri::Emitter::emit_to(&w, label, "popup:opened", ());
+    SHOWN_AT.lock().get_or_insert_with(HashMap::new).insert(label.to_string(), Instant::now());
     platform::show_and_focus(&w);
     true
 }

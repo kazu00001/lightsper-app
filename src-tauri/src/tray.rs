@@ -86,34 +86,43 @@ pub fn prewarm(app: &AppHandle) {
 
 pub fn toggle_menu(app: &AppHandle) {
     let scale = platform::monitor_under_cursor().map(|m| m.scale).unwrap_or(1.0);
-    let size = ((MENU_W * scale) as i32, (*MENU_HEIGHT.lock() * scale) as i32);
+    let size = (platform::web_px(MENU_W, scale), platform::web_px(*MENU_HEIGHT.lock(), scale));
     winmgr::toggle_popup_near_cursor(app, LABEL, size);
 }
 
 pub fn hide_menu(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(LABEL) {
-        let _ = w.hide();
+        crate::platform::hide_window(&w);
     }
 }
 
-/// The menu page reports its content height (logical px) so the window fits.
-pub fn set_menu_height(app: &AppHandle, height: f64) {
+/// The menu page reports its content height (CSS px) so the window fits.
+/// `dpr` is the page's devicePixelRatio, logged to check the text-size zoom.
+pub fn set_menu_height(app: &AppHandle, height: f64, dpr: Option<f64>) {
     let height = height.clamp(120.0, 900.0);
     *MENU_HEIGHT.lock() = height;
     if let Some(w) = app.get_webview_window(LABEL) {
+        let scale = w.scale_factor().unwrap_or(1.0);
+        let new_h = platform::web_px(height, scale);
+        let new_w = platform::web_px(MENU_W, scale);
         if w.is_visible().unwrap_or(false) {
-            // Keep the edge nearest the taskbar fixed while resizing.
+            // Keep the edge nearest the taskbar fixed while resizing, and the
+            // whole menu inside the work area (never under the taskbar).
             if let (Ok(pos), Ok(size)) = (w.outer_position(), w.outer_size()) {
-                let scale = w.scale_factor().unwrap_or(1.0);
-                let new_h = (height * scale) as i32;
-                let new_w = (MENU_W * scale) as i32;
                 let cursor = platform::cursor_pos();
                 let below_cursor = pos.y > cursor.1;
-                let y = if below_cursor { pos.y } else { pos.y + size.height as i32 - new_h };
+                let mut y = if below_cursor { pos.y } else { pos.y + size.height as i32 - new_h };
+                if let Some(m) = platform::monitor_at(pos.x + new_w / 2, pos.y + size.height as i32 / 2) {
+                    y = y.min(m.work.y + m.work.h - new_h).max(m.work.y);
+                }
+                log::debug!(
+                    "tray: height {height} css → {new_w}x{new_h} at y {y} (scale {scale}, text {}, page dpr {dpr:?})",
+                    platform::text_scale()
+                );
                 platform::set_window_rect(&w, Rect::new(pos.x, y, new_w, new_h));
             }
         } else {
-            let _ = w.set_size(tauri::LogicalSize::new(MENU_W, height));
+            let _ = w.set_size(tauri::PhysicalSize::new(new_w as u32, new_h as u32));
         }
     }
 }

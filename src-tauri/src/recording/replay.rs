@@ -155,8 +155,10 @@ fn start(app: &AppHandle, cfg: Config) {
         (w, h)
     };
     let outputs = super::dxgi_outputs();
-    let dda = dxgi::find_output(&outputs, &mon.id).map(|o| (o.adapter, o.output, o.rect));
-    let attempts = segment::attempts(dda, rect, out, cfg.fps, cfg.cursor, tools.encoder, false);
+    let found = dxgi::find_output(&outputs, &mon.id);
+    let dda = found.map(|o| (o.adapter, o.output, o.rect));
+    let native = found.and_then(|o| super::encoder::for_vendor(o.vendor));
+    let attempts = segment::attempts_with(dda, native, rect, out, cfg.fps, cfg.cursor, tools.encoder, false);
     let wrap = ring::wrap_for(cfg.duration_secs, SEG_SECS);
     let spec = Spec {
         ffmpeg: tools.ffmpeg.clone(),

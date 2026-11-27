@@ -72,6 +72,32 @@ pub struct MonitorInfo {
     pub index: usize,
 }
 
+/// Clickable and visible part of a window, in window-relative physical px.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Region {
+    Full,
+    Empty,
+    /// `outer` minus `inner`.
+    Ring { outer: Rect, inner: Rect },
+}
+
+/// Windows "Text size" (Settings → Accessibility) as a zoom factor. WebView2
+/// applies it to web content on top of the monitor DPI.
+pub fn text_scale_from_percent(percent: u32) -> f64 {
+    percent.clamp(100, 225) as f64 / 100.0
+}
+
+/// Device px that `css` CSS px take in a webview on a monitor with `scale`.
+pub fn web_px_with(css: f64, scale: f64, text: f64) -> i32 {
+    (css * scale * text - 1e-6).ceil() as i32
+}
+
+/// Device px that `css` CSS px take in a webview on a monitor with `scale`,
+/// with the current Windows text size.
+pub fn web_px(css: f64, scale: f64) -> i32 {
+    web_px_with(css, scale, text_scale())
+}
+
 /// Monitor that contains the point, or the primary one.
 pub fn monitor_at(x: i32, y: i32) -> Option<MonitorInfo> {
     let all = monitors();
@@ -231,6 +257,20 @@ pub fn place_near_cursor(cursor: (i32, i32), monitor: Rect, work: Rect, size: (i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_size_percent_becomes_a_web_zoom_factor() {
+        assert_eq!(text_scale_from_percent(110), 1.1);
+        assert_eq!(text_scale_from_percent(0), 1.0);
+        assert_eq!(text_scale_from_percent(400), 2.25);
+    }
+
+    #[test]
+    fn web_px_includes_the_text_zoom() {
+        // 434 CSS px at 100 % DPI and 110 % text size need 478 device px.
+        assert_eq!(web_px_with(434.0, 1.0, 1.1), 478);
+        assert_eq!(web_px_with(340.0, 1.5, 1.0), 510);
+    }
 
     const MON: Rect = Rect { x: 0, y: 0, w: 1920, h: 1080 };
 

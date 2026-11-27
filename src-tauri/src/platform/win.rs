@@ -391,6 +391,69 @@ pub fn show_no_activate<R: Runtime>(w: &WebviewWindow<R>) {
     }
 }
 
+/// Windows "Text size" setting (HKCU\Software\Microsoft\Accessibility).
+pub fn text_scale() -> f64 {
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+    let key = wide("Software\\Microsoft\\Accessibility");
+    let name = wide("TextScaleFactor");
+    let mut value = 100u32;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(key.as_ptr()),
+            PCWSTR(name.as_ptr()),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut value as *mut u32 as *mut c_void),
+            Some(&mut size),
+        )
+    };
+    if r != ERROR_SUCCESS {
+        value = 100;
+    }
+    super::text_scale_from_percent(value)
+}
+
+/// Clip a window to `r`: outside it the window is neither drawn nor clickable.
+/// Unlike `set_ignore_cursor_events`, this never touches tao's window flags,
+/// so it cannot hide a window shown with `show_no_activate`.
+pub fn set_window_region<R: Runtime>(w: &WebviewWindow<R>, r: super::Region) {
+    let hwnd = hwnd_of(w);
+    if hwnd == 0 {
+        return;
+    }
+    unsafe {
+        let rgn = match r {
+            super::Region::Full => None,
+            super::Region::Empty => Some(CreateRectRgn(0, 0, 0, 0)),
+            super::Region::Ring { outer, inner } => {
+                let o = CreateRectRgn(outer.x, outer.y, outer.right(), outer.bottom());
+                let i = CreateRectRgn(inner.x, inner.y, inner.right(), inner.bottom());
+                let _ = CombineRgn(Some(o), Some(o), Some(i), RGN_DIFF);
+                let _ = DeleteObject(i.into());
+                Some(o)
+            }
+        };
+        // On success the system owns the region.
+        let _ = SetWindowRgn(h(hwnd), rgn, true);
+    }
+}
+
+/// Hide a window, whichever way it was shown. Tauri tracks visibility itself
+/// and skips `hide()` when it thinks the window is already hidden, which is
+/// the case after `show_no_activate` (raw `ShowWindow`). So hide through
+/// Tauri first (keeps its state in sync for a later `show()`), then for real.
+pub fn hide_window<R: Runtime>(w: &WebviewWindow<R>) {
+    let _ = w.hide();
+    let hwnd = hwnd_of(w);
+    if hwnd != 0 {
+        unsafe {
+            let _ = ShowWindow(h(hwnd), SW_HIDE);
+        }
+    }
+}
+
 /// Show, raise and focus one of our windows (capture overlay, panels).
 pub fn show_and_focus<R: Runtime>(w: &WebviewWindow<R>) {
     let _ = w.show();

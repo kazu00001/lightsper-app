@@ -16,6 +16,8 @@ use crate::platform::Rect;
 pub struct DxgiOutput {
     pub adapter: u32,
     pub output: u32,
+    /// PCI vendor id of the adapter (0x10DE NVIDIA, 0x8086 Intel, 0x1002 AMD).
+    pub vendor: u32,
     /// GDI device name, e.g. `\\.\DISPLAY1`.
     pub device_name: String,
     /// Desktop coordinates (physical px).
@@ -40,6 +42,7 @@ pub fn enumerate() -> Vec<DxgiOutput> {
         };
         let mut ai = 0u32;
         while let Ok(adapter) = factory.EnumAdapters1(ai) {
+            let vendor = adapter.GetDesc1().map(|d| d.VendorId).unwrap_or(0);
             let mut oi = 0u32;
             while let Ok(output) = adapter.EnumOutputs(oi) {
                 if let Ok(d) = output.GetDesc() {
@@ -53,6 +56,7 @@ pub fn enumerate() -> Vec<DxgiOutput> {
                         out.push(DxgiOutput {
                             adapter: ai,
                             output: oi,
+                            vendor,
                             device_name: String::from_utf16_lossy(&d.DeviceName[..len]),
                             rect: Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top),
                         });
@@ -79,6 +83,7 @@ mod tests {
         DxgiOutput {
             adapter,
             output,
+            vendor: 0x8086,
             device_name: name.into(),
             rect: Rect::new(0, 0, 1920, 1080),
         }

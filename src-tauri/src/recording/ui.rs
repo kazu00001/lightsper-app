@@ -2,30 +2,33 @@
 //! (`recframe`). Both are prewarmed hidden and only shown/moved on start.
 //!
 //! - `recbar` is excluded from capture and never takes focus.
-//! - `recframe` covers the whole monitor, transparent and click-through; its
-//!   border is drawn just OUTSIDE the recorded area (so it never shows in the
-//!   video) and its drawing layer sits inside the area (so drawings are
-//!   recorded). It becomes interactive only while drawing, dragging, or with
-//!   the cursor over the border band — tracked by a light 40 ms poller.
+//! - `recframe` covers the whole monitor and is transparent; its border is
+//!   drawn just OUTSIDE the recorded area (so it never shows in the video) and
+//!   its drawing layer sits inside the area (so drawings are recorded). A
+//!   window region clips it to the border band, so everywhere else clicks go
+//!   to the apps below; while drawing or dragging the region is the whole
+//!   window. (No `set_ignore_cursor_events`: tao re-applies its window flags
+//!   on that call and hides a window shown with `show_no_activate`.)
 
 use parking_lot::Mutex;
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
-use crate::platform::{self, MonitorInfo, Rect};
+use crate::platform::{self, MonitorInfo, Rect, Region};
 use crate::winmgr::{self, WinOpts};
 
 pub const BAR: &str = "recbar";
 pub const FRAME: &str = "recframe";
 pub const EVENT_FRAME: &str = "recording:frame";
 
-/// Bar content size in logical px, reported by the page (`barSize`).
+/// Bar content size in CSS px, reported by the page (`barSize`).
 static BAR_SIZE: Mutex<(f64, f64)> = Mutex::new((372.0, 52.0));
 static DRAW: AtomicBool = AtomicBool::new(false);
 static DRAGGING: AtomicBool = AtomicBool::new(false);
-static POLL_GEN: AtomicU64 = AtomicU64::new(0);
+/// Border band around the area, CSS px (matches the grips in frame.css).
+const BAND_OUT: f64 = 16.0;
+const BAND_IN: f64 = 5.0;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,7 +63,7 @@ pub fn prewarm(app: &AppHandle) {
     frame.focusable = false;
     match winmgr::build(app, &frame) {
         Ok(w) => {
-            let _ = w.set_ignore_cursor_events(true);
+            platform::set_window_region(&w, Region::Empty);
             platform::set_no_activate(&w, true);
         }
         Err(e) => log::error!("recframe window: {e}"),
@@ -85,22 +88,49 @@ pub fn show(app: &AppHandle, monitor: &MonitorInfo, area: Rect, full_screen: boo
     if let Some(w) = win(app, FRAME) {
         let _ = w.emit_to(FRAME, EVENT_FRAME, &info);
         platform::set_window_rect(&w, monitor.rect);
+        apply_region(&w);
         platform::show_no_activate(&w);
     }
     place_bar(app, monitor, area);
     if let Some(w) = win(app, BAR) {
         platform::show_no_activate(&w);
     }
-    start_poller(app);
+}
+
+/// Clickable/visible part of the frame window, relative to the monitor it
+/// covers. `px` is device px per CSS px (monitor scale × text size).
+pub fn frame_region(area: Rect, monitor: Rect, px: f64, full_screen: bool, interactive: bool) -> Region {
+    if interactive {
+        return Region::Full;
+    }
+    if full_screen {
+        return Region::Empty;
+    }
+    let out = platform::web_px_with(BAND_OUT, px, 1.0);
+    let inn = platform::web_px_with(BAND_IN, px, 1.0);
+    let (x, y) = (area.x - monitor.x, area.y - monitor.y);
+    Region::Ring {
+        outer: Rect::new(x - out, y - out, area.w + 2 * out, area.h + 2 * out),
+        inner: Rect::new(x + inn, y + inn, area.w - 2 * inn, area.h - 2 * inn),
+    }
+}
+
+fn apply_region(w: &WebviewWindow) {
+    let region = match frame_info().filter(|i| i.visible) {
+        Some(i) => {
+            let px = i.scale * platform::text_scale();
+            let interactive = DRAW.load(Ordering::Relaxed) || DRAGGING.load(Ordering::Relaxed);
+            frame_region(i.rect, i.monitor, px, i.full_screen, interactive)
+        }
+        None => Region::Empty,
+    };
+    platform::set_window_region(w, region);
 }
 
 fn place_bar(app: &AppHandle, monitor: &MonitorInfo, area: Rect) {
     let Some(w) = win(app, BAR) else { return };
     let (lw, lh) = *BAR_SIZE.lock();
-    let size = (
-        (lw * monitor.scale).round() as i32,
-        (lh * monitor.scale).round() as i32,
-    );
+    let size = (platform::web_px(lw, monitor.scale), platform::web_px(lh, monitor.scale));
     let (x, y) = super::logic::place_bar(area, monitor.work, size, (10.0 * monitor.scale) as i32);
     platform::set_window_rect(&w, Rect::new(x, y, size.0, size.1));
 }
@@ -119,7 +149,6 @@ pub fn set_bar_size(app: &AppHandle, w: f64, h: f64) {
 }
 
 pub fn hide(app: &AppHandle) {
-    POLL_GEN.fetch_add(1, Ordering::SeqCst);
     DRAW.store(false, Ordering::Relaxed);
     DRAGGING.store(false, Ordering::Relaxed);
     if let Some(i) = FRAME_INFO.lock().as_mut() {
@@ -128,11 +157,11 @@ pub fn hide(app: &AppHandle) {
     }
     for l in [BAR, FRAME] {
         if let Some(w) = win(app, l) {
-            let _ = w.hide();
+            crate::platform::hide_window(&w);
         }
     }
     if let Some(w) = win(app, FRAME) {
-        let _ = w.set_ignore_cursor_events(true);
+        apply_region(&w);
         let _ = w.emit_to(FRAME, EVENT_FRAME, frame_info());
     }
 }
@@ -147,76 +176,57 @@ pub fn set_draw(app: &AppHandle, on: bool) {
         g.clone()
     };
     if let Some(w) = win(app, FRAME) {
-        let _ = w.set_ignore_cursor_events(!on);
+        apply_region(&w);
         let _ = w.emit_to(FRAME, EVENT_FRAME, info);
     }
 }
 
-pub fn set_dragging(on: bool) {
+/// A grip drag started/ended on the frame page.
+pub fn set_dragging(app: &AppHandle, on: bool) {
     DRAGGING.store(on, Ordering::Relaxed);
-}
-
-/// Pointer within the grab band around the area border.
-pub fn on_border(p: (i32, i32), area: Rect, band: i32) -> bool {
-    let outer = Rect::new(
-        area.x - band,
-        area.y - band,
-        area.w + 2 * band,
-        area.h + 2 * band,
-    );
-    let inner_pad = band / 3;
-    let inner = Rect::new(
-        area.x + inner_pad,
-        area.y + inner_pad,
-        area.w - 2 * inner_pad,
-        area.h - 2 * inner_pad,
-    );
-    outer.contains(p.0, p.1) && !inner.contains(p.0, p.1)
-}
-
-fn start_poller(app: &AppHandle) {
-    let gen = POLL_GEN.fetch_add(1, Ordering::SeqCst) + 1;
-    let app = app.clone();
-    std::thread::Builder::new()
-        .name("rec-frame-hover".into())
-        .spawn(move || {
-            let mut interactive = false;
-            while POLL_GEN.load(Ordering::SeqCst) == gen {
-                std::thread::sleep(Duration::from_millis(40));
-                let Some(info) = frame_info() else { continue };
-                if !info.visible {
-                    break;
-                }
-                let want = DRAW.load(Ordering::Relaxed)
-                    || DRAGGING.load(Ordering::Relaxed)
-                    || (!info.full_screen
-                        && on_border(
-                            platform::cursor_pos(),
-                            info.rect,
-                            (14.0 * info.scale) as i32,
-                        ));
-                if want != interactive {
-                    interactive = want;
-                    if let Some(w) = app.get_webview_window(FRAME) {
-                        let _ = w.set_ignore_cursor_events(!want);
-                    }
-                }
-            }
-        })
-        .ok();
+    if let Some(w) = win(app, FRAME) {
+        apply_region(&w);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const MON: Rect = Rect { x: -1920, y: 1010, w: 1920, h: 1080 };
+
     #[test]
-    fn border_band_is_outside_and_a_little_inside() {
-        let a = Rect::new(100, 100, 400, 300);
-        assert!(on_border((95, 200), a, 14)); // just outside left edge
-        assert!(on_border((102, 200), a, 14)); // a hair inside
-        assert!(!on_border((200, 200), a, 14)); // interior stays click-through
-        assert!(!on_border((50, 200), a, 14)); // far outside
-        assert!(on_border((510, 405), a, 14)); // bottom-right corner handle
+    fn idle_frame_is_a_ring_around_the_area_in_window_coordinates() {
+        let area = Rect::new(-1820, 1110, 400, 300);
+        let r = frame_region(area, MON, 1.0, false, false);
+        assert_eq!(
+            r,
+            Region::Ring {
+                outer: Rect::new(100 - 16, 100 - 16, 400 + 32, 300 + 32),
+                inner: Rect::new(100 + 5, 100 + 5, 400 - 10, 300 - 10),
+            }
+        );
+    }
+
+    #[test]
+    fn ring_band_follows_the_web_scale() {
+        let area = Rect::new(-1820, 1110, 400, 300);
+        let Region::Ring { outer, inner } = frame_region(area, MON, 1.1, false, false) else {
+            panic!("expected a ring");
+        };
+        assert_eq!(outer.x, 100 - 18); // ceil(16 × 1.1)
+        assert_eq!(inner.x, 100 + 6); // ceil(5 × 1.1)
+    }
+
+    #[test]
+    fn drawing_or_dragging_takes_the_whole_window() {
+        let area = Rect::new(-1820, 1110, 400, 300);
+        assert_eq!(frame_region(area, MON, 1.0, false, true), Region::Full);
+        assert_eq!(frame_region(area, MON, 1.0, true, true), Region::Full);
+    }
+
+    #[test]
+    fn full_screen_frame_lets_every_click_through() {
+        assert_eq!(frame_region(MON, MON, 1.0, true, false), Region::Empty);
     }
 }
