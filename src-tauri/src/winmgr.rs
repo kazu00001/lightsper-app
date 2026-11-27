@@ -71,18 +71,9 @@ impl WinOpts {
     }
 }
 
-/// Theme background color, so windows never flash white before first paint.
-pub fn theme_bg(app: &AppHandle) -> tauri::window::Color {
-    let theme = crate::settings::get(app).appearance.theme;
-    let (r, g, b) = match theme.as_str() {
-        "sand" => (0xEF, 0xE7, 0xDA),
-        "night" => (0x0E, 0x16, 0x27),
-        "forest" => (0x12, 0x1E, 0x18),
-        "graphite" => (0x19, 0x1A, 0x1D),
-        "slate" => (0xE8, 0xEC, 0xF1),
-        _ => (0x1D, 0x14, 0x1F),
-    };
-    tauri::window::Color(r, g, b, 255)
+/// Window background before the page paints: the Estudio walnut ground.
+pub fn theme_bg(_app: &AppHandle) -> tauri::window::Color {
+    tauri::window::Color(0x2A, 0x24, 0x20, 255)
 }
 
 /// Create a hidden window (or return the existing one).

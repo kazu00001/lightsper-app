@@ -46,7 +46,7 @@ fn icon_with_dot(color: Option<[u8; 3]>) -> Image<'static> {
                 let i = ((y * w + x) * 4) as usize;
                 if d <= radius + 1.2 && d > radius {
                     // Dark ring keeps the dot visible on any taskbar color.
-                    px[i..i + 4].copy_from_slice(&[20, 12, 22, 255]);
+                    px[i..i + 4].copy_from_slice(&[29, 24, 20, 255]);
                 } else if d <= radius {
                     px[i..i + 4].copy_from_slice(&[r, g, b, 255]);
                 }
@@ -131,9 +131,9 @@ pub fn set_menu_height(app: &AppHandle, height: f64, dpr: Option<f64>) {
 pub fn on_status(_app: &AppHandle, s: &Status) {
     let Some(tray) = TRAY.get() else { return };
     let (dot, tip) = match s.label {
-        "recording" => (Some([255, 84, 104]), "CaptionTool — Grabando"),
-        "paused" => (Some([242, 184, 75]), "CaptionTool — En pausa"),
-        "transcribing" => (Some([143, 183, 255]), "CaptionTool — Transcribiendo"),
+        "recording" => (Some([255, 77, 61]), "CaptionTool — Grabando"),
+        "paused" => (Some([242, 193, 78]), "CaptionTool — En pausa"),
+        "transcribing" => (Some([127, 198, 230]), "CaptionTool — Transcribiendo"),
         "video" => (Some([255, 122, 69]), "CaptionTool — Video en curso"),
         _ => (None, "CaptionTool — Listo"),
     };
