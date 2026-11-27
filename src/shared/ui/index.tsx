@@ -322,18 +322,13 @@ export function StatusPill({ label }: { label: StatusLabel }) {
   );
 }
 
-/** The "Cristal" logo. */
+/** The "Estudio" mark: a lit amber lamp in a walnut bezel. */
 export function Logo({ size = 28 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-label="CaptionTool" role="img">
-      <g transform="translate(32 33)">
-        <polygon points="-28,-12 -14,-27 14,-27 28,-12 0,29" fill="#8E55F0" />
-        <polygon points="-28,-12 -14,-27 -6,-12" fill="#E9D3FF" />
-        <polygon points="-14,-27 14,-27 6,-12 -6,-12" fill="#FFFFFF" />
-        <polygon points="14,-27 28,-12 6,-12" fill="#D5B2FF" />
-        <polygon points="-28,-12 -6,-12 0,29" fill="#B07BFF" />
-        <polygon points="6,-12 28,-12 0,29" fill="#5A28C2" />
-      </g>
+    <svg width={size} height={size} viewBox="0 0 40 40" aria-label="CaptionTool" role="img">
+      <circle cx="20" cy="20" r="19" fill="#2A231E" stroke="#5A4D41" />
+      <circle cx="20" cy="20" r="12" fill="none" stroke="#FFB547" strokeWidth="2.5" />
+      <circle cx="20" cy="20" r="5" fill="#FFB547" />
     </svg>
   );
 }

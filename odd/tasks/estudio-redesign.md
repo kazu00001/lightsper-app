@@ -1,0 +1,36 @@
+# Estudio redesign
+
+Objective: give every CaptionTool window the "Estudio" look (studio hardware: warm walnut, lit lamps, keys with relief).
+Branch: feat/captiontool-v1. Delivery: ask-on-risk; work-unit commits on this branch. Tests: cargo test --lib, vitest, tsc.
+
+## Specs
+
+- S1 — The user chose the Estudio direction from the three prototypes ("estudio"). Reference: https://claude.ai/artifact/B4LNAMEtGz3DjWz4fSCEnn#artboard-Main
+- S2 — "tu reco": Estudio becomes the only appearance. The six color themes (Ciruela, Arena, Noche, Bosque, Grafito, Pizarra) and their picker go away. The custom background image stays.
+- S3 — Every window uses the look: tray menu, recording bar and frame, toasts, dictation folder, recorder, capture overlay and editor, trimmer, clipboard panel, shelf, settings, onboarding.
+- S4 — Visual language, from the prototype:
+  - Walnut grounds (#2A2420 / panel #362E28), warm ivory text (#F1E6D6).
+  - Lamps for live states: amber = dictation, red = recording, green = ready.
+  - Keys with a bevel and a hard bottom shadow; LED dots for state.
+  - Type: Big Shoulders Display for titles, timers and lamp labels; Schibsted Grotesk for interface text.
+- S5 — Behavior does not change. Copy, flows, hotkeys and latency stay as they are; existing tests stay green.
+- Assumption: the settings field `appearance.theme` is kept in the schema but ignored, so old settings files still load.
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+|----|-------|-------|--------|--------|
+| T1 | S2 S4 | inline (foundation: tokens, fonts, shared UI kit, theme picker removal) | pending | |
+| T2 | S3 S4 | inline (tray, toast, recording bar, frame) | pending | |
+| T3 | S3 S4 | delegated, Writer trigger (a): dictation folder and recorder | pending | |
+| T4 | S3 S4 | delegated, Writer trigger (a): capture overlay, editor and trimmer | pending | |
+| T5 | S3 S4 | delegated, Writer trigger (a): clipboard panel and shelf | pending | |
+| T6 | S3 S4 | delegated, Writer trigger (a): settings and onboarding | pending | |
+| T7 | S5 | inline: seam check, release build, live look | pending | |
+
+## Log
+
+- L1 (2026-11-26, user, verbatim): "proponeme formas de mejorar la estetica, traeme 3 prototipos originales, que no sean aburridos, que sean esteeticamente innovadores y que no sean una basura, tomate tu tiempo y traeme algo bueno"
+- L2 (2026-11-26, user, verbatim): "estudio"
+- L3 (2026-11-26, user, verbatim): "tu reco". This answers whether to drop the six themes; the recommendation was Estudio as the only appearance.
+- L4 (2026-11-26): The forecast is about 2,500–3,000 authored lines, mostly CSS across 13 windows. T3–T6 are independent units with disjoint surfaces, each several files and 100+ lines, so they run as parallel writers after T1. The parent owns git.

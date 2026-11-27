@@ -3,7 +3,6 @@ import { ImagePlus, Play, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Folder, type FolderVisualState } from "../../dictation/Folder";
 import { app } from "../../shared/api";
-import { THEMES } from "../../shared/theme";
 import type { DeepPartial, FolderModel, Settings } from "../../shared/types";
 import { Button, CinemaCamera, Field, Group, Logo, Segmented, Slider } from "../../shared/ui";
 import { ColorField, Notice, SectionHeader, dirOf, fileSrc } from "../parts";
@@ -63,28 +62,7 @@ export function AppearanceSection() {
     <>
       <SectionHeader id="appearance" save={sv} />
 
-      <Group title="Tema de la app">
-        <div className="themes" role="radiogroup" aria-label="Tema de la app">
-          {THEMES.map((th) => (
-            <button
-              key={th.id}
-              type="button"
-              role="radio"
-              aria-checked={a.theme === th.id}
-              className={`theme-card ${a.theme === th.id ? "is-on" : ""}`}
-              onClick={() => set({ theme: th.id })}
-            >
-              <span className="theme-card__swatch" style={{ background: th.swatch[0] }}>
-                <i style={{ background: th.swatch[1] }} />
-                <b style={{ background: th.swatch[2] }} />
-              </span>
-              <span className="theme-card__name">
-                {th.name}
-                {th.id === "plum" && <small>Por defecto</small>}
-              </span>
-            </button>
-          ))}
-        </div>
+      <Group title="Fondo de la app">
         <Field label="Fondo personalizado" hint="Una imagen de fondo para la app. Los textos se adaptan para mantener el contraste.">
           {a.customBackground && <img className="bg-thumb" src={fileSrc(a.customBackground)!} alt="Fondo actual" />}
           <Button icon={<ImagePlus size={15} />} onClick={() => void pickBackground()}>

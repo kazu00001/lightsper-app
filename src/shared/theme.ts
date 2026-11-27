@@ -1,14 +1,5 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import type { Settings, ThemeId } from "./types";
-
-export const THEMES: { id: ThemeId; name: string; swatch: [string, string, string] }[] = [
-  { id: "plum", name: "Ciruela", swatch: ["#1d141f", "#3a2940", "#c48bff"] },
-  { id: "sand", name: "Arena", swatch: ["#efe7da", "#ffffff", "#1f6f78"] },
-  { id: "night", name: "Azul noche", swatch: ["#0e1627", "#213253", "#7aa2ff"] },
-  { id: "forest", name: "Bosque", swatch: ["#121e18", "#263b30", "#7bc88f"] },
-  { id: "graphite", name: "Grafito", swatch: ["#191a1d", "#2f3137", "#f0b429"] },
-  { id: "slate", name: "Pizarra", swatch: ["#e8ecf1", "#ffffff", "#3b5bdb"] },
-];
+import type { Settings } from "./types";
 
 const inkCache = new Map<string, "light" | "dark">();
 
@@ -43,10 +34,9 @@ export interface ThemeOptions {
   allowBackground?: boolean;
 }
 
-/** Apply the theme (and custom background) to the current document. */
+/** Apply the custom background (the look itself is fixed: Estudio). */
 export async function applyTheme(s: Settings, opts: ThemeOptions = {}): Promise<void> {
   const root = document.documentElement;
-  root.dataset.theme = s.appearance.theme;
   const bg = opts.allowBackground ? s.appearance.customBackground : null;
   if (!bg) {
     delete root.dataset.customBg;

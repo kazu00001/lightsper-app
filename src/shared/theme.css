@@ -1,8 +1,17 @@
-/* CaptionTool design tokens. Six themes (S4 Apariencia). Every window reads
-   these variables; never hard-code colors in components. */
+/* CaptionTool design tokens: the "Estudio" look (studio hardware — warm
+   walnut, lit lamps, keys with relief). It is the only appearance. Every
+   window reads these variables; never hard-code colors in components.
+
+   Lamps carry meaning: amber = dictation/accent, red = recording,
+   green = ready. */
 
 :root {
-  --font: "Onest Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  color-scheme: dark;
+
+  --font: "Schibsted Grotesk Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  /* Titles, timers and lamp labels. */
+  --font-display: "Big Shoulders Display Variable", "Bahnschrift", "Segoe UI", sans-serif;
+
   --fs-xs: 11.5px;
   --fs-s: 12.5px;
   --fs-m: 14px;
@@ -10,8 +19,8 @@
   --fs-xl: 20px;
   --fs-xxl: 26px;
   --r-xs: 5px;
-  --r-s: 8px;
-  --r-m: 11px;
+  --r-s: 9px;
+  --r-m: 12px;
   --r-l: 16px;
   --r-xl: 22px;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -19,175 +28,55 @@
   --dur-fast: 110ms;
   --dur: 180ms;
   --dur-slow: 320ms;
-}
 
-/* Ciruela — default. Deep plum, orchid accent. */
-:root,
-[data-theme="plum"] {
-  color-scheme: dark;
-  --bg: #1d141f;
-  --surface: #261a29;
-  --surface-2: #2f2133;
-  --raised: #3a2940;
-  --line: rgba(255, 230, 255, 0.09);
-  --line-strong: rgba(255, 230, 255, 0.16);
-  --text: #f4eaf5;
-  --text-2: #bfa9c2;
-  --text-3: #8b758f;
-  --accent: #c48bff;
-  --accent-2: #a76cf2;
-  --accent-ink: #1b0f24;
-  --accent-soft: rgba(196, 139, 255, 0.16);
-  --focus: #e2c2ff;
-  --danger: #ff6b7f;
-  --danger-soft: rgba(255, 107, 127, 0.14);
-  --st-ready: #6bd39a;
-  --st-recording: #ff5468;
-  --st-paused: #f2b84b;
-  --st-transcribing: #8fb7ff;
+  /* Grounds. */
+  --bg: #2a2420;
+  --surface: #362e28;
+  --surface-2: #3d342c;
+  --raised: #4a3f35;
+  --well: #241e1a;
+  --line: rgba(255, 226, 196, 0.1);
+  --line-strong: rgba(255, 226, 196, 0.18);
+
+  /* Ink. */
+  --text: #f1e6d6;
+  --text-2: #c2b09b;
+  --text-3: #a8957f;
+
+  /* Amber lamp. */
+  --accent: #ffb547;
+  --accent-2: #e8932a;
+  --accent-ink: #3a2105;
+  --accent-soft: rgba(255, 181, 71, 0.15);
+  --focus: #ffb547;
+
+  --danger: #ff7a6a;
+  --danger-soft: rgba(255, 106, 90, 0.15);
+
+  /* Status lamps. */
+  --st-ready: #9be07f;
+  --st-recording: #ff4d3d;
+  --st-paused: #f2c14e;
+  --st-transcribing: #7fc6e6;
   --st-video: #ff7a45;
-  --shadow: 0 18px 48px rgba(8, 2, 12, 0.55), 0 2px 6px rgba(8, 2, 12, 0.4);
-  --glass: rgba(38, 26, 41, 0.86);
-}
 
-/* Arena — warm paper, deep teal ink. */
-[data-theme="sand"] {
-  color-scheme: light;
-  --bg: #efe7da;
-  --surface: #f7f2ea;
-  --surface-2: #e7ddcd;
-  --raised: #ffffff;
-  --line: rgba(64, 44, 20, 0.12);
-  --line-strong: rgba(64, 44, 20, 0.22);
-  --text: #2b2219;
-  --text-2: #6b5c4b;
-  --text-3: #988974;
-  --accent: #1f6f78;
-  --accent-2: #175a62;
-  --accent-ink: #ffffff;
-  --accent-soft: rgba(31, 111, 120, 0.12);
-  --focus: #1f6f78;
-  --danger: #c2334a;
-  --danger-soft: rgba(194, 51, 74, 0.1);
-  --st-ready: #1e9e5a;
-  --st-recording: #d92f48;
-  --st-paused: #b97a0c;
-  --st-transcribing: #3a6fd8;
-  --st-video: #d4561c;
-  --shadow: 0 18px 44px rgba(70, 48, 20, 0.2), 0 2px 6px rgba(70, 48, 20, 0.12);
-  --glass: rgba(247, 242, 234, 0.9);
-}
+  /* Hardware: panels, keys, wells and lamp glows. */
+  --panel: linear-gradient(180deg, #3b322b 0%, #332b25 100%);
+  --panel-border: #4e4339;
+  --panel-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.07), 0 18px 40px rgba(12, 7, 3, 0.5), 0 2px 4px rgba(12, 7, 3, 0.4);
+  --key: linear-gradient(180deg, #4a3f35 0%, #3d342c 100%);
+  --key-hover: linear-gradient(180deg, #54483d 0%, #463b32 100%);
+  --key-border: #5a4d41;
+  --key-drop: #1d1814;
+  --key-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.09), 0 2px 0 var(--key-drop), 0 4px 10px rgba(12, 7, 3, 0.3);
+  --key-shadow-pressed: inset 0 1px 0 rgba(255, 236, 214, 0.05), 0 0 0 var(--key-drop);
+  --well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+  --glow-amber: 0 0 6px 1px rgba(255, 181, 71, 0.8), 0 0 18px rgba(255, 181, 71, 0.4);
+  --glow-red: 0 0 8px 1px rgba(255, 77, 61, 0.8), 0 0 20px rgba(255, 77, 61, 0.4);
+  --glow-green: 0 0 8px 1px rgba(155, 224, 127, 0.75), 0 0 18px rgba(155, 224, 127, 0.35);
 
-/* Azul noche. */
-[data-theme="night"] {
-  color-scheme: dark;
-  --bg: #0e1627;
-  --surface: #142036;
-  --surface-2: #1a2944;
-  --raised: #213253;
-  --line: rgba(200, 220, 255, 0.09);
-  --line-strong: rgba(200, 220, 255, 0.17);
-  --text: #e8eefa;
-  --text-2: #a3b2cc;
-  --text-3: #6f7f9b;
-  --accent: #7aa2ff;
-  --accent-2: #5d86ea;
-  --accent-ink: #0b1426;
-  --accent-soft: rgba(122, 162, 255, 0.15);
-  --focus: #b7cbff;
-  --danger: #ff6b7f;
-  --danger-soft: rgba(255, 107, 127, 0.14);
-  --st-ready: #6bd39a;
-  --st-recording: #ff5468;
-  --st-paused: #f2b84b;
-  --st-transcribing: #8fd0ff;
-  --st-video: #ff8a55;
-  --shadow: 0 18px 48px rgba(2, 6, 16, 0.6), 0 2px 6px rgba(2, 6, 16, 0.4);
-  --glass: rgba(20, 32, 54, 0.88);
-}
-
-/* Bosque. */
-[data-theme="forest"] {
-  color-scheme: dark;
-  --bg: #121e18;
-  --surface: #18271f;
-  --surface-2: #1f3128;
-  --raised: #263b30;
-  --line: rgba(220, 255, 230, 0.08);
-  --line-strong: rgba(220, 255, 230, 0.16);
-  --text: #e7f1ea;
-  --text-2: #a5bcad;
-  --text-3: #728a7a;
-  --accent: #7bc88f;
-  --accent-2: #5fae74;
-  --accent-ink: #0d1a12;
-  --accent-soft: rgba(123, 200, 143, 0.15);
-  --focus: #b9e8c5;
-  --danger: #ff7a7a;
-  --danger-soft: rgba(255, 122, 122, 0.14);
-  --st-ready: #8fe0a6;
-  --st-recording: #ff5e6a;
-  --st-paused: #f0c060;
-  --st-transcribing: #8fc1ff;
-  --st-video: #ff8a55;
-  --shadow: 0 18px 48px rgba(2, 10, 5, 0.6), 0 2px 6px rgba(2, 10, 5, 0.4);
-  --glass: rgba(24, 39, 31, 0.88);
-}
-
-/* Grafito — neutral charcoal, amber accent. */
-[data-theme="graphite"] {
-  color-scheme: dark;
-  --bg: #191a1d;
-  --surface: #202125;
-  --surface-2: #27292e;
-  --raised: #2f3137;
-  --line: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.15);
-  --text: #ededef;
-  --text-2: #a9abb2;
-  --text-3: #73757d;
-  --accent: #f0b429;
-  --accent-2: #d99a12;
-  --accent-ink: #1a1405;
-  --accent-soft: rgba(240, 180, 41, 0.14);
-  --focus: #ffd77a;
-  --danger: #ff6b6b;
-  --danger-soft: rgba(255, 107, 107, 0.14);
-  --st-ready: #6bd39a;
-  --st-recording: #ff5468;
-  --st-paused: #f0b429;
-  --st-transcribing: #8fb7ff;
-  --st-video: #ff7a45;
-  --shadow: 0 18px 48px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
-  --glass: rgba(32, 33, 37, 0.9);
-}
-
-/* Pizarra — cool light slate, cobalt accent. */
-[data-theme="slate"] {
-  color-scheme: light;
-  --bg: #e8ecf1;
-  --surface: #f3f5f8;
-  --surface-2: #dde3ea;
-  --raised: #ffffff;
-  --line: rgba(20, 36, 60, 0.11);
-  --line-strong: rgba(20, 36, 60, 0.2);
-  --text: #1c2430;
-  --text-2: #546073;
-  --text-3: #8591a3;
-  --accent: #3b5bdb;
-  --accent-2: #2f4bc0;
-  --accent-ink: #ffffff;
-  --accent-soft: rgba(59, 91, 219, 0.11);
-  --focus: #3b5bdb;
-  --danger: #c92a4a;
-  --danger-soft: rgba(201, 42, 74, 0.1);
-  --st-ready: #1e9e5a;
-  --st-recording: #d92f48;
-  --st-paused: #b97a0c;
-  --st-transcribing: #2f6fd8;
-  --st-video: #d4561c;
-  --shadow: 0 18px 44px rgba(20, 36, 60, 0.18), 0 2px 6px rgba(20, 36, 60, 0.1);
-  --glass: rgba(243, 245, 248, 0.9);
+  --shadow: 0 18px 40px rgba(12, 7, 3, 0.5), 0 2px 4px rgba(12, 7, 3, 0.35);
+  --glass: rgba(54, 46, 40, 0.95);
 }
 
 /* Custom background: surfaces turn translucent; ink follows the image
@@ -195,20 +84,20 @@
 [data-custom-bg="true"] {
   --surface: color-mix(in srgb, var(--bg) 72%, transparent);
   --surface-2: color-mix(in srgb, var(--bg) 62%, transparent);
+  --panel: color-mix(in srgb, var(--bg) 78%, transparent);
 }
 [data-custom-bg="true"][data-ink="light"] {
-  color-scheme: dark;
-  --text: #ffffff;
-  --text-2: rgba(255, 255, 255, 0.78);
-  --text-3: rgba(255, 255, 255, 0.58);
-  --line: rgba(255, 255, 255, 0.14);
-  --bg: #120c14;
+  --text: #fff8ef;
+  --text-2: rgba(255, 248, 239, 0.8);
+  --text-3: rgba(255, 248, 239, 0.62);
+  --line: rgba(255, 236, 214, 0.16);
+  --bg: #1c1714;
 }
 [data-custom-bg="true"][data-ink="dark"] {
   color-scheme: light;
-  --text: #121014;
-  --text-2: rgba(18, 16, 20, 0.74);
-  --text-3: rgba(18, 16, 20, 0.55);
-  --line: rgba(18, 16, 20, 0.14);
-  --bg: #f4f2f5;
+  --text: #1f1813;
+  --text-2: rgba(31, 24, 19, 0.76);
+  --text-3: rgba(31, 24, 19, 0.6);
+  --line: rgba(31, 24, 19, 0.16);
+  --bg: #f3e9dc;
 }

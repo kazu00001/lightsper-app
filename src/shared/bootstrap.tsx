@@ -1,8 +1,9 @@
 // Every window's entry calls `mount(<App />)`. It wires: fonts + base CSS,
-// live settings (context), theme, watchdog pong, "window ready" signal, and
+// live settings (context), custom background, watchdog pong, "window ready" signal, and
 // disables browser behaviors that make a desktop app feel like a web page.
 
-import "@fontsource-variable/onest";
+import "@fontsource-variable/schibsted-grotesk";
+import "@fontsource-variable/big-shoulders-display";
 import "./base.css";
 
 import { createContext, StrictMode, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
@@ -38,7 +39,7 @@ function SettingsRoot({ initial, children, opts }: { initial: Settings; children
   useEffect(() => on<Settings>("settings:changed", setSettings), []);
   useEffect(() => {
     void applyTheme(settings, { allowBackground: opts.allowBackground });
-  }, [settings.appearance.theme, settings.appearance.customBackground]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [settings.appearance.customBackground]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = useCallback<Update>(async (patch) => {
     const next = await settingsApi.update(patch);
