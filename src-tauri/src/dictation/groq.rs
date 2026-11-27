@@ -83,12 +83,64 @@ pub fn parse_text(body: &str) -> AppResult<String> {
         .ok_or_else(|| AppError::new("groq_bad_response", "Groq respondió algo inesperado. Reintentá.").with_detail(body.chars().take(200).collect::<String>()))
 }
 
+/// Same fields, asking for per-sentence timestamps.
+pub fn form_fields_timed(model: &str, language: &str, prompt: Option<&str>) -> Vec<(&'static str, String)> {
+    let mut f = form_fields(model, language, prompt);
+    for (k, v) in f.iter_mut() {
+        if *k == "response_format" {
+            *v = "verbose_json".into();
+        }
+    }
+    f
+}
+
+/// `verbose_json` body → sentences with their start time.
+pub fn parse_segments(body: &str) -> AppResult<Vec<super::Segment>> {
+    let bad = || AppError::new("groq_bad_response", "Groq respondió algo inesperado. Reintentá.");
+    let v: serde_json::Value = serde_json::from_str(body).map_err(|e| bad().with_detail(e.to_string()))?;
+    let segs = v
+        .get("segments")
+        .and_then(|s| s.as_array())
+        .ok_or_else(|| bad().with_detail(body.chars().take(200).collect::<String>()))?;
+    Ok(segs
+        .iter()
+        .filter_map(|s| {
+            let start = s.get("start")?.as_f64()?;
+            let text = s.get("text")?.as_str()?.trim();
+            (!text.is_empty()).then(|| super::Segment::new((start.max(0.0) * 1000.0).round() as u64, text))
+        })
+        .collect())
+}
+
+/// Transcribe 16 kHz mono samples with per-sentence timestamps (ms from the
+/// start of `samples16k`). One quick retry on transient failures.
+pub async fn transcribe_timed(samples16k: &[f32], model: &str, language: &str, prompt: Option<&str>) -> AppResult<Vec<super::Segment>> {
+    let key = crate::secrets::groq_key().ok_or_else(missing_key)?;
+    let secs = samples16k.len() as f32 / super::dsp::RATE as f32;
+    let wav = super::dsp::wav_bytes(samples16k);
+    let fields = form_fields_timed(model, language, prompt);
+    let body = match send_body(&key, wav.clone(), fields.clone(), timeout_for(secs)).await {
+        Err(e) if retryable(&e) => {
+            log::warn!("groq: {} — retrying once", e.code);
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            send_body(&key, wav, fields, timeout_for(secs)).await
+        }
+        r => r,
+    }?;
+    parse_segments(&body)
+}
+
 /// Request timeout: generous for long audio, short for dictation chunks.
 pub fn timeout_for(audio_secs: f32) -> Duration {
     Duration::from_secs_f32(15.0 + audio_secs / 3.0)
 }
 
 async fn send_once(key: &str, wav: Vec<u8>, fields: Vec<(&'static str, String)>, timeout: Duration) -> AppResult<String> {
+    parse_text(&send_body(key, wav, fields, timeout).await?)
+}
+
+/// POST one request; the raw 200 body.
+async fn send_body(key: &str, wav: Vec<u8>, fields: Vec<(&'static str, String)>, timeout: Duration) -> AppResult<String> {
     let form = build_form(wav, fields)?;
     let resp = crate::net::client()
         .post(ENDPOINT)
@@ -103,7 +155,7 @@ async fn send_once(key: &str, wav: Vec<u8>, fields: Vec<(&'static str, String)>,
     if status != 200 {
         return Err(map_status(status, &body));
     }
-    parse_text(&body)
+    Ok(body)
 }
 
 /// Transcribe 16 kHz mono samples. One quick retry on transient failures.
@@ -162,6 +214,25 @@ pub async fn transcribe_file_raw(path: &std::path::Path, model: &str, language: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timed_fields_ask_for_segments() {
+        let f = form_fields_timed("whisper-large-v3-turbo", "es", None);
+        assert_eq!(get(&f, "response_format"), Some("verbose_json"));
+        assert_eq!(get(&f, "model"), Some("whisper-large-v3-turbo"));
+    }
+
+    #[test]
+    fn verbose_json_becomes_segments_in_ms() {
+        let body = r#"{"text":"Hola. Chau.","segments":[{"id":0,"start":0.0,"end":2.4,"text":" Hola."},{"id":1,"start":2.4,"end":7.25,"text":" Chau. "}]}"#;
+        let s = parse_segments(body).unwrap();
+        assert_eq!(s, vec![super::super::Segment::new(0, "Hola."), super::super::Segment::new(2400, "Chau.")]);
+    }
+
+    #[test]
+    fn verbose_json_without_segments_is_an_error() {
+        assert!(parse_segments(r#"{"text":"x"}"#).is_err());
+    }
 
     fn get<'a>(f: &'a [(&'static str, String)], k: &str) -> Option<&'a str> {
         f.iter().find(|(n, _)| *n == k).map(|(_, v)| v.as_str())

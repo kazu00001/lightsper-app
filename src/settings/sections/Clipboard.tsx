@@ -106,10 +106,10 @@ export function ClipboardSection() {
       </Group>
 
       <Group title="Voz de los videos">
-        <Field label="Transcribir la voz de los videos" hint="Transcribe el micrófono de los videos con Groq.">
+        <Field label="Transcribir la voz de los videos" hint="Transcribe el micrófono de las grabaciones con el motor de dictado (Groq o local).">
           <Toggle label="Transcribir la voz de los videos" checked={c.transcribeVideoVoice} onChange={(transcribeVideoVoice) => set({ transcribeVideoVoice })} />
         </Field>
-        <Field label="Incluir la transcripción al copiar el video" hint={c.transcribeVideoVoice ? "Se pega como texto junto al video." : "Activá primero la transcripción de la voz."}>
+        <Field label="Incluir la transcripción al copiar el video" hint={c.transcribeVideoVoice ? "Se pega junto al video un archivo .md con el minuto de cada frase, listo para pasarle a una IA." : "Activá primero la transcripción de la voz."}>
           <Toggle
             label="Incluir la transcripción al copiar el video"
             checked={c.includeTranscriptOnCopy}

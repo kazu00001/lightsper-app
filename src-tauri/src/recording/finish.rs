@@ -185,13 +185,6 @@ pub fn finalize_recording(app: &AppHandle, f: Finished, t0: Instant) {
         );
         return;
     }
-    let seq = copy_video(app, &out);
-    log::info!(
-        "latency: recording stop (request → clipboard ready) {} ms, {} segment(s)",
-        t0.elapsed().as_millis(),
-        segments.len()
-    );
-
     // Keep the mic copy for the transcript, drop the work folder (it is no
     // longer a pending recovery).
     let mic = f.mic_wav.as_ref().filter(|p| p.is_file()).map(|p| {
@@ -204,6 +197,24 @@ pub fn finalize_recording(app: &AppHandle, f: Finished, t0: Instant) {
     });
     let _ = std::fs::remove_dir_all(&f.dir);
 
+    // With "incluir al copiar", the video and its transcript reach the
+    // clipboard together, once the transcript is ready.
+    let attach = mic.is_some() && crate::settings::get(app).clipboard.include_transcript_on_copy;
+    let written = mic.as_ref().filter(|_| attach).and_then(|m| {
+        crate::toast::show(app, "Transcribiendo la voz del video…", crate::toast::Kind::Info);
+        write_transcript(app, &tools.ffmpeg, m, &out, f.duration_ms)
+    });
+    match &written {
+        Some((md, _)) => copy_video_with(app, &out, md),
+        None => copy_video(app, &out),
+    };
+    log::info!(
+        "latency: recording stop (request → clipboard ready) {} ms, {} segment(s), transcript {}",
+        t0.elapsed().as_millis(),
+        segments.len(),
+        written.is_some()
+    );
+
     let item = add_to_history(
         app,
         &tools.ffmpeg,
@@ -212,9 +223,66 @@ pub fn finalize_recording(app: &AppHandle, f: Finished, t0: Instant) {
         f.duration_ms,
         f.has_audio,
     );
-    if let Some(mic) = mic {
-        transcript(app, &tools.ffmpeg, &mic, &item.id, &out, seq);
-        let _ = std::fs::remove_file(&mic);
+    match (&written, &mic) {
+        (Some((_, text)), _) => {
+            let _ = media_history::set_transcript(app, &item.id, text);
+        }
+        // Not attached: transcribe in the background of this thread, as before.
+        (None, Some(m)) if !attach => {
+            if let Some((_, text)) = write_transcript(app, &tools.ffmpeg, m, &out, f.duration_ms) {
+                let _ = media_history::set_transcript(app, &item.id, &text);
+            }
+        }
+        _ => {}
+    }
+    if let Some(m) = mic {
+        let _ = std::fs::remove_file(&m);
+    }
+}
+
+/// Mic audio → timestamped `<video>.md` next to the video. Returns its path
+/// and the plain text (for the history); `None` without speech or on error
+/// (the error is shown as a toast).
+fn write_transcript(app: &AppHandle, ffmpeg: &Path, mic: &Path, video: &Path, duration_ms: u64) -> Option<(PathBuf, String)> {
+    let t0 = Instant::now();
+    let wav = crate::paths::temp_dir(app).join(format!("voice-{}.wav", uuid::Uuid::new_v4().simple()));
+    if let Err(e) = proc::run(ffmpeg, &args::wav16k_args(mic, &wav), Priority::Normal, Duration::from_secs(300)) {
+        log::warn!("transcript audio: {e}");
+        return None;
+    }
+    let r = tauri::async_runtime::block_on(crate::dictation::transcribe_path_timed(app, &wav));
+    let _ = std::fs::remove_file(&wav);
+    let segments = match r {
+        Ok(s) if !s.is_empty() => s,
+        Ok(_) => return None,
+        Err(e) => {
+            log::warn!("video transcript: {} ({:?})", e.message, e.detail);
+            crate::toast::error(app, &format!("No se pudo transcribir el video: {}", e.message));
+            return None;
+        }
+    };
+    let name = video.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let md = super::transcript::md_path(video);
+    if let Err(e) = std::fs::write(&md, super::transcript::to_markdown(&name, duration_ms, &segments)) {
+        log::warn!("transcript file: {e}");
+        return None;
+    }
+    log::info!("latency: video transcript {} segment(s) in {} ms", segments.len(), t0.elapsed().as_millis());
+    let text = segments.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" ");
+    Some((md, text))
+}
+
+/// Video + its transcript on the clipboard in one write.
+fn copy_video_with(app: &AppHandle, video: &Path, md: &Path) -> Option<u32> {
+    match crate::platform::clipboard_set_files(&[video.to_path_buf(), md.to_path_buf()], None, false) {
+        Ok(()) => {
+            crate::toast::success(app, "Video y transcripción copiados para pegar");
+            Some(crate::platform::clipboard_sequence())
+        }
+        Err(e) => {
+            log::warn!("clipboard video+transcript: {e:#}");
+            copy_video(app, video)
+        }
     }
 }
 

@@ -94,6 +94,25 @@ pub fn open_transcribe_file(app: &AppHandle) {
     window::open_recorder(app, Some("file"));
 }
 
+/// One transcribed sentence and when it starts (ms from the audio start).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Segment {
+    pub start_ms: u64,
+    pub text: String,
+}
+
+impl Segment {
+    pub fn new(start_ms: u64, text: impl Into<String>) -> Self {
+        Self { start_ms, text: text.into() }
+    }
+}
+
+/// Like `transcribe_path`, with the start time of each sentence (recording
+/// transcripts). Empty when there is no speech.
+pub async fn transcribe_path_timed(app: &AppHandle, path: &std::path::Path) -> AppResult<Vec<Segment>> {
+    session::transcribe_media_timed(app, path).await
+}
+
 /// Transcribe a media file with the configured engine (used by the
 /// recording module for "Voz de los videos"). Returns the corrected text.
 ///

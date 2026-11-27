@@ -285,3 +285,29 @@ L7 (2026-11-26): T0 done. Core + UI kit committed (8d472d2, 76db067). Dev boot o
 L8 (2026-11-26): Writers A-E finished inside their surfaces. Seam check on all features: cargo test --lib 150 passed, cargo check 0 warnings, tsc 0 errors, vitest 111 passed (17 files), vite build OK. Core fixes from writer reports: monitor-name cache, onSelf() for window-targeted events, settings section via URL on first open, custom background dir re-allowed at startup (a3585dc). RDD assess: high_risk (process_boundary), 152 files / 28742 lines; consent relayed to user. Next: live run (ffmpeg 119 MB download needs user OK), latency measurements.
 
 L9 (2026-11-26, user): "Claro q se active al iniciar y se desactive al terminar" — the microphone opens when a dictation starts and closes as soon as it ends (20 s warm stream and 200 ms pre-roll removed).
+
+L10 (2026-11-26, T6 live test): Fixes from the live run.
+- ffmpeg 9 rejects input `-thread_queue_size`, so it was removed.
+- Hybrid GPU: the encoder now follows the DXGI adapter vendor; DDA works with QSV, first frame at 623 ms.
+- `platform::hide_window` now really hides raw-shown windows.
+- A tray popup blurred within 350 ms of opening refocuses instead of closing.
+- favicon data URI added.
+
+L11 (2026-11-26, user): "Sigue ese error y el de grabar también".
+- Root causes:
+  - Windows Text size 110 % (TextScaleFactor 0x6e) enlarges WebView2 content, but windows were sized without it. The tray lost its "Salir" row; the recbar lost its X button.
+  - tao hides raw-shown windows on any flag change, so the frame's click-through poller hid the frame.
+- Fix: `platform::web_px` / `text_scale` for overlay sizes, a `SetWindowRgn` ring for the frame (no poller), and recframe maps coordinates with devicePixelRatio.
+- Checks: cargo test 159 passed, vitest 111 passed, tsc clean. Live re-test pending.
+
+L12 (2026-11-26, live evidence): The tray log shows "page dpr 1.1, text 1.1", and the menu is now 374x478 (was 340x434). The text-size root cause is confirmed. The user's two test recordings started and stopped normally.
+
+L13 (2026-11-26, user, verbatim): "quiero que al terminar la grabacion y vaya a pegar el video tambien se pegue en el mismo momento la transcripcion". Also "en el que consideres mejor para darle a la IA … es una herramienta de vibecoding".
+- Design: docs/superpowers/specs/2026-11-26-recording-transcript-design.md.
+- What was built:
+  - Groq `verbose_json` and whisper.cpp `-oj` give per-sentence timestamps.
+  - `<video>.md` is written next to the video.
+  - On stop, the video and the `.md` are copied together once the transcript is ready.
+  - Copying a video from history also attaches its `.md`.
+  - Settings v2 migration turns "Voz de los videos" on.
+- Checks: cargo test 169 passed, vitest 111 passed, tsc clean. Live test pending.

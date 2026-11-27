@@ -14,7 +14,7 @@ use tokio::sync::watch;
 
 use crate::error::{AppError, AppResult};
 
-pub const SETTINGS_VERSION: u32 = 1;
+pub const SETTINGS_VERSION: u32 = 2;
 pub const EVENT_CHANGED: &str = "settings:changed";
 
 // ---------------------------------------------------------------- schema ----
@@ -246,8 +246,8 @@ impl Default for ClipboardSettings {
             clear_on_restart: false,
             max_items: 500,
             panel_color: None,
-            transcribe_video_voice: false,
-            include_transcript_on_copy: false,
+            transcribe_video_voice: true,
+            include_transcript_on_copy: true,
         }
     }
 }
@@ -415,9 +415,18 @@ pub fn parse(body: &str) -> anyhow::Result<Settings> {
     Ok(serde_json::from_value::<Settings>(migrated)?.normalized())
 }
 
-/// Version migrations. v0 (no version) → v1 is structural identity.
-fn migrate(raw: Value) -> Value {
-    // Future migrations go here, keyed on raw["version"].
+/// Version migrations, keyed on raw["version"].
+/// - v0 (no version) → v1: structural identity.
+/// - v1 → v2: the video transcript (.md attached to recordings) becomes on by
+///   default, so turn it on once for files saved before it existed.
+fn migrate(mut raw: Value) -> Value {
+    let version = raw.get("version").and_then(Value::as_u64).unwrap_or(0);
+    if version < 2 {
+        if let Some(c) = raw.get_mut("clipboard").and_then(Value::as_object_mut) {
+            c.insert("transcribeVideoVoice".into(), Value::Bool(true));
+            c.insert("includeTranscriptOnCopy".into(), Value::Bool(true));
+        }
+    }
     raw
 }
 
@@ -509,6 +518,23 @@ pub async fn rpc(app: &AppHandle, method: &str, args: Value) -> AppResult<Value>
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn video_transcript_is_attached_by_default() {
+        let s = Settings::default();
+        assert!(s.clipboard.transcribe_video_voice);
+        assert!(s.clipboard.include_transcript_on_copy);
+    }
+
+    #[test]
+    fn v1_files_get_the_video_transcript_turned_on_once() {
+        let s = parse(r#"{"version":1,"clipboard":{"transcribeVideoVoice":false,"includeTranscriptOnCopy":false}}"#).unwrap();
+        assert!(s.clipboard.transcribe_video_voice);
+        assert!(s.clipboard.include_transcript_on_copy);
+        let s = parse(r#"{"version":2,"clipboard":{"transcribeVideoVoice":false,"includeTranscriptOnCopy":false}}"#).unwrap();
+        assert!(!s.clipboard.transcribe_video_voice);
+        assert!(!s.clipboard.include_transcript_on_copy);
+    }
 
     #[test]
     fn missing_fields_take_defaults() {

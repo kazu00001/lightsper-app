@@ -837,6 +837,43 @@ pub fn retry_folder(app: &AppHandle) -> bool {
 
 /// Any media file → corrected text (recorder "Transcribir archivo" and the
 /// recording module's video voice).
+/// A 16 kHz-readable audio file → sentences with their start time (ms from
+/// the file start). Silence is not trimmed, so the times stay true.
+pub async fn transcribe_media_timed(app: &AppHandle, path: &std::path::Path) -> AppResult<Vec<super::Segment>> {
+    let cfg = crate::settings::get(app).transcription;
+    engine_ready(app, &cfg)?;
+    let p = path.to_path_buf();
+    let pcm = tokio::task::spawn_blocking(move || decode::decode_file(&p)).await.map_err(AppError::internal)??;
+    let vocab = vocab(app);
+    let rules = dict_rules(app);
+    let mut out: Vec<super::Segment> = Vec::new();
+    let mut context = String::new();
+    for r in dsp::split_all(&pcm, ChunkCfg::FILE) {
+        let offset_ms = r.start as u64 * 1000 / RATE as u64;
+        let chunk = pcm[r].to_vec();
+        if !dsp::has_speech(&chunk) {
+            continue;
+        }
+        let prompt = dict::build_prompt(vocab.as_deref(), &context, PROMPT_MAX);
+        let segs = if cfg.engine == "local" {
+            local::transcribe_timed(app, &chunk, &cfg.language, prompt.as_deref()).await?
+        } else {
+            groq::transcribe_timed(&chunk, &cfg.groq_model, &cfg.language, prompt.as_deref()).await?
+        };
+        for seg in segs {
+            let text = dict::apply_rules(dict::strip_hallucination(&seg.text).trim(), &rules);
+            let text = text.trim();
+            if text.is_empty() {
+                continue;
+            }
+            context.push(' ');
+            context.push_str(text);
+            out.push(super::Segment::new(offset_ms + seg.start_ms, text));
+        }
+    }
+    Ok(out)
+}
+
 pub async fn transcribe_media(app: &AppHandle, path: &std::path::Path) -> AppResult<String> {
     let cfg = crate::settings::get(app).transcription;
     engine_ready(app, &cfg)?;

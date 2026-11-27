@@ -177,7 +177,8 @@ pub fn copy_item(app: &AppHandle, item: &MediaItem) -> AppResult<()> {
         MediaKind::Video => {
             let s = crate::settings::get(app);
             let text = if s.clipboard.include_transcript_on_copy { item.transcript.as_deref() } else { None };
-            crate::platform::clipboard_set_files(&[path], text, false).map_err(AppError::from)?;
+            let files = crate::recording::video_clipboard_files(app, &path);
+            crate::platform::clipboard_set_files(&files, text, false).map_err(AppError::from)?;
             crate::toast::success(app, "Video copiado para pegar");
         }
     }
