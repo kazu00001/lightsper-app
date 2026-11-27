@@ -5,14 +5,15 @@ import { emit } from "@tauri-apps/api/event";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { recording } from "../shared/api";
 import { on } from "../shared/rpc";
-import { CinemaCamera, formatDuration, IconButton, Spinner } from "../shared/ui";
+import { formatDuration, IconButton, Spinner } from "../shared/ui";
 import { IconClose, IconEraser, IconPause, IconPen, IconPhoto, IconPlay, IconStop } from "./icons";
 import { elapsedNow, EVENT_PEN, EVENT_STATE, recInternal, type RecState } from "./recApi";
 
 
 
 /** Pen colors come from theme tokens (resolved to real colors for the canvas). */
-const PEN_VARS = ["--st-recording", "--st-paused", "--st-ready", "--accent"] as const;
+// Four clearly different inks (amber and paused yellow are too close to pair).
+const PEN_VARS = ["--st-recording", "--accent", "--st-ready", "--st-transcribing"] as const;
 
 function cssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "currentColor";
@@ -96,12 +97,11 @@ export function RecBar() {
   if (finishing) status = "Guardando…";
   else if (s.escArmed) status = "Escape otra vez para terminar";
   else if (starting) status = "Iniciando…";
-  else if (paused) status = "En pausa";
 
   return (
     <div className="rb" ref={root} data-phase={s.phase}>
       <div className="rb__time" aria-live="polite">
-        <CinemaCamera size={22} recording={s.phase === "recording" && !starting} />
+        <span className={`rb__onair ${s.phase === "recording" && !starting ? "is-on" : ""}`}>{paused ? "En pausa" : "Grabando"}</span>
         <span className={`rb__clock ${paused ? "is-paused" : ""}`}>{formatDuration(elapsed)}</span>
       </div>
 

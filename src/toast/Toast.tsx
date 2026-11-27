@@ -3,7 +3,6 @@
 // `toast:show`, and hides it at durationMs + 260 ms; the exit fade (200 ms)
 // fits inside that window. Compositor-only animation (opacity/transform).
 
-import { Check, CircleAlert, Info } from "lucide-react";
 import { useEffect, useState } from "react";
 import { on } from "../shared/rpc";
 
@@ -13,12 +12,6 @@ export interface ToastPayload {
   kind: "success" | "info" | "error";
   durationMs: number;
 }
-
-const ICON = {
-  success: <Check size={17} strokeWidth={2.6} />,
-  info: <Info size={17} />,
-  error: <CircleAlert size={17} />,
-};
 
 export function Toast() {
   const [toast, setToast] = useState<ToastPayload | null>(null);
@@ -43,7 +36,7 @@ export function Toast() {
   return (
     <div className="toast-stage" aria-live={toast.kind === "error" ? "assertive" : "polite"}>
       <div key={toast.id} className={`toast toast--${toast.kind} ${leaving ? "is-leaving" : ""}`} role="status">
-        <span className="toast__icon">{ICON[toast.kind] ?? ICON.info}</span>
+        <span className="toast__lamp" aria-hidden />
         <span className="toast__text" title={toast.text}>
           {toast.text}
         </span>

@@ -26,6 +26,9 @@ body {
   inset: -3px;
   border: 2px solid var(--st-recording);
   border-radius: 3px;
+  /* Outer glow only: an outer shadow never paints inside its box, so it
+     stays out of the recorded area. */
+  box-shadow: 0 0 8px rgba(255, 77, 61, 0.55);
   pointer-events: none;
 }
 
@@ -90,7 +93,7 @@ body {
   height: 9px;
   border-radius: 50%;
   background: var(--st-recording);
-  box-shadow: 0 0 0 2px var(--bg);
+  box-shadow: 0 0 0 2px #2a231e, 0 0 6px rgba(255, 77, 61, 0.7);
 }
 .rf-grip--nw {
   left: -13px;
@@ -124,7 +127,8 @@ body {
   padding: 0;
   border: 0;
   border-radius: 6px;
-  background: var(--st-recording);
+  background: linear-gradient(180deg, #ff6a5a, #e5392a);
+  box-shadow: 0 0 0 1px #2a231e;
   pointer-events: auto;
   cursor: move;
   display: grid;
@@ -134,19 +138,23 @@ body {
   width: 22px;
   height: 2px;
   border-radius: 1px;
-  background: var(--bg);
-  opacity: 0.8;
+  background: #2a0d08;
+  opacity: 0.7;
 }
 
 .rf-size {
   position: absolute;
   left: 0;
   top: calc(100% + 8px);
-  padding: 2px 8px;
+  padding: 1px 8px;
   border-radius: var(--r-xs);
-  background: var(--surface);
+  background: var(--well);
+  border: 1px solid var(--panel-border);
   color: var(--text);
-  font-size: var(--fs-xs);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
