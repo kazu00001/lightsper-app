@@ -53,3 +53,8 @@ pub fn is_busy(_app: &AppHandle) -> bool {
 pub async fn rpc(_app: &AppHandle, _window: &WebviewWindow, method: &str, _args: Value) -> AppResult<Value> {
     Err(AppError::unknown_method("recording", method))
 }
+
+/// Files to copy for a video: the video, plus its transcript when enabled.
+pub fn video_clipboard_files(_app: &AppHandle, video: &std::path::Path) -> Vec<PathBuf> {
+    vec![video.to_path_buf()]
+}

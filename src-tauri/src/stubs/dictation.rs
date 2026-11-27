@@ -35,6 +35,24 @@ pub async fn transcribe_path(_app: &AppHandle, _path: &std::path::Path) -> AppRe
     Err(AppError::new("unavailable", "El dictado no está disponible en esta compilación."))
 }
 
+/// One transcribed sentence and when it starts (ms from the audio start).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Segment {
+    pub start_ms: u64,
+    pub text: String,
+}
+
+impl Segment {
+    pub fn new(start_ms: u64, text: impl Into<String>) -> Self {
+        Self { start_ms, text: text.into() }
+    }
+}
+
+/// Like `transcribe_path`, with the start time of each sentence.
+pub async fn transcribe_path_timed(_app: &AppHandle, _path: &std::path::Path) -> AppResult<Vec<Segment>> {
+    Err(AppError::new("unavailable", "El dictado no está disponible en esta compilación."))
+}
+
 pub async fn rpc(_app: &AppHandle, _window: &WebviewWindow, method: &str, _args: Value) -> AppResult<Value> {
     Err(AppError::unknown_method("dictation", method))
 }

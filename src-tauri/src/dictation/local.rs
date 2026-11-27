@@ -103,6 +103,31 @@ pub fn cli_args(model: &Path, wav: &Path, out_base: &Path, language: &str, promp
     a
 }
 
+/// Same run, JSON output with per-segment offsets (`<out_base>.json`).
+pub fn cli_args_timed(model: &Path, wav: &Path, out_base: &Path, language: &str, prompt: Option<&str>, threads: usize) -> Vec<String> {
+    cli_args(model, wav, out_base, language, prompt, threads)
+        .into_iter()
+        .filter(|a| a != "-nt")
+        .map(|a| if a == "-otxt" { "-oj".to_string() } else { a })
+        .collect()
+}
+
+/// whisper.cpp `-oj` output → sentences with their start time, without
+/// non-speech markers.
+pub fn parse_json_segments(body: &str) -> AppResult<Vec<super::Segment>> {
+    let bad = || AppError::new("local_failed", "El motor local devolvió algo inesperado. Reintentá.");
+    let v: serde_json::Value = serde_json::from_str(body).map_err(|e| bad().with_detail(e.to_string()))?;
+    let items = v.get("transcription").and_then(|t| t.as_array()).ok_or_else(bad)?;
+    Ok(items
+        .iter()
+        .filter_map(|it| {
+            let from = it.get("offsets")?.get("from")?.as_u64()?;
+            let text = parse_output(it.get("text")?.as_str()?);
+            (!text.is_empty()).then(|| super::Segment::new(from, text))
+        })
+        .collect())
+}
+
 /// whisper.cpp text output → one paragraph, without non-speech markers.
 pub fn parse_output(txt: &str) -> String {
     let re = regex::Regex::new(r"\[(?:BLANK_AUDIO|MUSIC|NO_SPEECH|SILENCE)\]|\((?:música|music|silencio)\)").expect("regex");
@@ -331,7 +356,14 @@ pub fn missing() -> AppError {
 }
 
 /// Transcribe 16 kHz samples with whisper-cli.
-pub async fn transcribe(app: &AppHandle, samples16k: &[f32], language: &str, prompt: Option<&str>) -> AppResult<String> {
+/// Run whisper-cli on `samples16k` with the args `make_args` builds, and
+/// return the body of `<out_base>.<ext>`.
+async fn run_cli(
+    app: &AppHandle,
+    samples16k: &[f32],
+    make_args: impl FnOnce(&Path, &Path, &Path, usize) -> Vec<String>,
+    ext: &str,
+) -> AppResult<String> {
     let id = crate::settings::get(app).transcription.local_model;
     if !is_installed(app, &id) {
         return Err(missing());
@@ -344,7 +376,7 @@ pub async fn transcribe(app: &AppHandle, samples16k: &[f32], language: &str, pro
     tokio::fs::write(&wav, super::dsp::wav_bytes(samples16k)).await?;
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
     let mut cmd = tokio::process::Command::new(cli_path(app));
-    cmd.args(cli_args(&model, &wav, &out_base, language, prompt, threads))
+    cmd.args(make_args(&model, &wav, &out_base, threads))
         .current_dir(bin_dir(app))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -363,7 +395,7 @@ pub async fn transcribe(app: &AppHandle, samples16k: &[f32], language: &str, pro
         .map_err(|e| AppError::new("local_failed", "No se pudo iniciar el motor local. Reinstalalo en Configuración.").with_detail(e.to_string()));
     let _ = tokio::fs::remove_file(&wav).await;
     let output = output?;
-    let txt_path = out_base.with_extension("txt");
+    let txt_path = out_base.with_extension(ext);
     let txt = tokio::fs::read_to_string(&txt_path).await.unwrap_or_default();
     let _ = tokio::fs::remove_file(&txt_path).await;
     if !output.status.success() {
@@ -378,7 +410,18 @@ pub async fn transcribe(app: &AppHandle, samples16k: &[f32], language: &str, pro
         return Err(AppError::new("local_failed", "El motor local falló. Reintentá o reinstalá el modelo.").with_detail(err));
     }
     log::info!("whisper.cpp: {:.1}s audio in {} ms", secs, t0.elapsed().as_millis());
+    Ok(txt)
+}
+
+pub async fn transcribe(app: &AppHandle, samples16k: &[f32], language: &str, prompt: Option<&str>) -> AppResult<String> {
+    let txt = run_cli(app, samples16k, |m, w, o, t| cli_args(m, w, o, language, prompt, t), "txt").await?;
     Ok(parse_output(&txt))
+}
+
+/// Like `transcribe`, with the start time of each sentence (ms).
+pub async fn transcribe_timed(app: &AppHandle, samples16k: &[f32], language: &str, prompt: Option<&str>) -> AppResult<Vec<super::Segment>> {
+    let json = run_cli(app, samples16k, |m, w, o, t| cli_args_timed(m, w, o, language, prompt, t), "json").await?;
+    parse_json_segments(&json)
 }
 
 #[cfg(test)]
@@ -416,6 +459,27 @@ mod tests {
         assert!(!a.iter().any(|x| x == "--prompt"));
         let t = a.iter().position(|x| x == "-t").unwrap();
         assert_eq!(a[t + 1], "16");
+    }
+
+    #[test]
+    fn timed_cli_args_output_json_with_timestamps() {
+        let a = cli_args_timed(Path::new("m.bin"), Path::new("a.wav"), Path::new("out"), "es", None, 6);
+        assert!(a.iter().any(|x| x == "-oj"), "missing -oj");
+        for flag in ["-nt", "-otxt"] {
+            assert!(!a.iter().any(|x| x == flag), "unexpected {flag}");
+        }
+        let of = a.iter().position(|x| x == "-of").unwrap();
+        assert_eq!(a[of + 1], "out");
+    }
+
+    #[test]
+    fn whisper_json_becomes_segments_without_markers() {
+        let body = r#"{"result":{"language":"es"},"transcription":[
+            {"timestamps":{"from":"00:00:00,000","to":"00:00:02,000"},"offsets":{"from":0,"to":2000},"text":" Hola."},
+            {"timestamps":{"from":"00:00:02,000","to":"00:00:04,000"},"offsets":{"from":2000,"to":4000},"text":" [BLANK_AUDIO]"},
+            {"timestamps":{"from":"00:00:04,000","to":"00:00:09,000"},"offsets":{"from":4000,"to":9000},"text":" Abro el menú."}]}"#;
+        let s = parse_json_segments(body).unwrap();
+        assert_eq!(s, vec![super::super::Segment::new(0, "Hola."), super::super::Segment::new(4000, "Abro el menú.")]);
     }
 
     #[test]

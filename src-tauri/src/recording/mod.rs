@@ -25,9 +25,21 @@ mod ring;
 mod segment;
 mod session;
 mod tools;
+mod transcript;
 mod trim;
 mod trim_plan;
 mod ui;
+
+/// Files to copy for a video: the video, plus its transcript (`.md` next to
+/// it) when "incluir al copiar" is on and the file exists.
+pub fn video_clipboard_files(app: &tauri::AppHandle, video: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut files = vec![video.to_path_buf()];
+    let md = transcript::md_path(video);
+    if crate::settings::get(app).clipboard.include_transcript_on_copy && md.is_file() {
+        files.push(md);
+    }
+    files
+}
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};

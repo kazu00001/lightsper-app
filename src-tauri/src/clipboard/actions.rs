@@ -51,7 +51,10 @@ fn write_item(app: &AppHandle, row: &ClipRow) -> AppResult<&'static str> {
             platform::clipboard_set_image(&bmp, false).map(|_| "Copiado")
         }
         "video" => {
-            let paths = existing_paths(row)?;
+            let paths: Vec<_> = existing_paths(row)?
+                .iter()
+                .flat_map(|p| crate::recording::video_clipboard_files(app, p))
+                .collect();
             let with_text = settings::get(app).clipboard.include_transcript_on_copy;
             let text = if with_text {
                 row.transcript.as_deref()
