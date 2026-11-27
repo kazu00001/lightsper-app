@@ -46,7 +46,7 @@ pub fn open(app: &AppHandle) {
     if fresh {
         // First open: dock to the right edge of the monitor under the cursor.
         if let Some(m) = platform::monitor_under_cursor() {
-            let (pw, ph) = ((W * m.scale) as i32, (H * m.scale) as i32);
+            let (pw, ph) = (platform::web_px(W, m.scale), platform::web_px(H, m.scale));
             let margin = (16.0 * m.scale) as i32;
             let x = m.work.right() - pw - margin;
             let y = m.work.y + (m.work.h - ph) / 2;

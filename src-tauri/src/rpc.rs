@@ -213,9 +213,11 @@ async fn app_rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
             #[derive(Deserialize)]
             struct A {
                 height: f64,
+                #[serde(default)]
+                dpr: Option<f64>,
             }
             let a: A = args(a)?;
-            tray::set_menu_height(app, a.height);
+            tray::set_menu_height(app, a.height, a.dpr);
             ok(true)
         }
         "trayHide" => {

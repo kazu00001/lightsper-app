@@ -70,8 +70,27 @@ pub struct Segment {
 /// Grab + encode attempts, best first. A failure before the first frame moves
 /// to the next one: DXGI with the probed encoder, GDI with it, then the CPU
 /// encoder with each grabber.
+#[cfg(test)]
 pub fn attempts(
     dda: Option<(u32, u32, Rect)>,
+    area: Rect,
+    out: (u32, u32),
+    fps: u32,
+    cursor: bool,
+    enc: Encoder,
+    prefer_gdi: bool,
+) -> Vec<Attempt> {
+    attempts_with(dda, None, area, out, fps, cursor, enc, prefer_gdi)
+}
+
+/// Like [`attempts`], with `native` = the hardware encoder of the GPU that
+/// drives the monitor. A D3D11 device on one GPU cannot feed another GPU's
+/// encoder (hybrid laptops: Intel screen + NVIDIA probe), so DXGI capture is
+/// paired with `native` and the probed encoder is tried with GDI only.
+#[allow(clippy::too_many_arguments)]
+pub fn attempts_with(
+    dda: Option<(u32, u32, Rect)>,
+    native: Option<Encoder>,
     area: Rect,
     out: (u32, u32),
     fps: u32,
@@ -106,13 +125,20 @@ pub fn attempts(
     if enc != Encoder::X264 {
         encs.push(Encoder::X264);
     }
-    let mut v = Vec::new();
+    let mut v: Vec<Attempt> = Vec::new();
     for e in encs {
         for g in &grabbers {
-            v.push(Attempt {
-                video: g.clone(),
-                encoder: e,
-            });
+            let encoder = match (g.grabber, native) {
+                // DXGI + hardware encoder: only the monitor GPU's own encoder.
+                (Grabber::Dda { .. }, Some(n)) if e.is_hardware() => n,
+                _ => e,
+            };
+            if !v.iter().any(|a| a.video.grabber == g.grabber && a.encoder == encoder) {
+                v.push(Attempt {
+                    video: g.clone(),
+                    encoder,
+                });
+            }
         }
     }
     v
@@ -405,6 +431,31 @@ mod tests {
         // DXGI offsets are relative to the output; GDI uses desktop coords.
         assert_eq!((a[0].video.x, a[0].video.y, a[0].video.w), (80, 100, 800));
         assert_eq!((a[1].video.x, a[1].video.y), (2000, 100));
+    }
+
+    /// Hybrid laptop: the screen hangs off the Intel GPU, the probe picked
+    /// NVENC. ddagrab on the Intel adapter + NVENC always fails ("no encode
+    /// device"), so DXGI pairs with the adapter's own encoder (QSV) and NVENC
+    /// is only tried with GDI.
+    #[test]
+    fn hybrid_gpu_pairs_dxgi_with_the_monitor_adapter_encoder() {
+        let mon = Rect::new(0, 0, 1920, 1080);
+        let a = attempts_with(Some((0, 0, mon)), Some(Encoder::Qsv), mon, (1920, 1080), 30, true, Encoder::Nvenc, false);
+        let kinds: Vec<_> = a.iter().map(|x| (x.video.grabber, x.encoder)).collect();
+        let dda = Grabber::Dda { adapter: 0, output: 0 };
+        assert_eq!(
+            kinds,
+            vec![(dda, Encoder::Qsv), (Grabber::Gdi, Encoder::Nvenc), (dda, Encoder::X264), (Grabber::Gdi, Encoder::X264)]
+        );
+    }
+
+    #[test]
+    fn same_vendor_keeps_the_probed_order() {
+        let mon = Rect::new(0, 0, 1920, 1080);
+        let a = attempts_with(Some((0, 0, mon)), Some(Encoder::Nvenc), mon, (1920, 1080), 30, true, Encoder::Nvenc, false);
+        let b = attempts(Some((0, 0, mon)), mon, (1920, 1080), 30, true, Encoder::Nvenc, false);
+        let k = |v: &[Attempt]| v.iter().map(|x| (x.video.grabber, x.encoder)).collect::<Vec<_>>();
+        assert_eq!(k(&a), k(&b));
     }
 
     #[test]

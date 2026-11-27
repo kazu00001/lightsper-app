@@ -53,8 +53,8 @@ pub fn show(app: &AppHandle, text: &str, kind: Kind) {
     let id = GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let duration_ms = if matches!(kind, Kind::Error) { 3200 } else { 1600 };
     if let Some(m) = platform::monitor_under_cursor() {
-        let pw = (W * m.scale) as i32;
-        let ph = (H * m.scale) as i32;
+        let pw = platform::web_px(W, m.scale);
+        let ph = platform::web_px(H, m.scale);
         let x = m.work.x + (m.work.w - pw) / 2;
         let y = m.work.bottom() - ph - (28.0 * m.scale) as i32;
         platform::set_window_rect(&w, Rect::new(x, y, pw, ph));
@@ -67,7 +67,7 @@ pub fn show(app: &AppHandle, text: &str, kind: Kind) {
         tokio::time::sleep(std::time::Duration::from_millis(duration_ms + 260)).await;
         if GEN.load(Ordering::SeqCst) == id {
             if let Some(w) = app.get_webview_window(LABEL) {
-                let _ = w.hide();
+                crate::platform::hide_window(&w);
             }
         }
     });

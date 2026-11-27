@@ -67,6 +67,8 @@ pub(super) struct Session {
     pub draw_mode: bool,
     pub esc: EscDetector,
     pub dda: Option<(u32, u32, Rect)>,
+    /// Hardware encoder of the GPU that drives the monitor (pairs with DXGI).
+    pub native: Option<super::encoder::Encoder>,
     pub prefer_gdi: bool,
     pub mic_tee: Option<WavTee>,
     pub mic_wav: Option<PathBuf>,
@@ -148,8 +150,9 @@ impl Session {
         self.manifest.segments.push(name);
         let _ = self.manifest.save(&self.dir);
         let rect = self.rect.even();
-        let attempts = segment::attempts(
+        let attempts = segment::attempts_with(
             self.dda,
+            self.native,
             rect,
             self.out_size,
             self.fps,
@@ -333,7 +336,9 @@ pub fn start_with(app: &AppHandle, target: StartTarget) {
         segments: Vec::new(),
     };
     let outputs = super::dxgi_outputs();
-    let dda = dxgi::find_output(&outputs, &monitor.id).map(|o| (o.adapter, o.output, o.rect));
+    let found = dxgi::find_output(&outputs, &monitor.id);
+    let dda = found.map(|o| (o.adapter, o.output, o.rect));
+    let native = found.and_then(|o| super::encoder::for_vendor(o.vendor));
     if dda.is_none() {
         log::info!("recording: {} has no DXGI output; using GDI", monitor.id);
     }
@@ -358,6 +363,7 @@ pub fn start_with(app: &AppHandle, target: StartTarget) {
         draw_mode: false,
         esc: EscDetector::default(),
         dda,
+        native,
         prefer_gdi: false,
         mic_tee,
         mic_wav,

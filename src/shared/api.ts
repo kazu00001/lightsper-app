@@ -46,7 +46,7 @@ export const app = {
   openPath: (path: string) => call<boolean>("app", "openPath", { path }),
   revealPath: (path: string) => call<boolean>("app", "revealPath", { path }),
   setAutostart: (enabled: boolean) => call<boolean>("app", "setAutostart", { enabled }),
-  trayResize: (height: number) => call<boolean>("app", "trayResize", { height }),
+  trayResize: (height: number, dpr?: number) => call<boolean>("app", "trayResize", { height, dpr }),
   trayHide: () => call<boolean>("app", "trayHide"),
   toast: (text: string, kind: "success" | "info" | "error" = "success") => call<boolean>("app", "toast", { text, kind }),
   monitors: () => call<MonitorInfo[]>("app", "monitors"),

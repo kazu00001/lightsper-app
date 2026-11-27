@@ -342,7 +342,7 @@ pub async fn rpc(
                 active: bool,
             }
             let x: A = parse_args(a)?;
-            ui::set_dragging(x.active);
+            ui::set_dragging(app, x.active);
             ok(true)
         }
         "barSize" => {

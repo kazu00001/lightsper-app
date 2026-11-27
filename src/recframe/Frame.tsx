@@ -56,7 +56,7 @@ export function Frame() {
     if (!info?.drawMode) clearCanvas();
   }, [info?.drawMode]);
 
-  const area = info ? (local ?? toCss(info.rect, info.monitor, info.scale)) : null;
+  const area = info ? (local ?? toCss(info.rect, info.monitor, window.devicePixelRatio || info.scale)) : null;
 
   // Keep the canvas backing store in device pixels.
   useEffect(() => {
@@ -73,8 +73,10 @@ export function Frame() {
 
   if (!info || !info.visible || !area) return null;
 
-  const bounds: Rect = { x: 0, y: 0, w: info.monitor.w / info.scale, h: info.monitor.h / info.scale };
-  const minCss = MIN_AREA / info.scale;
+  const px = window.devicePixelRatio || info.scale;
+
+  const bounds: Rect = { x: 0, y: 0, w: info.monitor.w / px, h: info.monitor.h / px };
+  const minCss = MIN_AREA / px;
 
   const onGripDown = (handle: Handle) => (e: RPointerEvent) => {
     if (info.drawMode) return;
@@ -96,7 +98,7 @@ export function Frame() {
     drag.current = null;
     const next = dragRect(d.start, d.handle, e.clientX - d.startX, e.clientY - d.startY, bounds, minCss);
     void recInternal.frameInteract(false).catch(() => {});
-    void recording.moveArea(toPhysical(next, info.monitor, info.scale)).catch(() => setLocal(null));
+    void recording.moveArea(toPhysical(next, info.monitor, px)).catch(() => setLocal(null));
   };
 
   const grip = (h: Handle) => ({
@@ -161,7 +163,7 @@ export function Frame() {
           ))}
           {local && (
             <span className="rf-size">
-              {Math.round(local.w * info.scale)} × {Math.round(local.h * info.scale)}
+              {Math.round(local.w * px)} × {Math.round(local.h * px)}
             </span>
           )}
         </div>

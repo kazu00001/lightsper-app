@@ -55,7 +55,7 @@ fn anchor(app: &AppHandle) -> (i32, i32, f64) {
 
 fn rect_for(ax: i32, ay: i32, scale: f64) -> Rect {
     let (w, h) = *SIZE.lock();
-    let (pw, ph) = ((w * scale).round() as i32, (h * scale).round() as i32);
+    let (pw, ph) = (platform::web_px(w, scale), platform::web_px(h, scale));
     Rect::new(ax - pw / 2, ay - ph, pw, ph)
 }
 
@@ -76,7 +76,7 @@ pub fn show_folder(app: &AppHandle) {
 
 pub fn hide_folder(app: &AppHandle) {
     if let Some(w) = folder(app) {
-        let _ = w.hide();
+        crate::platform::hide_window(&w);
     }
 }
 

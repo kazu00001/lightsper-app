@@ -42,6 +42,15 @@ pub fn focus_window(_h: isize) -> bool {
 }
 pub fn set_no_activate<R: Runtime>(_w: &WebviewWindow<R>, _on: bool) {}
 pub fn set_tool_window<R: Runtime>(_w: &WebviewWindow<R>) {}
+pub fn text_scale() -> f64 {
+    1.0
+}
+pub fn set_window_region<R: Runtime>(w: &WebviewWindow<R>, r: super::Region) {
+    let _ = w.set_ignore_cursor_events(!matches!(r, super::Region::Full));
+}
+pub fn hide_window<R: Runtime>(w: &WebviewWindow<R>) {
+    let _ = w.hide();
+}
 pub fn show_no_activate<R: Runtime>(w: &WebviewWindow<R>) {
     let _ = w.show();
 }

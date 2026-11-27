@@ -42,6 +42,16 @@ impl Encoder {
     }
 }
 
+/// Hardware encoder of a GPU by its PCI vendor id (DXGI `VendorId`).
+pub fn for_vendor(vendor: u32) -> Option<Encoder> {
+    match vendor {
+        0x10DE => Some(Encoder::Nvenc),
+        0x8086 => Some(Encoder::Qsv),
+        0x1002 | 0x1022 => Some(Encoder::Amf),
+        _ => None,
+    }
+}
+
 /// First GPU encoder whose test encode succeeded, in fallback order; the CPU
 /// encoder (always available in the bundled ffmpeg) when none did.
 pub fn pick(mut works: impl FnMut(Encoder) -> bool) -> Encoder {
@@ -55,6 +65,14 @@ pub fn pick(mut works: impl FnMut(Encoder) -> bool) -> Encoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vendor_maps_to_its_own_encoder() {
+        assert_eq!(for_vendor(0x10DE), Some(Encoder::Nvenc));
+        assert_eq!(for_vendor(0x8086), Some(Encoder::Qsv));
+        assert_eq!(for_vendor(0x1002), Some(Encoder::Amf));
+        assert_eq!(for_vendor(0x1414), None); // Microsoft Basic Render Driver
+    }
 
     #[test]
     fn gpu_first_cpu_last() {

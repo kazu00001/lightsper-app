@@ -46,6 +46,7 @@ export function TrayMenu() {
   const rootRef = useRef<HTMLDivElement>(null);
   const noteTimer = useRef(0);
   const lastHeight = useRef(0);
+  const reportHeight = useRef<(() => void) | null>(null);
 
   // Prewarm: fetch once while hidden, then stay live through events.
   useEffect(() => {
@@ -62,6 +63,10 @@ export function TrayMenu() {
       onSelf("popup:opened", () => {
         const t0 = performance.now();
         setActive(-1);
+        // Re-send the height on every open: the window may have moved to a
+        // monitor with another scale since the last report.
+        lastHeight.current = 0;
+        reportHeight.current?.();
         rootRef.current?.focus({ preventScroll: true });
         const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         if (!reduce) {
@@ -88,9 +93,10 @@ export function TrayMenu() {
       const h = Math.ceil(el.getBoundingClientRect().height);
       if (h > 0 && h !== lastHeight.current) {
         lastHeight.current = h;
-        void app.trayResize(h).catch(() => {});
+        void app.trayResize(h, window.devicePixelRatio).catch(() => {});
       }
     };
+    reportHeight.current = report;
     report();
     const ro = new ResizeObserver(report);
     ro.observe(el);

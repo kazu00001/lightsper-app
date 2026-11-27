@@ -67,6 +67,6 @@ pub fn park(w: &WebviewWindow, monitor: Rect) {
 /// only a show (no move across DPI boundaries on the hotkey path).
 /// Must run on the main thread (hide is then synchronous).
 pub fn hide_and_rehome(w: &WebviewWindow, monitor: Rect) {
-    let _ = w.hide();
+    crate::platform::hide_window(&w);
     place(w, monitor);
 }
