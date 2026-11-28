@@ -14,6 +14,7 @@
   color: var(--text);
   border: 1px solid var(--panel-border);
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.07);
+  overflow: hidden;
 }
 [data-custom-bg="true"] .sh {
   /* Keep text readable over a custom image. */
@@ -21,11 +22,12 @@
 }
 
 .sh-head {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 2px;
-  height: 46px;
-  padding: 0 8px 0 12px;
+  gap: 4px;
+  height: 48px;
+  padding: 0 10px 0 12px;
   border-bottom: 1px solid var(--line);
 }
 .sh-title {
@@ -33,47 +35,56 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   font-family: var(--font-display);
   font-size: var(--fs-xl);
   font-weight: 800;
   letter-spacing: 0.02em;
   line-height: 1;
+  white-space: nowrap;
   color: var(--text);
 }
 .sh-title svg {
   flex: none;
+  width: 18px;
+  height: 18px;
   color: var(--accent);
   pointer-events: none;
-  transition: filter var(--dur);
+  transition: filter var(--dur) var(--ease-out);
 }
 .sh.is-over .sh-title svg {
   filter: drop-shadow(0 0 5px rgba(255, 181, 71, 0.7));
 }
 /* Item count: an amber readout in a small well. */
 .sh-count {
-  min-width: 22px;
+  flex: none;
+  min-width: 24px;
   padding: 0 7px;
   border-radius: 999px;
   border: 1px solid var(--panel-border);
   background: var(--well);
   box-shadow: var(--well-shadow);
   color: var(--accent);
+  font-family: var(--font);
   font-size: var(--fs-s);
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   line-height: 20px;
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+.sh-head > .ct-icon-btn {
+  flex: none;
 }
 
 .sh-list {
   flex: 1;
   min-height: 0;
   margin: 0;
-  padding: 8px;
+  padding: 8px 4px;
   list-style: none;
   overflow-y: auto;
+  overflow-x: hidden;
   scrollbar-width: thin;
   scrollbar-color: var(--key-border) transparent;
 }
@@ -85,8 +96,10 @@
   padding: 0 6px 0 8px;
   border-radius: var(--r-s);
   cursor: grab;
+  transition: background-color var(--dur-fast) var(--ease-out);
 }
-.sh-item:hover {
+.sh-item:hover,
+.sh-item:focus-within {
   background: var(--raised);
   box-shadow: inset 0 0 0 1px var(--key-border);
 }
@@ -122,15 +135,16 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: var(--fs-s);
+  font-size: var(--fs-m);
   font-weight: 500;
+  line-height: 18px;
 }
 .sh-actions {
   flex: none;
   display: flex;
   gap: 2px;
   opacity: 0;
-  transition: opacity var(--dur-fast);
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 .sh-item:hover .sh-actions,
 .sh-item:focus-within .sh-actions {
@@ -141,6 +155,9 @@
   background: var(--key-hover);
   box-shadow: inset 0 0 0 1px var(--key-border), 0 1px 0 var(--key-drop);
 }
+.sh-actions .ct-icon-btn:active {
+  box-shadow: inset 0 0 0 1px var(--key-border);
+}
 .sh-actions .ct-icon-btn.is-danger:hover {
   background: var(--danger-soft);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent);
@@ -148,15 +165,19 @@
 
 .sh-empty {
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 0 28px 20px;
+  padding: 12px 24px 20px;
+  overflow: hidden;
   text-align: center;
   font-size: var(--fs-s);
-  color: var(--text-3);
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--text-2);
 }
 .sh-empty strong {
   color: var(--text);
@@ -166,40 +187,62 @@
   letter-spacing: 0.02em;
   line-height: 1.15;
 }
+.sh-empty > span:last-child {
+  max-width: 260px;
+}
 /* The drop well. */
 .sh-drop {
+  flex: none;
   display: grid;
   place-items: center;
   width: 72px;
   height: 72px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
   border: 1.5px dashed var(--key-border);
   border-radius: var(--r-l);
   background: var(--well);
   box-shadow: var(--well-shadow);
   color: var(--accent);
 }
+.sh-drop svg {
+  width: 24px;
+  height: 24px;
+}
+/* Short shelf (near the 240 px minimum): drop the well, keep the words. */
+@media (max-height: 300px) {
+  .sh-drop {
+    display: none;
+  }
+}
 
 .sh-foot {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
   height: 40px;
-  padding: 0 8px 0 12px;
+  padding: 0 10px 0 12px;
   border-top: 1px solid var(--line);
   background: color-mix(in srgb, var(--well) 40%, transparent);
   font-size: var(--fs-xs);
+  font-weight: 500;
   color: var(--text-3);
+}
+.sh-foot > :last-child:not(:first-child) {
+  flex: none;
 }
 .sh-hint,
 .sh-error {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .sh-error {
   color: var(--danger);
+  font-size: var(--fs-s);
   font-weight: 600;
 }
 
@@ -234,6 +277,7 @@
   .sh-overlay {
     animation: none;
   }
+  .sh-item,
   .sh-actions,
   .sh-title svg {
     transition: none;
