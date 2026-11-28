@@ -1,6 +1,6 @@
 /* Trimmer window, Estudio look: a walnut console with the video in a well,
    display-type readouts and amber trim handles. Opaque window; colors from
-   theme tokens. */
+   theme tokens. Sized 920×640, minimum 640×480. */
 
 .tr {
   display: flex;
@@ -11,14 +11,19 @@
 
 .tr__bar {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 10px;
-  height: 46px;
-  padding: 0 8px 0 14px;
+  height: 48px;
+  padding: 0 8px 0 16px;
   border-bottom: 1px solid var(--panel-border);
   background: var(--panel);
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.07);
   color: var(--accent);
+}
+
+.tr__bar > svg {
+  flex: none;
 }
 
 .tr__title {
@@ -30,6 +35,7 @@
 }
 
 .tr__title strong {
+  flex: none;
   color: var(--text);
   font-family: var(--font-display);
   font-size: var(--fs-xl);
@@ -40,11 +46,13 @@
 }
 
 .tr__title span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--fs-s);
   color: var(--text-3);
+  font-size: var(--fs-s);
+  font-weight: 500;
 }
 
 /* The video sits in a recessed well. */
@@ -53,7 +61,7 @@
   min-height: 0;
   display: grid;
   place-items: center;
-  padding: 14px;
+  padding: 16px;
   background: var(--well);
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45);
 }
@@ -68,11 +76,41 @@
   cursor: pointer;
 }
 
+/* Loading and error states in the well: a lamp or spinner, a title, a hint. */
+.tr__state {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: 360px;
+  text-align: center;
+  animation: tr-fade var(--dur) var(--ease-out) both;
+}
+.tr__state .tr__state-title {
+  margin: 4px 0 0;
+  color: var(--text);
+  font-size: var(--fs-m);
+  font-weight: 600;
+}
+.tr__state-hint {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-s);
+  font-weight: 500;
+}
+.tr__state-lamp {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--st-recording);
+  box-shadow: var(--glow-red);
+}
+
 .tr__controls {
   display: flex;
+  flex: none;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 16px 14px;
+  gap: 12px;
+  padding: 12px 16px 16px;
   border-top: 1px solid var(--panel-border);
   background: var(--panel);
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.07);
@@ -82,22 +120,30 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 34px;
+  min-width: 0;
+  min-height: 36px;
+}
+
+.tr__row > .ct-btn {
+  flex: none;
 }
 
 /* Play/pause: a square key with relief. */
 .tr__row > .ct-icon-btn--m {
+  flex: none;
   width: 36px;
   height: 36px;
   border: 1px solid var(--key-border);
-  border-radius: 10px;
+  border-radius: var(--r-s);
   background: var(--key);
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.08), 0 2px 0 var(--key-drop);
-  color: #e9dccb;
+  color: var(--text);
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 .tr__row > .ct-icon-btn--m:hover:not(:disabled) {
   background: var(--key-hover);
-  color: var(--text);
 }
 .tr__row > .ct-icon-btn--m:active:not(:disabled) {
   transform: translateY(2px);
@@ -106,62 +152,80 @@
 
 .tr__spacer {
   flex: 1;
+  min-width: 0;
 }
 
 /* Timer readout. */
 .tr__time {
+  flex: none;
   margin-left: 4px;
+  color: var(--text);
   font-family: var(--font-display);
   font-size: 24px;
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-  color: #f6eada;
+  white-space: nowrap;
 }
 
 .tr__time span {
+  color: var(--text-3);
   font-size: 17px;
   font-weight: 600;
-  color: var(--text-3);
 }
 
 .tr__len,
 .tr__mark {
+  flex: none;
   font-family: var(--font-display);
   font-variant-numeric: tabular-nums;
   font-weight: 700;
   letter-spacing: 0.03em;
+  white-space: nowrap;
 }
 
 .tr__len {
-  font-size: 17px;
   color: var(--accent);
+  font-size: 17px;
 }
 
-/* In/out marks: small display plates in a well. */
+/* In/out marks: small display plates in a well, as tall as the buttons. */
 .tr__mark {
-  min-width: 56px;
-  padding: 3px 8px;
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 60px;
+  height: 28px;
+  padding: 0 8px;
   border: 1px solid var(--key-border);
   border-radius: 6px;
   background: var(--well);
   box-shadow: var(--well-shadow);
   color: var(--text-2);
   font-size: 15px;
-  line-height: 1.1;
-  text-align: center;
+  line-height: 1;
 }
 
+/* Saved message: the text ellipsizes, the folder key always stays whole. */
 .tr__ok {
   display: inline-flex;
+  flex: 0 1 auto;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   color: var(--st-ready);
   font-size: var(--fs-s);
-  max-width: 40%;
+  font-weight: 500;
+  animation: tr-fade var(--dur) var(--ease-out) both;
+}
+.tr__ok-text {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.tr__ok > .ct-icon-btn {
+  flex: none;
 }
 
 /* Ready lamp. */
@@ -177,8 +241,17 @@
 }
 
 .tr__error {
+  margin: 0;
   color: var(--danger);
   font-size: var(--fs-s);
+  font-weight: 500;
+}
+.tr__row > .tr__error {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Timeline */
@@ -219,7 +292,7 @@
   width: 2px;
   margin-left: -1px;
   border-radius: 1px;
-  background: #f6eada;
+  background: var(--text);
   box-shadow: 0 0 0 1px rgba(12, 7, 3, 0.45);
   pointer-events: none;
   will-change: transform;
@@ -234,11 +307,11 @@
   margin-left: -7px;
   padding: 0;
   border: 1px solid #ffc56e;
-  border-radius: 5px;
+  border-radius: var(--r-xs);
   background: radial-gradient(ellipse at 50% 20%, #ffd08a 0%, var(--accent) 55%, var(--accent-2) 100%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 #6b3d08;
   cursor: ew-resize;
-  transition: transform var(--dur-fast);
+  transition: transform var(--dur-fast) var(--ease-out);
 }
 
 .tr__handle::after {
@@ -256,9 +329,31 @@
 .tr__handle:hover {
   transform: scaleY(1.08);
 }
+.tr__handle:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 1px 0 #6b3d08;
+}
+/* Keyboard focus keeps the handle's own radius (base.css would round it). */
+.tr__handle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--r-xs);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 #6b3d08, 0 0 0 2px var(--key-drop);
+}
+
+@keyframes tr-fade {
+  from {
+    opacity: 0;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .tr__handle {
+  .tr__handle,
+  .tr__row > .ct-icon-btn--m {
     transition: none;
+  }
+  .tr__state,
+  .tr__ok {
+    animation: none;
   }
 }
