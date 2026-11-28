@@ -163,6 +163,11 @@ body {
 }
 .side-search:focus-within {
   border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  box-shadow: var(--well-shadow), 0 0 0 3px var(--accent-soft);
+}
+/* The well shows focus; the inner input does not. */
+.side-search input:focus-visible {
+  outline: none;
 }
 .side-search input::placeholder {
   color: var(--text-3);
