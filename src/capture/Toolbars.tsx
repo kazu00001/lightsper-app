@@ -187,13 +187,13 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
 
       {p.collapsed ? (
         <Btn label="Herramienta actual" tipSide={s} active onClick={p.onToggleCollapse}>
-          <CurrentIcon size={17} />
+          <CurrentIcon size={18} />
         </Btn>
       ) : (
         <>
           {TOOLS.map((t) => (
             <Btn key={t.id} label={t.label} hint={t.key} tipSide={s} active={p.tool === t.id} onClick={() => p.onTool(t.id)}>
-              <t.icon size={17} className={t.id === "line" ? "cap-rot-45" : undefined} />
+              <t.icon size={18} className={t.id === "line" ? "cap-rot-45" : undefined} />
             </Btn>
           ))}
           <div className="cap-pop-anchor">
@@ -207,7 +207,7 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
                 toggle("shapes");
               }}
             >
-              <ShapeIcon size={17} />
+              <ShapeIcon size={18} />
             </Btn>
             {pop === "shapes" && (
               <div className={`cap-pop cap-pop--${p.popSide} cap-pop--grid`} role="menu" aria-label="Formas">
@@ -223,7 +223,7 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
                       setPop(null);
                     }}
                   >
-                    <sh.icon size={17} />
+                    <sh.icon size={18} />
                   </Btn>
                 ))}
               </div>
@@ -231,7 +231,7 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
           </div>
           {TOOLS_AFTER.map((t) => (
             <Btn key={t.id} label={t.label} hint={t.key} tipSide={s} active={p.tool === t.id} onClick={() => p.onTool(t.id)}>
-              <t.icon size={17} />
+              <t.icon size={18} />
             </Btn>
           ))}
 
@@ -289,16 +289,16 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
           <span className="cap-sep" />
 
           <Btn label="Deshacer" hint="Ctrl+Z" tipSide={s} disabled={!p.canUndo} onClick={p.onUndo}>
-            <Undo2 size={17} />
+            <Undo2 size={18} />
           </Btn>
           <Btn label="Rehacer" hint="Ctrl+Y" tipSide={s} disabled={!p.canRedo} onClick={p.onRedo}>
-            <Redo2 size={17} />
+            <Redo2 size={18} />
           </Btn>
           <Btn label="Borrar lo seleccionado" hint="Supr" tipSide={s} disabled={!p.canDelete} onClick={p.onDelete}>
-            <Trash size={17} />
+            <Trash size={18} />
           </Btn>
           <Btn label="Borrar todo" tipSide={s} danger disabled={!p.canClear} onClick={p.onClear}>
-            <Eraser size={17} />
+            <Eraser size={18} />
           </Btn>
         </>
       )}
@@ -306,16 +306,16 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
       <span className="cap-sep" />
       {!p.collapsed && (
         <Btn label={vertical ? "Poner en horizontal" : "Poner en vertical"} tipSide={s} onClick={p.onToggleOrientation}>
-          {vertical ? <ArrowLeftRight size={15} /> : <ArrowUpDown size={15} />}
+          {vertical ? <ArrowLeftRight size={16} /> : <ArrowUpDown size={16} />}
         </Btn>
       )}
       {p.moved && (
         <Btn label="Devolver a su lugar" tipSide={s} onClick={p.onReturn}>
-          <LocateFixed size={15} />
+          <LocateFixed size={16} />
         </Btn>
       )}
       <Btn label={p.collapsed ? "Expandir" : "Contraer"} tipSide={s} onClick={p.onToggleCollapse}>
-        {p.collapsed !== vertical ? <ChevronsUp size={15} /> : <ChevronsDown size={15} />}
+        {p.collapsed !== vertical ? <ChevronsUp size={16} /> : <ChevronsDown size={16} />}
       </Btn>
     </div>
   );
@@ -343,24 +343,24 @@ export const ActionsBar = memo(function ActionsBar(p: ActionsBarProps) {
       </div>
       {p.moved && (
         <Btn label="Devolver a su lugar" tipSide={s} onClick={p.onReturn}>
-          <LocateFixed size={15} />
+          <LocateFixed size={16} />
         </Btn>
       )}
       <Btn label="Volver a seleccionar" tipSide={s} onClick={p.onReselect}>
-        <SquareDashed size={17} />
+        <SquareDashed size={18} />
       </Btn>
       <Btn label="Imprimir" hint="Ctrl+P" tipSide={s} onClick={p.onPrint}>
-        <Printer size={17} />
+        <Printer size={18} />
       </Btn>
       <Btn label="Guardar" hint="Ctrl+S" tipSide={s} onClick={p.onSave}>
-        <Save size={17} />
+        <Save size={18} />
       </Btn>
       <Btn label="Copiar y cerrar" hint="Ctrl+C" tipSide={s} className="cap-btn--primary" onClick={p.onCopy}>
-        <Copy size={17} />
+        <Copy size={18} />
       </Btn>
       <span className="cap-sep" />
       <Btn label="Cerrar" hint="Esc" tipSide={s} onClick={p.onClose}>
-        <X size={17} />
+        <X size={18} />
       </Btn>
     </div>
   );

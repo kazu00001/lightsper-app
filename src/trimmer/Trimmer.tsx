@@ -173,8 +173,19 @@ export function Trimmer({ path }: { path: string }) {
       </header>
 
       <div className="tr__stage">
-        {phase.kind === "loading" && <Spinner size={22} />}
-        {phase.kind === "error" && !probe && <p className="tr__error">{phase.message}</p>}
+        {phase.kind === "loading" && (
+          <div className="tr__state" role="status">
+            <Spinner size={22} />
+            <p className="tr__state-hint">Abriendo el video…</p>
+          </div>
+        )}
+        {phase.kind === "error" && !probe && (
+          <div className="tr__state" role="alert">
+            <span className="tr__state-lamp" aria-hidden="true" />
+            <p className="tr__state-title tr__error">{phase.message}</p>
+            <p className="tr__state-hint">Cerrá esta ventana y volvé a intentarlo.</p>
+          </div>
+        )}
         {probe && (
           <video
             ref={video}
@@ -240,14 +251,20 @@ export function Trimmer({ path }: { path: string }) {
             <span className="tr__mark">{formatTime(range.end)}</span>
             <div className="tr__spacer" />
             {phase.kind === "saved" && (
-              <span className="tr__ok">
-                Copiado y guardado como {fileName(phase.path)}
+              <span className="tr__ok" role="status">
+                <span className="tr__ok-text" title={phase.path}>
+                  Copiado y guardado como {fileName(phase.path)}
+                </span>
                 <IconButton label="Mostrar en la carpeta" size="s" onClick={() => void appApi.revealPath(phase.path).catch(() => {})}>
                   <IconFolder />
                 </IconButton>
               </span>
             )}
-            {phase.kind === "error" && <span className="tr__error">{phase.message}</span>}
+            {phase.kind === "error" && (
+              <span className="tr__error" role="alert" title={phase.message}>
+                {phase.message}
+              </span>
+            )}
             <Button variant="primary" loading={busy} disabled={clipLen < MIN_CLIP} onClick={() => void save()}>
               {busy ? "Guardando…" : "Guardar tramo"}
             </Button>

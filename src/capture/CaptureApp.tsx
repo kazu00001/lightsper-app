@@ -870,8 +870,10 @@ export function CaptureApp() {
           </div>
           {session.monitorCount > 1 && (
             <div className="cap-video-name">
-              {session.monitorName}
-              {session.primary ? " · principal" : ""}
+              <span className="cap-video-name-text">
+                {session.monitorName}
+                {session.primary ? " · principal" : ""}
+              </span>
             </div>
           )}
           <div className="cap-video-keys">
