@@ -206,6 +206,52 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The two choices: real buttons inside the otherwise click-through card. */
+.cap-video-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  width: 100%;
+  margin-top: 6px;
+  pointer-events: auto;
+}
+.cap-video-choice {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-width: 150px;
+  padding: 16px 14px 12px;
+  border: 1px solid var(--key-border);
+  border-radius: var(--r-m);
+  background: var(--key);
+  box-shadow: var(--key-shadow);
+  color: var(--text);
+  cursor: pointer;
+  transition: transform 120ms var(--ease-out), box-shadow 120ms var(--ease-out), border-color var(--dur-fast);
+}
+.cap-video-choice:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+.cap-video-choice:active {
+  transform: translateY(2px);
+  box-shadow: var(--key-shadow-pressed);
+  transition-duration: 0s;
+}
+.cap-video-choice > svg {
+  color: var(--accent);
+}
+.cap-video-choice > strong {
+  font-size: var(--fs-m);
+  font-weight: 700;
+}
+.cap-video-choice > span {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.cap-video-choice.is-primary {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--key-border));
+}
 .cap-video-keys {
   margin-top: 4px;
   color: var(--text-3);
