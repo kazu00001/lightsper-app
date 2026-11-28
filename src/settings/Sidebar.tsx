@@ -107,13 +107,33 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ 
     next.focus();
   };
 
+  // Styled hover/focus labels instead of the native Windows tooltip. Fixed
+  // positioning keeps them clear of the scrolling list's clipping.
+  const [tip, setTip] = useState<{ text: string; x: number; y: number; side: "top" | "right" } | null>(null);
+  const showTip = (target: EventTarget | null) => {
+    const el = target instanceof Element ? target.closest<HTMLElement>("[data-tip]") : null;
+    if (!el?.dataset.tip) return setTip(null);
+    const r = el.getBoundingClientRect();
+    const side = el.dataset.tipSide === "right" ? "right" : "top";
+    setTip(side === "right" ? { text: el.dataset.tip, x: r.right + 8, y: r.top + r.height / 2, side } : { text: el.dataset.tip, x: r.left + r.width / 2, y: r.top - 8, side });
+  };
+
   const openRecorder = () => {
     setRecorderError(false);
     dictation.openRecorder().catch(() => setRecorderError(true));
   };
 
   return (
-    <aside ref={ref} className={`sidebar ${collapsed ? "is-collapsed" : ""}`} aria-label="Secciones">
+    <aside
+      ref={ref}
+      className={`sidebar ${collapsed ? "is-collapsed" : ""}`}
+      aria-label="Secciones"
+      onPointerOver={(e) => showTip(e.target)}
+      onPointerLeave={() => setTip(null)}
+      onFocus={(e) => showTip(e.target)}
+      onBlur={() => setTip(null)}
+      onClick={() => setTip(null)}
+    >
       <div ref={bgRef} className="sidebar__bg" aria-hidden />
       <div className="sidebar__search">
         {!collapsed && (
@@ -162,7 +182,8 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ 
                     data-section={s.id}
                     className={`nav-item ${active === s.id ? "is-active" : ""}`}
                     aria-current={active === s.id ? "page" : undefined}
-                    title={collapsed ? s.title : undefined}
+                    data-tip={collapsed ? s.title : undefined}
+                    data-tip-side="right"
                     onClick={() => onSelect(s.id)}
                   >
                     <span className="nav-item__icon">
@@ -183,7 +204,6 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ 
       <div className="sidebar__foot">
         {!searching && (
           <div className={`space-dock ${DOCK.some((s) => s.id === active) ? "is-active" : ""}`} role="group" aria-label="Tu espacio">
-            {!collapsed && <span className="space-dock__title">Tu espacio</span>}
             <div className="space-dock__keys">
               {DOCK.map((s) => {
                 const Icon = ICONS[s.id];
@@ -196,7 +216,8 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ 
                     className={`dock-key ${on ? "is-active" : ""}`}
                     aria-label={s.title}
                     aria-current={on ? "page" : undefined}
-                    title={s.title}
+                    data-tip={s.title}
+                    data-tip-side={collapsed ? "right" : undefined}
                     onClick={() => onSelect(s.id)}
                   >
                     <Icon size={16} />
@@ -215,14 +236,21 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ 
             </span>
           </button>
         )}
-        <button type="button" className={`recorder-btn ${recorderError ? "is-error" : ""}`} title={collapsed ? "Abrir grabadora" : recorderError ? "No se pudo abrir. Probá de nuevo." : undefined} onClick={openRecorder}>
+        <button type="button" className={`recorder-btn ${recorderError ? "is-error" : ""}`} data-tip={collapsed ? "Abrir grabadora" : recorderError ? "No se pudo abrir. Probá de nuevo." : undefined}
+          data-tip-side={collapsed ? "right" : undefined} onClick={openRecorder}>
           <Mic size={16} />
           <span className="nav-item__label">{recorderError ? "No se pudo abrir" : "Abrir grabadora"}</span>
         </button>
-        <button type="button" className="collapse-btn" aria-label={collapsed ? "Expandir la barra lateral" : "Contraer la barra lateral"} title={collapsed ? "Expandir (Ctrl+B)" : "Contraer (Ctrl+B)"} onClick={onToggle}>
+        <button type="button" className="collapse-btn" aria-label={collapsed ? "Expandir la barra lateral" : "Contraer la barra lateral"} data-tip={collapsed ? "Expandir (Ctrl+B)" : "Contraer (Ctrl+B)"}
+          data-tip-side={collapsed ? "right" : undefined} onClick={onToggle}>
           {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
         </button>
       </div>
+      {tip && (
+        <div className={`side-tip side-tip--${tip.side}`} role="tooltip" style={{ left: tip.x, top: tip.y }}>
+          {tip.text}
+        </div>
+      )}
     </aside>
   );
 });
