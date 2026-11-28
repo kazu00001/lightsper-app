@@ -20,9 +20,6 @@ export const SOUND_PAIRS: SoundPair[] = [
   { id: "bell", name: "Campana", description: "Campanita lejana con eco corto." },
 ];
 
-export const SOUND_CREDITS =
-  "Todos los sonidos se generan en tu PC con síntesis de audio de CaptionTool. No usan grabaciones de terceros.";
-
 let ctx: AudioContext | null = null;
 
 function audio(): AudioContext {

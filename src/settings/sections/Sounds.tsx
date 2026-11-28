@@ -1,6 +1,6 @@
 import { Play, Square } from "lucide-react";
 import { useEffect, useState } from "react";
-import { SOUND_CREDITS, SOUND_PAIRS, playSound, warmUpSounds } from "../../shared/sounds";
+import { SOUND_PAIRS, playSound, warmUpSounds } from "../../shared/sounds";
 import { Button, Field, Group, IconButton, Slider, Toggle } from "../../shared/ui";
 import { SectionHeader } from "../parts";
 import { useSectionSave } from "../useSectionSave";
@@ -78,10 +78,6 @@ export function SoundsSection() {
             );
           })}
         </div>
-      </Group>
-
-      <Group title="Créditos">
-        <p className="group-text">{SOUND_CREDITS}</p>
       </Group>
     </>
   );
