@@ -531,6 +531,11 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
         return;
     }
     let mut hide_after = 12_000;
+    if let Err(e) = &result {
+        if closes_silently(e) {
+            hide_after = 0;
+        }
+    }
     if let Ok(Some(text)) = result {
         let cfg = crate::settings::get(app).transcription;
         let t0 = Instant::now();
@@ -551,6 +556,11 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
     } else {
         schedule_hide(app, gen, hide_after);
     }
+}
+
+/// Nothing was heard: the folder just closes, with no error bubble.
+fn closes_silently(e: &AppError) -> bool {
+    e.code == "no_speech"
 }
 
 /// How long the folder stays up after a successful dictation. Pasted text
@@ -924,6 +934,12 @@ pub async fn transcribe_media(app: &AppHandle, path: &std::path::Path) -> AppRes
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nothing_heard_closes_the_folder_without_an_error() {
+        assert!(closes_silently(&AppError::new("no_speech", "x")));
+        assert!(!closes_silently(&AppError::new("offline", "x")));
+    }
 
     #[test]
     fn pasted_text_closes_the_folder_right_away() {
