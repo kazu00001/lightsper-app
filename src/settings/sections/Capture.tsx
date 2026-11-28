@@ -31,11 +31,11 @@ export function CaptureSection() {
     <>
       <SectionHeader id="capture" save={sv} />
 
-      <Group title="Capturas">
-        <Field label="Copiar al soltar" hint="La captura va directo al portapapeles sin abrir el editor.">
-          <Toggle label="Copiar al soltar" checked={c.copyOnRelease} onChange={(copyOnRelease) => set({ copyOnRelease })} />
+      <Group title="Captura de pantalla">
+        <Field label="Copiar sin abrir el editor" hint="Al soltar el recuadro, la imagen se copia directo para pegarla. Apagado, se abre el editor para marcar o recortar antes.">
+          <Toggle label="Copiar sin abrir el editor" checked={c.copyOnRelease} onChange={(copyOnRelease) => set({ copyOnRelease })} />
         </Field>
-        <Field stacked label="Color del recuadro de selección" hint="Blanco por defecto.">
+        <Field stacked label="Color del recuadro" hint="El borde que ves mientras marcás el área a capturar o grabar. Blanco por defecto.">
           <ColorField
             value={c.selectionColor.toLowerCase() === "#ffffff" ? null : c.selectionColor}
             original="#ffffff"
@@ -46,8 +46,8 @@ export function CaptureSection() {
         </Field>
       </Group>
 
-      <Group title="Video">
-        <Field label="Sonido del video" hint="Qué audio se graba junto con la pantalla.">
+      <Group title="Grabación de pantalla">
+        <Field label="Sonido" hint="Qué se escucha en el video: tu voz, lo que suena en la computadora o las dos cosas.">
           <Segmented
             label="Sonido del video"
             value={c.videoAudio}
@@ -61,16 +61,16 @@ export function CaptureSection() {
           />
         </Field>
         {(c.videoAudio === "mic" || c.videoAudio === "both") && (
-          <Field label="Micrófono del video">
+          <Field label="Micrófono" hint="El que graba tu voz.">
             <DeviceSelect kind="input" label="Micrófono del video" value={c.videoMicDevice} onChange={(videoMicDevice) => set({ videoMicDevice })} />
           </Field>
         )}
         {(c.videoAudio === "system" || c.videoAudio === "both") && (
-          <Field label="Salida de sonido a grabar">
+          <Field label="Sonido de la computadora" hint="Los parlantes o auriculares cuyo sonido se graba.">
             <DeviceSelect kind="output" label="Salida de sonido" value={c.videoSystemDevice} onChange={(videoSystemDevice) => set({ videoSystemDevice })} />
           </Field>
         )}
-        <Field label="Cuadros por segundo" hint="60 se ve más fluido; 30 ocupa menos espacio.">
+        <Field label="Fluidez" hint="Cuadros por segundo. 60 se ve más suave (juegos, movimientos rápidos); 30 alcanza para tutoriales y pesa menos.">
           <Segmented
             label="Cuadros por segundo"
             value={String(c.videoFps) as "24" | "30" | "60"}
@@ -82,8 +82,8 @@ export function CaptureSection() {
             ]}
           />
         </Field>
-        <Field label="Mostrar el cursor en el video">
-          <Toggle label="Mostrar el cursor" checked={c.videoShowCursor} onChange={(videoShowCursor) => set({ videoShowCursor })} />
+        <Field label="Mostrar el mouse" hint="El puntero aparece en el video, útil para mostrar dónde hacés clic.">
+          <Toggle label="Mostrar el mouse" checked={c.videoShowCursor} onChange={(videoShowCursor) => set({ videoShowCursor })} />
         </Field>
         <VideoTools />
       </Group>
@@ -105,7 +105,7 @@ function VideoTools() {
   useEvent<ToolStatus>("recording:tools", setSt);
   if (!st)
     return error ? (
-      <Field label="Codificación">
+      <Field label="Herramienta de video">
         <span className="field-error">{error}</span>
       </Field>
     ) : null;
@@ -115,14 +115,14 @@ function VideoTools() {
   };
   return (
     <Field
-      label="Codificación"
+      label="Herramienta de video"
       stacked={st.downloading}
       hint={
         st.ready
           ? st.encoder
-            ? `Usa ${st.encoder}. Si la placa de video no es compatible, usa el procesador.`
-            : "Usa la placa de video si hay una compatible y, si no, el procesador."
-          : "Para grabar video hace falta descargar una herramienta una sola vez."
+            ? `Lista. Comprime con ${st.encoder} (la placa de video), así grabar no pone lenta la PC.`
+            : "Lista. Usa la placa de video si es compatible y, si no, el procesador."
+          : "Para grabar video hace falta descargarla una sola vez."
       }
     >
       {st.downloading ? (
@@ -180,7 +180,7 @@ function Replay({ sv }: { sv: SectionSave }) {
 
   return (
     <Group title="Grabación hacia atrás">
-      <Field label="Activar la grabación hacia atrás" hint="Graba en segundo plano el monitor principal. Con su atajo guardás lo que acaba de pasar y se abre el recortador.">
+      <Field label="Activar" hint="Como la repetición de los juegos: la pantalla principal se graba todo el tiempo en segundo plano y, con el atajo, guardás lo que acaba de pasar. No guarda nada hasta que apretás el atajo.">
         <Toggle label="Activar la grabación hacia atrás" checked={r.enabled} onChange={(enabled) => set({ enabled })} />
       </Field>
       {r.enabled && state && (
@@ -188,15 +188,15 @@ function Replay({ sv }: { sv: SectionSave }) {
           {state.error ?? (state.running ? `Grabando en segundo plano · ${formatSecs(Math.floor(state.bufferedSecs))} listos para guardar.` : "Arrancando…")}
         </Notice>
       )}
-      <Field label="Atajo propio" hint="Guarda los últimos segundos.">
+      <Field label="Atajo para guardar" hint="Guarda los últimos segundos y abre el recortador.">
         <HotkeyField action="replay" label="Grabación hacia atrás" value={sv.settings.hotkeys.replay} defaultAccel={defaults?.replay} locked={isBusy(status)} track={sv.track} />
       </Field>
-      <Field label="Duración" hint="De 5 segundos a 10 minutos. Más duración usa más memoria.">
+      <Field label="Cuánto guarda" hint="Los últimos segundos que entran en cada guardado. Más tiempo usa más memoria.">
         <span className="slider-wide">
           <Slider label="Duración" min={5} max={600} step={5} value={duration} format={formatSecs} onChange={setDuration} onCommit={(durationSecs) => set({ durationSecs })} />
         </span>
       </Field>
-      <Field label="Audio">
+      <Field label="Sonido" hint="Qué se escucha en lo guardado.">
         <Segmented label="Audio de la grabación hacia atrás" value={r.audio} onChange={(a) => set({ audio: a })} options={audio} />
       </Field>
       {(r.audio === "mic" || r.audio === "both") && !(sv.settings.capture.videoAudio === "mic" || sv.settings.capture.videoAudio === "both") && (
@@ -205,11 +205,11 @@ function Replay({ sv }: { sv: SectionSave }) {
         </Field>
       )}
       {(r.audio === "system" || r.audio === "both") && !(sv.settings.capture.videoAudio === "system" || sv.settings.capture.videoAudio === "both") && (
-        <Field label="Salida de sonido a grabar" hint="La misma que usan los videos.">
+        <Field label="Sonido de la computadora" hint="La misma que usan los videos.">
           <DeviceSelect kind="output" label="Salida de sonido de la grabación hacia atrás" value={sv.settings.capture.videoSystemDevice} onChange={(videoSystemDevice) => sv.save({ capture: { videoSystemDevice } })} />
         </Field>
       )}
-      <Field label="Carpeta de los videos" hint={r.folder ?? (videosDir ? `${videosDir} (predeterminada)` : "Carpeta de videos (predeterminada)")}>
+      <Field label="Dónde se guardan" hint={r.folder ?? (videosDir ? `${videosDir} (predeterminada)` : "Carpeta de videos (predeterminada)")}>
         <Button icon={<FolderOpen size={16} />} onClick={() => void pickFolder()}>
           Elegir carpeta…
         </Button>
