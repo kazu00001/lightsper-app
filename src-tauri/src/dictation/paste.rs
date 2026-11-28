@@ -105,13 +105,15 @@ pub fn deliver(text: &str, target: Option<&Target>, auto_copy: bool, auto_paste:
             if platform::clipboard_set_text(text, !auto_copy).is_err() {
                 return Outcome::None;
             }
+            // Taken right after our write, so a copy made while focusing or
+            // pasting also counts as "someone copied meanwhile".
+            let ours = platform::clipboard_sequence();
             if focus_target(t) {
                 platform::send_paste();
                 if let Some(snap) = snapshot {
                     // The target reads the clipboard asynchronously after Ctrl+V,
                     // so the old clipboard comes back a moment later, off this
                     // path: the folder can close as soon as the paste is sent.
-                    let ours = platform::clipboard_sequence();
                     std::thread::spawn(move || {
                         std::thread::sleep(Duration::from_millis(450));
                         if should_restore(ours, platform::clipboard_sequence()) {
