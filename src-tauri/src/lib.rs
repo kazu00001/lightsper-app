@@ -98,8 +98,17 @@ fn setup(app: &AppHandle) {
         }
     }
 
-    for (action, err) in hotkeys::register_all(app) {
+    let hotkey_errors = hotkeys::register_all(app);
+    for (action, err) in &hotkey_errors {
         log::warn!("hotkey {action:?}: {}", err.message);
+    }
+    if let Some(msg) = hotkeys::startup_notice(&hotkey_errors) {
+        let app = app.clone();
+        // Let the shell settle so the toast is seen, not lost behind startup.
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            toast::error(&app, &msg);
+        });
     }
 
     if let Err(e) = apply_autostart(app, s.app.autostart) {
