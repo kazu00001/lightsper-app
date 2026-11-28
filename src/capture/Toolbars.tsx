@@ -120,6 +120,24 @@ function Btn({
 
 type Pop = "shapes" | "color" | "stroke" | null;
 
+/** How long a closed popover stays mounted to fade out (matches capture.css). */
+const POP_LEAVE_MS = 100;
+
+/** The popover to render: the open one, or the one that just closed while it
+ * fades out (`leaving`). Opening another popover replaces it at once. */
+function usePopPresence(pop: Pop): { shown: Pop; leaving: boolean } {
+  const [last, setLast] = useState<Pop>(pop);
+  useEffect(() => {
+    if (pop) {
+      setLast(pop);
+      return;
+    }
+    const id = window.setTimeout(() => setLast(null), POP_LEAVE_MS);
+    return () => window.clearTimeout(id);
+  }, [pop]);
+  return { shown: pop ?? last, leaving: !pop && last !== null };
+}
+
 export interface ToolsBarProps {
   orientation: "vertical" | "horizontal";
   collapsed: boolean;
@@ -153,6 +171,8 @@ export interface ToolsBarProps {
 
 export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
   const [pop, setPop] = useState<Pop>(null);
+  const { shown, leaving } = usePopPresence(pop);
+  const popCls = leaving ? " is-leaving" : "";
   useEffect(() => setPop(null), [p.outsideTick, p.collapsed, p.orientation]);
   useEffect(() => {
     if (!pop) return;
@@ -209,8 +229,8 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
             >
               <ShapeIcon size={18} />
             </Btn>
-            {pop === "shapes" && (
-              <div className={`cap-pop cap-pop--${p.popSide} cap-pop--grid`} role="menu" aria-label="Formas">
+            {shown === "shapes" && (
+              <div className={`cap-pop cap-pop--${p.popSide} cap-pop--grid${popCls}`} role="menu" aria-hidden={leaving || undefined} aria-label="Formas">
                 {SHAPES.map((sh) => (
                   <Btn
                     key={sh.id}
@@ -241,8 +261,8 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
             <Btn label="Color" tipSide={s} onClick={() => toggle("color")}>
               <span className="cap-swatch" style={{ background: p.color }} />
             </Btn>
-            {pop === "color" && (
-              <div className={`cap-pop cap-pop--${p.popSide} cap-pop--colors`} role="menu" aria-label="Color">
+            {shown === "color" && (
+              <div className={`cap-pop cap-pop--${p.popSide} cap-pop--colors${popCls}`} role="menu" aria-hidden={leaving || undefined} aria-label="Color">
                 {COLORS.map((c) => (
                   <button
                     key={c}
@@ -266,8 +286,8 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
             <Btn label="Grosor" tipSide={s} onClick={() => toggle("stroke")}>
               <span className="cap-stroke-dot" style={{ width: 4 + p.stroke, height: 4 + p.stroke }} />
             </Btn>
-            {pop === "stroke" && (
-              <div className={`cap-pop cap-pop--${p.popSide}`} role="menu" aria-label="Grosor">
+            {shown === "stroke" && (
+              <div className={`cap-pop cap-pop--${p.popSide}${popCls}`} role="menu" aria-hidden={leaving || undefined} aria-label="Grosor">
                 {STROKES.map((st) => (
                   <Btn
                     key={st.value}
