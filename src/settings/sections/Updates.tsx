@@ -103,7 +103,11 @@ export function UpdatesSection() {
 
       <Group title="Búsqueda automática">
         <Field label="Buscar al iniciar y cada media hora" hint="Te avisa cuando hay una versión nueva. Vos elegís cuándo instalarla.">
-          <Toggle label="Buscar actualizaciones automáticamente" checked={sv.settings.updates.autoCheck} onChange={(autoCheck) => sv.save({ updates: { autoCheck } })} />
+          <Toggle label="Buscar actualizaciones automáticamente" checked={sv.settings.updates.autoCheck} onChange={(autoCheck) => {
+              sv.save({ updates: { autoCheck } });
+              // Turning it on looks right away instead of in 30 minutes.
+              if (autoCheck && !working && phase !== "unconfigured") check();
+            }} />
         </Field>
       </Group>
     </>

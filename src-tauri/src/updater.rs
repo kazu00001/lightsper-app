@@ -30,6 +30,22 @@ pub struct UpdateState {
 
 static STATE: Mutex<Option<UpdateState>> = Mutex::new(None);
 static BUSY: Mutex<bool> = Mutex::new(false);
+/// The last version the background check told the user about.
+static ANNOUNCED: Mutex<Option<String>> = Mutex::new(None);
+
+/// Tell the user about a version only the first time it is found.
+fn should_announce(announced: Option<&str>, found: &str) -> bool {
+    announced != Some(found)
+}
+
+/// A failed check (often just no network) must not hide a known update.
+fn failed_phase(prev: &str) -> &'static str {
+    if prev == "available" {
+        "available"
+    } else {
+        "error"
+    }
+}
 
 fn set(app: &AppHandle, f: impl FnOnce(&mut UpdateState)) {
     let snapshot = {
@@ -75,6 +91,7 @@ pub async fn check(app: &AppHandle) -> UpdateState {
     if *BUSY.lock() {
         return state(app);
     }
+    let prev = state(app).phase;
     set(app, |s| {
         s.phase = "checking";
         s.error = None;
@@ -98,8 +115,10 @@ pub async fn check(app: &AppHandle) -> UpdateState {
         Err(e) => {
             log::warn!("update check failed: {e}");
             set(app, |s| {
-                s.phase = "error";
-                s.error = Some("No se pudo buscar actualizaciones. Revisá tu conexión.".into());
+                s.phase = failed_phase(prev);
+                if s.phase == "error" {
+                    s.error = Some("No se pudo buscar actualizaciones. Revisá tu conexión.".into());
+                }
             })
         }
     }
@@ -180,6 +199,13 @@ pub fn schedule(app: &AppHandle) {
                 if s.phase == "unconfigured" {
                     break;
                 }
+                if let (true, Some(v)) = (s.phase == "available", s.version.as_deref()) {
+                    let mut announced = ANNOUNCED.lock();
+                    if should_announce(announced.as_deref(), v) {
+                        *announced = Some(v.to_string());
+                        crate::toast::show(&app, &format!("CaptionTool {v} está lista para instalar"), crate::toast::Kind::Info);
+                    }
+                }
             }
             tokio::time::sleep(std::time::Duration::from_secs(30 * 60)).await;
         }
@@ -195,5 +221,24 @@ pub async fn rpc(app: &AppHandle, method: &str, _a: Value) -> AppResult<Value> {
             ok(true)
         }
         _ => Err(AppError::unknown_method("updates", method)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn announces_each_new_version_once() {
+        assert!(should_announce(None, "1.2.0"));
+        assert!(!should_announce(Some("1.2.0"), "1.2.0"));
+        assert!(should_announce(Some("1.2.0"), "1.3.0"));
+    }
+
+    #[test]
+    fn a_failed_check_keeps_a_known_update() {
+        assert_eq!(failed_phase("available"), "available");
+        assert_eq!(failed_phase("upToDate"), "error");
+        assert_eq!(failed_phase("idle"), "error");
     }
 }
