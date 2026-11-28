@@ -138,11 +138,25 @@ pub fn sync(app: &AppHandle) {
         .ok();
 }
 
+/// Why the buffer cannot start, shown in Settings instead of a silent wait.
+fn start_blocker(tools_ready: bool, has_monitor: bool) -> Option<&'static str> {
+    if !tools_ready {
+        Some("Falta preparar el video: tocá «Preparar video» en Codificación, más arriba.")
+    } else if !has_monitor {
+        Some("No se encontró el monitor principal.")
+    } else {
+        None
+    }
+}
+
 fn start(app: &AppHandle, cfg: Config) {
-    let Some(tools) = tools::get() else { return };
-    let Some(mon) = crate::platform::primary_monitor() else {
+    let tools = tools::get();
+    let mon = crate::platform::primary_monitor();
+    if let Some(why) = start_blocker(tools.is_some(), mon.is_some()) {
+        STATE.lock().error = Some(why.into());
         return;
-    };
+    }
+    let (Some(tools), Some(mon)) = (tools, mon) else { return };
     clear_ring(app);
     let rect = mon.rect.even();
     let (w, h) = (rect.w as u32, rect.h as u32);
@@ -336,4 +350,16 @@ pub fn save(app: &AppHandle) {
             );
         })
         .ok();
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::*;
+
+    #[test]
+    fn says_why_the_buffer_cannot_start() {
+        assert_eq!(start_blocker(true, true), None);
+        assert!(start_blocker(false, true).unwrap().contains("Preparar video"));
+        assert!(start_blocker(true, false).unwrap().contains("monitor"));
+    }
 }

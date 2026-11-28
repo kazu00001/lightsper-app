@@ -109,10 +109,18 @@ function VideoTools() {
   const [st, setSt] = useState<ToolStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    recording.toolStatus().then(setSt).catch(() => {});
+    recording
+      .toolStatus()
+      .then(setSt)
+      .catch((e) => setError(errorText(e, "No se pudo leer el estado de la herramienta de video.")));
   }, []);
   useEvent<ToolStatus>("recording:tools", setSt);
-  if (!st) return null;
+  if (!st)
+    return error ? (
+      <Field label="Codificación">
+        <span className="field-error">{error}</span>
+      </Field>
+    ) : null;
   const install = () => {
     setError(null);
     recording.installTools().catch((e) => setError(errorText(e, "No se pudo preparar el video. Revisá tu conexión.")));
@@ -227,7 +235,10 @@ function Replay({ sv }: { sv: SectionSave }) {
   const defaults = useDefaultHotkeys();
   useEffect(() => setDuration(r.durationSecs), [r.durationSecs]);
   useEffect(() => {
-    void app.dataDirs().then((d) => setVideosDir(d.videos)).catch(() => {});
+    void app
+      .dataDirs()
+      .then((d) => setVideosDir(`${d.videos}\\Repeticiones`))
+      .catch(() => {});
   }, []);
   useEffect(() => {
     if (!r.enabled) {
@@ -273,6 +284,16 @@ function Replay({ sv }: { sv: SectionSave }) {
       <Field label="Audio">
         <Segmented label="Audio de la grabación hacia atrás" value={r.audio} onChange={(a) => set({ audio: a })} options={audio} />
       </Field>
+      {(r.audio === "mic" || r.audio === "both") && !(sv.settings.capture.videoAudio === "mic" || sv.settings.capture.videoAudio === "both") && (
+        <Field label="Micrófono" hint="El mismo que usan los videos.">
+          <DeviceSelect kind="input" label="Micrófono de la grabación hacia atrás" value={sv.settings.capture.videoMicDevice} onChange={(videoMicDevice) => sv.save({ capture: { videoMicDevice } })} />
+        </Field>
+      )}
+      {(r.audio === "system" || r.audio === "both") && !(sv.settings.capture.videoAudio === "system" || sv.settings.capture.videoAudio === "both") && (
+        <Field label="Salida de sonido a grabar" hint="La misma que usan los videos.">
+          <DeviceSelect kind="output" label="Salida de sonido de la grabación hacia atrás" value={sv.settings.capture.videoSystemDevice} onChange={(videoSystemDevice) => sv.save({ capture: { videoSystemDevice } })} />
+        </Field>
+      )}
       <Field label="Carpeta de los videos" hint={r.folder ?? (videosDir ? `${videosDir} (predeterminada)` : "Carpeta de videos (predeterminada)")}>
         <Button icon={<FolderOpen size={16} />} onClick={() => void pickFolder()}>
           Elegir carpeta…
