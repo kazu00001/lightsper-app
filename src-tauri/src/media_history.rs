@@ -64,9 +64,7 @@ impl MediaItem {
     }
 }
 
-pub fn init(app: &AppHandle) -> anyhow::Result<()> {
-    crate::db::conn(app).execute_batch(
-        "CREATE TABLE IF NOT EXISTS media_history (
+const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS media_history (
             id TEXT PRIMARY KEY,
             kind TEXT NOT NULL,
             path TEXT NOT NULL,
@@ -78,7 +76,12 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
             transcript TEXT,
             has_audio INTEGER NOT NULL DEFAULT 0
         );
-        CREATE INDEX IF NOT EXISTS media_history_created ON media_history(created_at DESC);",
+        CREATE INDEX IF NOT EXISTS media_history_created ON media_history(created_at DESC);
+        CREATE INDEX IF NOT EXISTS media_history_path ON media_history(path);";
+
+pub fn init(app: &AppHandle) -> anyhow::Result<()> {
+    crate::db::conn(app).execute_batch(
+        SCHEMA,
     )?;
     Ok(())
 }
@@ -238,5 +241,20 @@ pub async fn rpc(app: &AppHandle, method: &str, a: Value) -> AppResult<Value> {
             ok(true)
         }
         _ => Err(AppError::unknown_method("media", method)),
+    }
+}
+
+#[cfg(test)]
+mod schema_tests {
+    use super::SCHEMA;
+
+    #[test]
+    fn lookup_by_path_uses_an_index() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        let plan: String = c
+            .query_row("EXPLAIN QUERY PLAN SELECT id FROM media_history WHERE path = ?1", ["x"], |r| r.get(3))
+            .unwrap();
+        assert!(plan.contains("media_history_path"), "{plan}");
     }
 }
