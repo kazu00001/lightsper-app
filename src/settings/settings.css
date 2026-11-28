@@ -995,10 +995,46 @@ body {
 /* -------------------------------------------------------------- color -- */
 
 .color-field {
+  display: grid;
+  grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px 28px;
+}
+@media (max-width: 720px) {
+  .color-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.color-field__pick,
+.color-field__side {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 24px;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.color-field__caption {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+/* Drag to pick: left to right is intensity, bottom to top is brightness. */
+.sv-pad {
+  position: relative;
+  height: 128px;
+  border-radius: var(--r-s);
+  border: 1px solid var(--key-border);
+  background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, var(--hue));
+  cursor: crosshair;
+  touch-action: none;
+}
+.sv-pad__knob {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), 0 2px 4px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
 }
 .color-field__swatches {
   display: flex;
@@ -1006,8 +1042,8 @@ body {
   gap: 8px;
 }
 .swatch {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   border: 1px solid var(--key-border);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 1px 0 var(--key-drop);
@@ -1025,24 +1061,13 @@ body {
   outline-offset: 3px;
 }
 .swatch[aria-checked="true"] {
-  box-shadow: 0 0 0 2px var(--well), 0 0 0 4px var(--accent), 0 0 12px rgba(255, 181, 71, 0.45);
+  box-shadow: 0 0 0 2px var(--well), 0 0 0 4px var(--accent);
 }
-.color-field__sliders {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.color-field__row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: var(--fs-s);
-  color: var(--text-2);
-}
-.color-field__row > span:first-child {
-  width: 48px;
+.hue-slider .ct-slider {
+  width: 100%;
 }
 .hue-slider .ct-slider input {
+  width: 100%;
   background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
 }
 .color-field__hex {

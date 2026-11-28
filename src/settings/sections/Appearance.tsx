@@ -106,7 +106,7 @@ export function AppearanceSection() {
             ))}
           </div>
         </div>
-        <Field stacked label="Color" hint="Paleta, tono, brillo o un código HEX. «Volver al original» recupera el color del modelo.">
+        <Field stacked label="Color" hint="Tocá un color rápido, arrastrá en el cuadro o escribí su código. «Volver al original» recupera el color del modelo.">
           <ColorField value={a.folderColor} original={model.original} palette={PALETTE} onPreview={setLiveColor} onCommit={(folderColor) => (setLiveColor(folderColor), set({ folderColor }))} />
         </Field>
         <Field label="Tamaño" hint="De 60 % a 125 %.">
