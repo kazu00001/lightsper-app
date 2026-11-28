@@ -261,34 +261,15 @@ body {
   color: var(--text);
   font-weight: 600;
   background: transparent;
-  padding-right: 26px;
 }
 .nav-item.is-active .nav-item__icon {
   color: var(--accent);
 }
-/* The lit lamp of the active section. */
-.nav-item.is-active::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  right: 11px;
-  width: 7px;
-  height: 7px;
-  margin-top: -3.5px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: var(--glow-amber);
-}
+
 .is-collapsed .nav-item.is-active {
   padding-right: 0;
 }
-.is-collapsed .nav-item.is-active::after {
-  top: 6px;
-  right: 6px;
-  width: 5px;
-  height: 5px;
-  margin-top: 0;
-}
+
 .nav-item__icon {
   position: relative;
   display: grid;
@@ -512,18 +493,7 @@ body {
   border-color: var(--key-border);
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.08), 0 1px 0 var(--key-drop);
 }
-/* Its lamp, like the list's active item. */
-.dock-key.is-active::after {
-  content: "";
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: var(--glow-amber);
-}
+
 .is-collapsed .space-dock {
   padding: 2px 0 4px;
   justify-content: center;
@@ -1205,16 +1175,7 @@ body {
   background: color-mix(in srgb, var(--accent) 8%, var(--well));
   box-shadow: var(--well-shadow), 0 0 0 3px var(--accent-soft), 0 0 14px rgba(255, 181, 71, 0.18);
 }
-/* Listening for keys: a lit amber lamp at the start of the well. */
-.hotkey__field.is-editing::before {
-  content: "";
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: var(--glow-amber);
-}
+
 .hotkey__field.is-invalid {
   border-color: var(--danger);
   box-shadow: var(--well-shadow), 0 0 0 3px var(--danger-soft);
@@ -1448,20 +1409,7 @@ body {
   box-shadow: var(--key-shadow);
   transition: border-color var(--dur) var(--ease-out), transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
-.model-card::after,
-.sound-card::after {
-  content: "";
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--well) 82%, #000);
-  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.6);
-  transition: background-color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
-  pointer-events: none;
-}
+
 .model-card:hover,
 .sound-card:hover {
   background: var(--key-hover);
@@ -1470,11 +1418,7 @@ body {
 .sound-card.is-on {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--key-border));
 }
-.model-card.is-on::after,
-.sound-card.is-on::after {
-  background: var(--accent);
-  box-shadow: var(--glow-amber);
-}
+
 .model-card strong,
 .sound-card__pick strong {
   font-weight: 600;
@@ -1610,12 +1554,7 @@ body {
   gap: 4px;
   padding-right: 8px;
 }
-.sound-card::after {
-  top: 50%;
-  right: auto;
-  left: 14px;
-  margin-top: -4px;
-}
+
 .sound-card:has(.sound-card__pick:active) {
   transform: translateY(2px);
   box-shadow: var(--key-shadow-pressed);
@@ -1972,20 +1911,9 @@ body {
   animation: set-fade 180ms var(--ease-out) backwards;
 }
 
-/* Lamps light up instead of snapping on. */
-.nav-item.is-active::after,
-.dock-key.is-active::after {
-  animation: set-lamp-on 180ms var(--ease-out) backwards;
-}
 .stepper li.is-done span,
 .stepper li.is-current span {
   animation: set-lamp-light 180ms var(--ease-out) backwards;
-}
-/* Listening for keys is live: the lamp breathes until a key lands. */
-.hotkey__field.is-editing::before {
-  animation:
-    set-lamp-on 180ms var(--ease-out) backwards,
-    set-lamp-breathe 2.4s 180ms ease-in-out infinite;
 }
 
 /* Keys: the press dips quickly; the release (base transition) eases back. */
@@ -2043,14 +1971,10 @@ body {
   .mic-test__text,
   .transcript-editor,
   .dict-row.is-editing,
-  .hotkey > .ct-icon-btn,
-  .nav-item.is-active::after,
-  .dock-key.is-active::after {
+  .hotkey > .ct-icon-btn {
     animation-name: set-fade;
   }
-  .hotkey__field.is-editing::before {
-    animation: none;
-  }
+
 }
 
 /* The content column, not the window: the sidebar can collapse. */

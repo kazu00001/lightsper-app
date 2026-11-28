@@ -181,7 +181,6 @@ export function Trimmer({ path }: { path: string }) {
         )}
         {phase.kind === "error" && !probe && (
           <div className="tr__state" role="alert">
-            <span className="tr__state-lamp" aria-hidden="true" />
             <p className="tr__state-title tr__error">{phase.message}</p>
             <p className="tr__state-hint">Cerrá esta ventana y volvé a intentarlo.</p>
           </div>

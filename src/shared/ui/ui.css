@@ -614,18 +614,7 @@
 .ct-save--saving {
   color: var(--text-2);
 }
-.ct-save--saved::before {
-  animation: ct-lamp-on var(--dur-lamp) var(--ease-out);
-  content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--st-ready);
-  box-shadow: var(--glow-green);
-  margin-right: 6px;
-  vertical-align: 1px;
-}
+
 .ct-save--error {
   color: var(--danger);
 }
@@ -653,13 +642,7 @@
   /* The lamp glow follows currentColor, so a state change re-lights it. */
   transition: color var(--dur-lamp) var(--ease-out);
 }
-.ct-status i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 8px currentColor;
-}
+
 .ct-status--ready {
   color: var(--st-ready);
 }
@@ -675,11 +658,7 @@
 .ct-status--video {
   color: var(--st-video);
 }
-/* Live lamps breathe; idle lamps never move. */
-.ct-status--recording i,
-.ct-status--video i {
-  animation: ct-blink 1.4s ease-in-out infinite;
-}
+
 @keyframes ct-blink {
   50% {
     opacity: 0.35;

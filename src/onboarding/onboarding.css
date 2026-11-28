@@ -303,15 +303,7 @@
   color: var(--text-2);
   font-size: var(--fs-s);
 }
-.ob-note::before {
-  content: "";
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--st-paused);
-  box-shadow: 0 0 8px 1px rgba(242, 193, 78, 0.7);
-}
+
 .ob-note > span {
   flex: 1;
 }

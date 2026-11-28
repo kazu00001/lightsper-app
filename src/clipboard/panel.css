@@ -262,19 +262,7 @@
 .cb-filters button.is-on:active {
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.05);
 }
-.cb-filters button.is-on::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: 3px;
-  width: 4px;
-  height: 4px;
-  margin-left: -2px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 4px 1px rgba(255, 181, 71, 0.7);
-  animation: cb-lamp-on var(--dur) var(--ease-out);
-}
+
 /* A lamp that lights eases its glow up instead of snapping on. */
 @keyframes cb-lamp-on {
   from {
@@ -714,8 +702,7 @@
   .cb-banner,
   .cb-empty,
   .cb-error,
-  .cb-confirm,
-  .cb-filters button.is-on::after {
+  .cb-confirm {
     animation: cb-fade-in var(--dur-fast) linear;
   }
   .cb-row {

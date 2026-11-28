@@ -262,7 +262,6 @@ function BigButton({
 }: Bound & { lit?: boolean; tone?: "video"; icon: ReactNode; label: string; accel: string }) {
   return (
     <button type="button" {...rest} className={`tray-big ${lit ? "is-lit" : ""} ${tone === "video" ? "tray-big--video" : ""} ${className}`}>
-      <span className="tray-big__led" aria-hidden />
       <span className="tray-big__icon">{icon}</span>
       <span className="tray-big__label">{label}</span>
       <Keycaps accel={accel} size="s" />
