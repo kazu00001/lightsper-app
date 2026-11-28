@@ -1668,6 +1668,10 @@ body {
 .dict-row .ct-field-input {
   min-width: 0;
 }
+.dict-row__error {
+  grid-column: 1 / -1;
+  margin: 0;
+}
 .dict-row__from,
 .dict-row__to {
   min-width: 0;

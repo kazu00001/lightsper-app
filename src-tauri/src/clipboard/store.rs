@@ -423,7 +423,6 @@ pub fn select_prunable(
     out
 }
 
-/// Apply retention and capacity. Returns the deleted rows.
 /// (id, pinned, last_used_at) for every item: the input of select_prunable.
 fn prune_items(conn: &Connection) -> rusqlite::Result<Vec<(String, bool, i64)>> {
     let mut st = conn.prepare("SELECT id, pinned, last_used_at FROM clipboard_items")?;
@@ -438,6 +437,7 @@ pub fn count_prunable(conn: &Connection, now: i64, max_age: Option<i64>, max_ite
     Ok(select_prunable(&prune_items(conn)?, now, max_age, max_items).len())
 }
 
+/// Apply retention and capacity. Returns the deleted rows.
 pub fn prune(
     conn: &Connection,
     now: i64,
