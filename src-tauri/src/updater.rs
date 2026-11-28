@@ -112,6 +112,7 @@ pub async fn install(app: &AppHandle) -> AppResult<()> {
     if !configured(app) {
         return Err(AppError::new("unconfigured", "Las actualizaciones todavía no están configuradas."));
     }
+    crate::busy::ensure_idle(app, crate::busy::Action::Update)?;
     {
         let mut b = BUSY.lock();
         if *b {
