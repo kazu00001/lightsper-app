@@ -86,8 +86,10 @@
   font-weight: 600;
   white-space: nowrap;
   transition:
-    background-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out);
+    background-color 120ms var(--ease-out),
+    color 120ms var(--ease-out),
+    box-shadow 120ms var(--ease-out),
+    transform 120ms var(--ease-out);
 }
 .rec-tab:hover {
   color: var(--text);
@@ -96,6 +98,8 @@
 .rec-tab:active:not(.is-active) {
   background: transparent;
   color: var(--text-2);
+  transform: translateY(1px);
+  transition-duration: 60ms;
 }
 .rec-tab.is-active {
   background: var(--key);
@@ -118,6 +122,10 @@
   border-radius: 50%;
   background: var(--st-recording);
   box-shadow: 0 0 4px 1px rgba(255, 77, 61, 0.75);
+  /* Live lamp: lights up, then breathes slowly. */
+  animation:
+    rec-lamp-on var(--dur) var(--ease-out) backwards,
+    rec-breathe 2.4s ease-in-out var(--dur) infinite;
 }
 
 .rec-body {
@@ -177,13 +185,18 @@
     0 0 0 7px var(--key-border),
     0 3px 0 7px var(--key-drop),
     var(--glow-red);
-  transition: transform var(--dur) var(--ease-out);
+  /* Small lamp: its glow may ease (lit ↔ busy) in ~180 ms. */
+  transition:
+    transform 120ms var(--ease-out),
+    box-shadow var(--dur) var(--ease-out),
+    color var(--dur) var(--ease-out);
 }
 .rec-big:hover:not(:disabled) {
-  transform: scale(1.04);
+  transform: translateY(-1px) scale(1.03);
 }
 .rec-big:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: translateY(1px) scale(0.97);
+  transition-duration: 60ms;
 }
 .rec-big:disabled {
   background: radial-gradient(circle at 50% 36%, #7a3a32 0%, #4a2420 100%);
@@ -209,6 +222,7 @@
   border: 1px solid var(--line);
   box-shadow: var(--well-shadow);
   color: var(--text-2);
+  animation: rec-enter var(--dur) var(--ease-out) backwards;
 }
 .rec-notice--error {
   background: var(--danger-soft);
@@ -240,6 +254,7 @@
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   color: var(--text);
+  transition: color var(--dur) var(--ease-out);
 }
 .rec-live[data-phase="paused"] .rec-live__time {
   color: var(--st-paused);
@@ -252,9 +267,11 @@
   border-radius: 50%;
   background: var(--st-recording);
   box-shadow: var(--glow-red);
+  transition: background-color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
 }
+/* Live lamp: breathes slowly while recording; steady when paused. */
 .rec-live[data-phase="recording"] .rec-live__dot {
-  animation: rec-blink 1.2s steps(2, jump-none) infinite;
+  animation: rec-breathe 1.8s ease-in-out infinite;
 }
 .rec-live[data-phase="paused"] .rec-live__dot {
   background: var(--st-paused);
@@ -272,6 +289,7 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  animation: rec-pop 160ms var(--ease-out) backwards;
 }
 
 /* VU meter: an amber fill in a well, cut into segments by a static mask. */
@@ -319,17 +337,27 @@
   box-shadow:
     inset 0 1px 0 rgba(255, 236, 214, 0.08),
     0 2px 0 var(--key-drop);
+  /* Keys: hover lifts 1 px, press dips 2 px, release returns in 120 ms. */
   transition:
-    background-color var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
+    background-color 120ms var(--ease-out),
+    color 120ms var(--ease-out),
+    border-color 120ms var(--ease-out),
+    transform 120ms var(--ease-out),
+    box-shadow 120ms var(--ease-out);
 }
 .rec-live__controls .ct-icon-btn:hover {
   background: var(--key-hover);
+  transform: translateY(-1px);
 }
 .rec-live__controls .ct-icon-btn:active {
   transform: translateY(2px);
   box-shadow: var(--key-shadow-pressed);
+  transition-duration: 60ms;
+}
+/* A latched key (muted) stays sunk under the pointer. */
+.rec-live__controls .ct-icon-btn.is-active:hover {
+  background: var(--well);
+  transform: none;
 }
 .rec-live__controls .ct-icon-btn.is-active {
   background: var(--well);
@@ -417,8 +445,11 @@
   color: var(--text-2);
   text-align: center;
   transition:
-    border-color var(--dur-fast) var(--ease-out),
-    background-color var(--dur-fast) var(--ease-out);
+    border-color var(--dur) var(--ease-out),
+    background-color var(--dur) var(--ease-out);
+}
+.rec-drop > svg {
+  transition: color var(--dur) var(--ease-out), transform var(--dur) var(--ease-out);
 }
 .rec-drop p {
   margin: 0;
@@ -429,8 +460,12 @@
   border-color: var(--accent);
   background: var(--accent-soft);
 }
+/* The drop target answers a file held over it: the icon rises toward it. */
 .rec-drop.is-hover > svg {
   color: var(--accent);
+}
+.rec-drop.is-hover[data-busy="false"] > svg {
+  transform: translateY(-3px) scale(1.06);
 }
 
 /* ----------------------------------------------------------- pending ---- */
@@ -496,19 +531,95 @@
   flex: none;
 }
 
-@keyframes rec-blink {
+/* ------------------------------------------------------------ motion ---- */
+
+/* Each view enters (tab switch, record → live → transcribing → result).
+   React reuses the <section> between RecordTab phases, so the live and the
+   centered views use their own keyframe names: a new animation-name is what
+   restarts the entrance when only the class changes. */
+.rec-record,
+.rec-file,
+.rec-pending {
+  animation: rec-enter var(--dur) var(--ease-out) backwards;
+}
+.rec-live {
+  animation: rec-enter-live var(--dur) var(--ease-out) backwards;
+}
+.rec-center {
+  animation: rec-enter-center var(--dur) var(--ease-out) backwards;
+}
+.rec-record > .rec-center {
+  animation: none;
+}
+
+/* Pending list: the first six rows stagger in, 25 ms apart. */
+.rec-item {
+  animation: rec-enter var(--dur) var(--ease-out) backwards;
+}
+.rec-item:nth-child(2) {
+  animation-delay: 25ms;
+}
+.rec-item:nth-child(3) {
+  animation-delay: 50ms;
+}
+.rec-item:nth-child(4) {
+  animation-delay: 75ms;
+}
+.rec-item:nth-child(5) {
+  animation-delay: 100ms;
+}
+.rec-item:nth-child(n + 6) {
+  animation-delay: 125ms;
+}
+
+@keyframes rec-enter {
   from {
-    opacity: 1;
+    opacity: 0;
+    transform: translateY(6px);
   }
-  to {
-    opacity: 0.3;
+}
+@keyframes rec-enter-live {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes rec-enter-center {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes rec-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+/* Small lamps: glow eases up when they light. */
+@keyframes rec-lamp-on {
+  from {
+    opacity: 0;
+    box-shadow: none;
+  }
+}
+@keyframes rec-breathe {
+  50% {
+    opacity: 0.45;
   }
 }
 
+/* Reduced motion: no translate, scale or stagger; at most a fade. */
 @media (prefers-reduced-motion: reduce) {
   .rec * {
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
     transition-duration: 1ms !important;
+  }
+  .rec *:hover,
+  .rec *:active,
+  .rec-drop.is-hover > svg {
+    transform: none !important;
   }
 }
