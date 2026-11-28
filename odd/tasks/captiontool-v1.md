@@ -185,7 +185,7 @@ Diagnóstico
 * Grabadora flotante: la carpeta animada, que se puede arrastrar.
    * Los papeles se mueven mientras escucha, y la carpeta se abre y cierra mientras transcribe.
    * Muestra un reloj.
-   * Al terminar ofrece "Copiar transcripción".
+   * Al terminar, si el texto se pegó, la carpeta se cierra sin burbuja; si solo se copió o no se entregó, ofrece "Copiar transcripción".
    * Los errores aparecen en una burbuja que se puede tocar para ver detalles.
 * Controles alrededor de la carpeta, que se despliegan con efecto líquido: silenciar, pausar o reanudar, y detener.
 * Atajo global: se pulsa una vez para empezar y otra para terminar.
@@ -311,3 +311,7 @@ L13 (2026-11-26, user, verbatim): "quiero que al terminar la grabacion y vaya a 
   - Copying a video from history also attaches its `.md`.
   - Settings v2 migration turns "Voz de los videos" on.
 - Checks: cargo test 169 passed, vitest 111 passed, tsc clean. Live test pending.
+
+L14 (2026-11-27, user, verbatim): "eso que aparece ahí al terminar, que no aparezca, que directamente se pegue en el lugar de donde está la pantalla … ese cartelito que aparece ahí que se queda en la carpeta, que no aparezca más."
+- After a dictation that was pasted, the folder closes at once with no bubble (session.rs `done_hide_after`, logic.ts `showDoneBubble`). When the text was only copied or not delivered, the bubble still offers "Copiar transcripción", since the user needs it to paste. Smart paste itself is unchanged.
+- Checks: cargo test 171 passed, vitest 114 passed, tsc clean.

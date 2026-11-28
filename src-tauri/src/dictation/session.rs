@@ -544,9 +544,24 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
             paste::Outcome::None => "none",
         };
         let _ = app.emit_to(window::FOLDER, "dictation:delivery", json!({ "outcome": name }));
-        hide_after = if outcome == paste::Outcome::Pasted { 4_000 } else { 9_000 };
+        hide_after = done_hide_after(outcome);
     }
-    schedule_hide(app, gen, hide_after);
+    if hide_after == 0 {
+        to_idle(app, gen);
+    } else {
+        schedule_hide(app, gen, hide_after);
+    }
+}
+
+/// How long the folder stays up after a successful dictation. Pasted text
+/// needs no bubble: the folder closes at once. Otherwise the bubble stays so
+/// the user can paste with Ctrl+V or copy the transcription.
+fn done_hide_after(outcome: paste::Outcome) -> u64 {
+    if outcome == paste::Outcome::Pasted {
+        0
+    } else {
+        9_000
+    }
 }
 
 fn fail(app: &AppHandle, gen: u64, e: AppError) {
@@ -904,4 +919,20 @@ pub async fn transcribe_media(app: &AppHandle, path: &std::path::Path) -> AppRes
         Err(e) => return Err(e),
     };
     finish_text(app, &dict::strip_hallucination(&raw))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pasted_text_closes_the_folder_right_away() {
+        assert_eq!(done_hide_after(paste::Outcome::Pasted), 0);
+    }
+
+    #[test]
+    fn copied_or_undelivered_text_keeps_the_bubble_up() {
+        assert_eq!(done_hide_after(paste::Outcome::Copied), 9_000);
+        assert_eq!(done_hide_after(paste::Outcome::None), 9_000);
+    }
 }

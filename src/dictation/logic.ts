@@ -48,6 +48,12 @@ export function deliveryNote(o: DeliveryOutcome | null): string {
   return "Listo";
 }
 
+/** The "done" bubble only appears when the text was not pasted for the user
+ * (copied or not delivered), and never before the delivery result arrives. */
+export function showDoneBubble(o: DeliveryOutcome | null): boolean {
+  return o === "copied" || o === "none";
+}
+
 /** One-line preview for bubbles. */
 export function preview(text: string | null, max = 80): string {
   const t = (text ?? "").replace(/\s+/g, " ").trim();
