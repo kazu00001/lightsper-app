@@ -4,6 +4,7 @@ import { dictation } from "../../shared/api";
 import type { DictationState, TranscriptItem } from "../../shared/types";
 import { Button, ConfirmButton, Group, IconButton, Segmented, Spinner, TextField, formatDuration, formatWhen } from "../../shared/ui";
 import { appendPage } from "../historyList";
+import { PendingVideos } from "../PendingVideos";
 import { CopyButton, EmptyState, LoadingRow, MediaGrid, Notice, SectionHeader, copyToClipboard, useEvent } from "../parts";
 import { errorText, useSectionSave } from "../useSectionSave";
 
@@ -29,11 +30,14 @@ export function HistorySection() {
       {tab === "transcripts" ? (
         <Transcripts track={sv.track} />
       ) : (
-        <Group>
-          <div className="group-pad">
-            <MediaGrid pageSize={24} pageable />
-          </div>
-        </Group>
+        <>
+          <PendingVideos />
+          <Group>
+            <div className="group-pad">
+              <MediaGrid pageSize={24} pageable />
+            </div>
+          </Group>
+        </>
       )}
     </>
   );

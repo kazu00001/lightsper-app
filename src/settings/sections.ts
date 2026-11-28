@@ -62,14 +62,14 @@ export const SECTIONS: SectionDef[] = [
     group: "prefs",
     title: "Capturas y video",
     subtitle: "Cómo se sacan, se graban y se guardan",
-    keywords: ["captura", "video", "grabación", "grabación hacia atrás", "replay", "audio", "recuadro", "copiar al soltar", "recuperación", "fps", "cursor"],
+    keywords: ["captura", "video", "grabación", "grabación hacia atrás", "replay", "audio", "recuadro", "copiar al soltar", "fps", "cursor"],
   },
   {
     id: "sounds",
     group: "prefs",
     title: "Sonidos",
     subtitle: "Inicio y fin de grabación",
-    keywords: ["sonido", "laboratorio", "volumen", "créditos", "pares"],
+    keywords: ["sonido", "laboratorio", "volumen", "pares"],
   },
   {
     id: "dictionary",
@@ -83,7 +83,7 @@ export const SECTIONS: SectionDef[] = [
     group: "space",
     title: "Historial",
     subtitle: "Transcripciones, capturas y videos",
-    keywords: ["transcripciones", "capturas", "videos", "buscar"],
+    keywords: ["transcripciones", "capturas", "videos", "buscar", "recuperación", "pendientes"],
   },
   {
     id: "clipboard",
