@@ -336,13 +336,22 @@ pub async fn install(app: &AppHandle, id: &str) -> AppResult<bool> {
     res.map(|_| true)
 }
 
+/// Delete one model file; the engine and the other models stay.
+fn remove_model_in(models: &std::path::Path, file: &str) -> std::io::Result<()> {
+    match std::fs::remove_file(models.join(file)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        r => r,
+    }
+}
+
+/// Remove the selected local model (not the engine or other models).
 pub fn remove(app: &AppHandle) -> AppResult<bool> {
     if INSTALLING.load(Ordering::SeqCst) {
         return Err(AppError::new("busy", "Esperá a que termine la instalación."));
     }
-    let r = root(app);
-    if r.exists() {
-        std::fs::remove_dir_all(&r)?;
+    let id = crate::settings::get(app).transcription.local_model;
+    if let Some(spec) = model_spec(&id) {
+        remove_model_in(&models_dir(app), spec.file)?;
     }
     *LAST.lock() = (None, None, None);
     emit(app);
@@ -427,6 +436,24 @@ pub async fn transcribe_timed(app: &AppHandle, samples16k: &[f32], language: &st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removing_a_model_keeps_the_engine_and_other_models() {
+        let dir = std::env::temp_dir().join(format!("ct-local-rm-{}", std::process::id()));
+        let models = dir.join("models");
+        std::fs::create_dir_all(&models).unwrap();
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::write(dir.join("bin").join("cli.exe"), b"x").unwrap();
+        std::fs::write(models.join("a.bin"), b"a").unwrap();
+        std::fs::write(models.join("b.bin"), b"b").unwrap();
+        remove_model_in(&models, "a.bin").unwrap();
+        assert!(!models.join("a.bin").exists());
+        assert!(models.join("b.bin").exists());
+        assert!(dir.join("bin").join("cli.exe").exists());
+        // Removing what is already gone is fine.
+        remove_model_in(&models, "a.bin").unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn known_models() {
