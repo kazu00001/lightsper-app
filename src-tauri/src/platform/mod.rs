@@ -9,6 +9,18 @@ use serde::{Deserialize, Serialize};
 pub mod audio;
 pub mod kbhook;
 
+/// A top-level window considered as the paste target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowInfo {
+    pub hwnd: isize,
+    /// A normal, visible app window (not the desktop, taskbar, a tool
+    /// window or one of ours).
+    pub app: bool,
+    /// Covers its whole monitor.
+    pub fullscreen: bool,
+    pub monitor: isize,
+}
+
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
