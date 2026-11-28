@@ -33,24 +33,6 @@
   transform: translateY(6px) scale(0.98);
 }
 
-.toast__lamp {
-  width: 10px;
-  height: 10px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: var(--glow-amber);
-  /* The lamp lights as the panel lands: its glow eases up in 180 ms. */
-  animation: toast-lamp 180ms var(--ease-out) 60ms backwards;
-}
-.toast--success .toast__lamp {
-  background: var(--st-ready);
-  box-shadow: var(--glow-green);
-}
-.toast--error .toast__lamp {
-  background: var(--st-recording);
-  box-shadow: var(--glow-red);
-}
 .toast--error {
   border-color: color-mix(in srgb, var(--st-recording) 40%, var(--panel-border));
 }
@@ -79,8 +61,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .toast,
-  .toast.is-leaving,
-  .toast__lamp {
+  .toast.is-leaving {
     animation: none;
     transform: none;
   }

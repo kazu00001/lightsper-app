@@ -347,7 +347,6 @@ export function statusText(label: StatusLabel): string {
 export function StatusPill({ label }: { label: StatusLabel }) {
   return (
     <span className={`ct-status ct-status--${label}`}>
-      <i aria-hidden />
       {STATUS_TEXT[label]}
     </span>
   );

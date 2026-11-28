@@ -112,18 +112,7 @@
   white-space: nowrap;
   animation: cap-drop 160ms var(--ease-out) both;
 }
-.cap-hint::before {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin: 0 8px 1px 0;
-  vertical-align: middle;
-  border-radius: 50%;
-  background: var(--st-ready);
-  box-shadow: var(--glow-green);
-  animation: cap-lamp-on 180ms var(--ease-out) 60ms both;
-}
+
 .cap-hint--editor {
   color: var(--text);
   font-weight: 600;
@@ -210,16 +199,7 @@
   font-weight: 700;
   letter-spacing: 0.04em;
 }
-.cap-video-name::before {
-  content: "";
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: var(--glow-amber);
-  animation: cap-lamp-on 180ms var(--ease-out) 80ms both;
-}
+
 .cap-video-name-text {
   min-width: 0;
   overflow: hidden;
@@ -677,10 +657,7 @@
   .cap-pop.is-leaving {
     animation-name: cap-fade-out;
   }
-  .cap-hint::before,
-  .cap-video-name::before {
-    animation: none;
-  }
+
   .cap-bar .cap-btn,
   .cap-bar .cap-btn::before,
   .cap-color,
