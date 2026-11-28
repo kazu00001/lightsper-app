@@ -315,3 +315,7 @@ L13 (2026-11-26, user, verbatim): "quiero que al terminar la grabacion y vaya a 
 L14 (2026-11-27, user, verbatim): "eso que aparece ahí al terminar, que no aparezca, que directamente se pegue en el lugar de donde está la pantalla … ese cartelito que aparece ahí que se queda en la carpeta, que no aparezca más."
 - After a dictation that was pasted, the folder closes at once with no bubble (session.rs `done_hide_after`, logic.ts `showDoneBubble`). When the text was only copied or not delivered, the bubble still offers "Copiar transcripción", since the user needs it to paste. Smart paste itself is unchanged.
 - Checks: cargo test 171 passed, vitest 114 passed, tsc clean.
+
+L15 (2026-11-27, user, verbatim): "Eso tampoco quiero que esté" (about the bubble "No escuchamos nada. Revisá el micrófono y probá de nuevo.").
+- When nothing was heard (`no_speech`), the folder closes at once with no error bubble (session.rs `closes_silently`, logic.ts `showErrorBubble`). Other errors (no key, offline, mic unavailable) still show their bubble. The log showed both test dictations (3 s and 2 s) had no speech, so nothing was sent to transcribe.
+- Checks: cargo test 172 passed, vitest 116 passed, tsc clean.

@@ -14,7 +14,7 @@ import type { DictationPhase, DictationState, FolderModel } from "../shared/type
 import { formatDuration } from "../shared/ui";
 import { dictInternal, EV, type DeliveryEvent } from "./api";
 import { Folder } from "./Folder";
-import { deliveryNote, elapsedNow, errorActions, preview, showDoneBubble, soundFor, toVisual, type DeliveryOutcome } from "./logic";
+import { deliveryNote, elapsedNow, errorActions, preview, showDoneBubble, showErrorBubble, soundFor, toVisual, type DeliveryOutcome } from "./logic";
 import "./dictation.css";
 
 const IDLE: DictationState = { phase: "idle", elapsedMs: 0, muted: false, text: null, error: null, sessionId: null };
@@ -140,7 +140,7 @@ export function App() {
   const model: FolderModel = fallback ? "pill" : ap.folderModel;
   const now = useNow(phase === "recording");
   const elapsed = elapsedNow(st, receivedAt, now);
-  const showBubble = (phase === "done" && showDoneBubble(delivery)) || phase === "error";
+  const showBubble = (phase === "done" && showDoneBubble(delivery)) || (phase === "error" && showErrorBubble(st.error?.code));
   const actions = errorActions(st.error?.code);
 
   const startDrag = (e: PointerEvent) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deliveryNote, elapsedNow, errorActions, folderColor, MODEL_COLORS, preview, showDoneBubble, soundFor, toVisual } from "./logic";
+import { deliveryNote, elapsedNow, errorActions, folderColor, MODEL_COLORS, preview, showDoneBubble, showErrorBubble, soundFor, toVisual } from "./logic";
 
 describe("folderColor", () => {
   it("uses the model's original color when none is set or it is invalid", () => {
@@ -71,5 +71,16 @@ describe("showDoneBubble", () => {
   it("still shows the bubble when the text was only copied or not delivered", () => {
     expect(showDoneBubble("copied")).toBe(true);
     expect(showDoneBubble("none")).toBe(true);
+  });
+});
+
+describe("showErrorBubble", () => {
+  it("stays silent when nothing was heard", () => {
+    expect(showErrorBubble("no_speech")).toBe(false);
+  });
+  it("still explains real failures", () => {
+    expect(showErrorBubble("offline")).toBe(true);
+    expect(showErrorBubble("groq_key_missing")).toBe(true);
+    expect(showErrorBubble(undefined)).toBe(true);
   });
 });

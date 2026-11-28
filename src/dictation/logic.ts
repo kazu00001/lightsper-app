@@ -54,6 +54,12 @@ export function showDoneBubble(o: DeliveryOutcome | null): boolean {
   return o === "copied" || o === "none";
 }
 
+/** Errors explain themselves in a bubble, except "nothing was heard": the
+ * folder simply closes. */
+export function showErrorBubble(code: string | undefined): boolean {
+  return code !== "no_speech";
+}
+
 /** One-line preview for bubbles. */
 export function preview(text: string | null, max = 80): string {
   const t = (text ?? "").replace(/\s+/g, " ").trim();
