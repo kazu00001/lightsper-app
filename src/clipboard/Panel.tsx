@@ -41,6 +41,20 @@ export function Panel() {
 
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const filtersRef = useRef<HTMLDivElement>(null);
+
+  // If the filter strip ever has to scroll (narrow window, wide font), keep
+  // the active filter in view when Tab changes it.
+  useEffect(() => {
+    const track = filtersRef.current;
+    const on = track?.querySelector<HTMLElement>(".is-on");
+    if (!track || !on || track.scrollWidth <= track.clientWidth) return;
+    // The track is positioned, so offsetLeft is relative to it.
+    const left = on.offsetLeft;
+    if (left < track.scrollLeft || left + on.offsetWidth > track.scrollLeft + track.clientWidth) {
+      track.scrollLeft = left - (track.clientWidth - on.offsetWidth) / 2;
+    }
+  }, [filter]);
   const reqId = useRef(0);
   const defaultView = useRef<View | null>(null);
   const loadingMore = useRef(false);
@@ -391,24 +405,26 @@ export function Panel() {
       </header>
 
       <nav className="cb-filters" role="tablist" aria-label="Filtros">
-        {FILTERS.map((f) => (
-          <button
-            key={f.value}
-            type="button"
-            role="tab"
-            aria-selected={filter === f.value}
-            className={filter === f.value ? "is-on" : ""}
-            tabIndex={-1}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              setFilter(f.value);
-              setSelected(0);
-              if (listRef.current) listRef.current.scrollTop = 0;
-            }}
-          >
-            {f.label}
-          </button>
-        ))}
+        <div className="cb-filters__track" role="presentation" ref={filtersRef}>
+          {FILTERS.map((f) => (
+            <button
+              key={f.value}
+              type="button"
+              role="tab"
+              aria-selected={filter === f.value}
+              className={filter === f.value ? "is-on" : ""}
+              tabIndex={-1}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setFilter(f.value);
+                setSelected(0);
+                if (listRef.current) listRef.current.scrollTop = 0;
+              }}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
       </nav>
 
       {incognito && items.length > 0 && (
@@ -445,7 +461,20 @@ export function Panel() {
           </span>
         ) : (
           <span className="cb-hints" aria-hidden>
-            <kbd>↵</kbd> pegar <kbd>Ctrl C</kbd> copiar <kbd>Ctrl P</kbd> fijar <kbd>Supr</kbd> eliminar
+            {/* Each hint is a unit: when the row is too narrow, whole hints
+                drop off the end instead of one being cut mid-word. */}
+            <span className="cb-hint">
+              <kbd>↵</kbd> pegar
+            </span>
+            <span className="cb-hint">
+              <kbd>Ctrl C</kbd> copiar
+            </span>
+            <span className="cb-hint">
+              <kbd>Ctrl P</kbd> fijar
+            </span>
+            <span className="cb-hint">
+              <kbd>Supr</kbd> eliminar
+            </span>
           </span>
         )}
         <Button size="s" variant="secondary" icon={<IconShelf />} onClick={() => void clipboard.shelfOpen().catch((e) => flashError(errorText(e)))}>

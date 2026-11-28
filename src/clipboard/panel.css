@@ -6,6 +6,8 @@
    readable. Row height is fixed by ROW_H (Row.tsx): keep .cb-row in sync. */
 
 .cb-panel {
+  /* Amber used as ink (icons, link tiles); darkened on light panel colors. */
+  --cb-accent-ink: var(--accent);
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -23,9 +25,10 @@
   box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--bg) 55%, transparent);
 }
 .cb-panel.ink-dark {
+  --cb-accent-ink: #9a5800;
   --text: rgba(12, 10, 16, 0.92);
-  --text-2: rgba(12, 10, 16, 0.66);
-  --text-3: rgba(12, 10, 16, 0.48);
+  --text-2: rgba(12, 10, 16, 0.7);
+  --text-3: rgba(12, 10, 16, 0.58);
   --line: rgba(12, 10, 16, 0.1);
   --line-strong: rgba(12, 10, 16, 0.18);
   --surface-2: rgba(12, 10, 16, 0.06);
@@ -40,8 +43,8 @@
 }
 .cb-panel.ink-light {
   --text: rgba(255, 255, 255, 0.94);
-  --text-2: rgba(255, 255, 255, 0.7);
-  --text-3: rgba(255, 255, 255, 0.5);
+  --text-2: rgba(255, 255, 255, 0.74);
+  --text-3: rgba(255, 255, 255, 0.6);
   --line: rgba(255, 255, 255, 0.1);
   --line-strong: rgba(255, 255, 255, 0.18);
   --surface-2: rgba(255, 255, 255, 0.07);
@@ -65,9 +68,10 @@
 }
 .cb-search {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   height: 38px;
   padding: 0 8px 0 12px;
   border-radius: var(--r-m);
@@ -75,11 +79,18 @@
   border: 1px solid var(--line);
   box-shadow: var(--well-shadow);
   color: var(--text-3);
-  transition: border-color var(--dur-fast), color var(--dur-fast);
+  cursor: text;
+  transition: border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.cb-search > svg {
+  flex: none;
+}
+.cb-search:hover {
+  border-color: var(--line-strong);
 }
 .cb-search:focus-within {
   border-color: color-mix(in srgb, var(--accent) 70%, transparent);
-  color: var(--accent);
+  color: var(--cb-accent-ink);
 }
 .cb-search input {
   flex: 1;
@@ -91,23 +102,36 @@
   color: var(--text);
   font: inherit;
   font-size: var(--fs-m);
+  font-weight: 500;
+  text-overflow: ellipsis;
 }
 .cb-search input::placeholder {
   color: var(--text-3);
+  font-weight: 500;
 }
 .cb-search__clear {
+  flex: none;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border: 0;
   border-radius: var(--r-xs);
   background: transparent;
   color: var(--text-3);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .cb-search__clear:hover {
   background: var(--raised);
   color: var(--text);
+}
+.cb-search__clear:active {
+  transform: translateY(1px);
+}
+.cb-search__clear svg {
+  width: 14px;
+  height: 14px;
 }
 .cb-head > .ct-icon-btn {
   flex: none;
@@ -119,6 +143,10 @@
   color: var(--text);
   box-shadow: var(--key-shadow);
 }
+.cb-head > .ct-icon-btn svg {
+  width: 18px;
+  height: 18px;
+}
 .cb-head > .ct-icon-btn:hover {
   background: var(--key-hover);
 }
@@ -128,48 +156,110 @@
 }
 
 /* Filter strip: a recessed track; the active filter is a raised key with
-   its lamp lit. */
+   its lamp lit. The six filters fit at 400 px; if a wider font or a
+   narrower window ever makes them overflow, the inner track scrolls
+   sideways with a soft fade on the hidden edge instead of clipping. */
+
+@property --cb-fade-l {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --cb-fade-r {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
 
 .cb-filters {
-  display: flex;
-  gap: 2px;
-  margin: 0 12px 10px;
+  flex: none;
+  margin: 0 12px 8px;
   padding: 3px;
   border-radius: var(--r-m);
   background: var(--well);
   border: 1px solid var(--line);
   box-shadow: var(--well-shadow);
 }
+.cb-filters__track {
+  position: relative;
+  display: flex;
+  gap: 1px;
+  /* Room for the pressed key's drop so it is not cut. */
+  padding-bottom: 1px;
+  margin-bottom: -1px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  border-radius: calc(var(--r-m) - 3px);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--cb-fade-l), #000 calc(100% - var(--cb-fade-r)), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 var(--cb-fade-l), #000 calc(100% - var(--cb-fade-r)), transparent);
+}
+.cb-filters__track::-webkit-scrollbar {
+  display: none;
+}
+/* The fade follows the scroll position; with no overflow the timeline is
+   inactive and both fades stay at 0 (no mask). */
+@supports (animation-timeline: scroll()) {
+  .cb-filters__track {
+    animation: cb-edge-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+@keyframes cb-edge-fade {
+  0% {
+    --cb-fade-l: 0px;
+    --cb-fade-r: 20px;
+  }
+  12%,
+  88% {
+    --cb-fade-l: 20px;
+    --cb-fade-r: 20px;
+  }
+  100% {
+    --cb-fade-l: 20px;
+    --cb-fade-r: 0px;
+  }
+}
 .cb-filters button {
   position: relative;
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   height: 30px;
   /* Room under the label for the lamp. */
-  padding: 0 4px 3px;
+  padding: 0 6px 3px;
   border: 0;
   border-radius: calc(var(--r-m) - 3px);
   background: transparent;
   color: var(--text-2);
   font: inherit;
   font-size: var(--fs-s);
-  font-weight: 560;
+  /* Same weight on and off so the strip never shifts when the lamp moves. */
+  font-weight: 600;
+  line-height: 1;
   white-space: nowrap;
-  transition: background-color var(--dur-fast), color var(--dur-fast);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .cb-filters button:hover {
   color: var(--text);
+  background: color-mix(in srgb, var(--raised) 55%, transparent);
+}
+.cb-filters button:active {
+  transform: translateY(1px);
 }
 .cb-filters button.is-on {
   background: var(--key);
   color: var(--text);
-  font-weight: 650;
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.09), 0 1px 0 var(--key-drop);
+}
+.cb-filters button.is-on:active {
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.05);
 }
 .cb-filters button.is-on::after {
   content: "";
   position: absolute;
   left: 50%;
-  bottom: 2px;
+  bottom: 3px;
   width: 4px;
   height: 4px;
   margin-left: -2px;
@@ -178,25 +268,36 @@
   box-shadow: 0 0 4px 1px rgba(255, 181, 71, 0.7);
 }
 
+/* Incognito banner: a recessed strip with an amber rim. */
 .cb-banner {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 36px;
   margin: 0 12px 8px;
-  padding: 4px 4px 4px 10px;
+  padding: 4px 4px 4px 12px;
   border-radius: var(--r-s);
   background: var(--well);
   border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
   box-shadow: var(--well-shadow);
   color: var(--text-2);
   font-size: var(--fs-s);
+  font-weight: 500;
 }
 .cb-banner > svg {
   flex: none;
-  color: var(--accent);
+  color: var(--cb-accent-ink);
 }
-.cb-banner span {
+.cb-banner > span {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cb-banner > .ct-btn {
+  flex: none;
 }
 
 /* List. */
@@ -207,7 +308,7 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 0 8px;
+  padding: 0 4px;
   scrollbar-width: thin;
   scrollbar-color: var(--key-border) transparent;
   contain: strict;
@@ -216,6 +317,7 @@
   position: relative;
 }
 
+/* 56 px = ROW_H in Row.tsx. */
 .cb-row {
   position: absolute;
   left: 0;
@@ -225,8 +327,9 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 10px 0 8px;
+  padding: 0 8px;
   border-radius: var(--r-s);
+  cursor: pointer;
   contain: layout paint;
 }
 .cb-row.is-selected {
@@ -253,7 +356,7 @@
   overflow: hidden;
 }
 .cb-tile--link {
-  color: var(--accent);
+  color: var(--cb-accent-ink);
 }
 .cb-tile--swatch {
   border-color: var(--key-border);
@@ -268,6 +371,8 @@
   object-fit: cover;
   -webkit-user-drag: none;
 }
+/* Play badge over a video thumbnail: fixed ink, the thumbnail decides
+   the ground, not the panel color. */
 .cb-tile__badge {
   position: absolute;
   display: grid;
@@ -278,6 +383,10 @@
   background: rgba(29, 24, 20, 0.72);
   border: 1px solid rgba(255, 236, 214, 0.25);
   color: #f1e6d6;
+}
+.cb-tile__badge svg {
+  /* Optical center for the triangle. */
+  margin-left: 1px;
 }
 .cb-tile__count {
   position: absolute;
@@ -292,6 +401,7 @@
   box-shadow: 0 0 8px rgba(255, 181, 71, 0.45);
   font-size: 10px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   line-height: 16px;
   text-align: center;
 }
@@ -309,6 +419,7 @@
   text-overflow: ellipsis;
   font-size: var(--fs-m);
   font-weight: 500;
+  line-height: 18px;
   color: var(--text);
 }
 .cb-row__text.is-mono {
@@ -328,12 +439,23 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
   color: var(--text-3);
 }
+.cb-row.is-selected .cb-row__meta {
+  color: var(--text-2);
+}
+/* Pinned: a small lit pin in the same 26 px slot the action keys use,
+   so right edges line up between rows. */
 .cb-row__pin {
   flex: none;
   display: grid;
-  color: var(--accent);
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  color: var(--cb-accent-ink);
   filter: drop-shadow(0 0 4px rgba(255, 181, 71, 0.45));
 }
 .cb-row__actions {
@@ -348,6 +470,12 @@
   background: var(--key-hover);
   box-shadow: inset 0 0 0 1px var(--key-border), 0 1px 0 var(--key-drop);
 }
+.cb-row__actions .ct-icon-btn:active {
+  box-shadow: inset 0 0 0 1px var(--key-border);
+}
+.cb-row__actions .ct-icon-btn.is-active {
+  color: var(--cb-accent-ink);
+}
 .cb-row__actions .ct-icon-btn.is-danger:hover {
   background: var(--danger-soft);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent);
@@ -356,14 +484,18 @@
 .cb-confirm {
   height: 26px;
   padding: 0 10px;
-  border: 1px solid #ff8a7c;
+  border: 1px solid color-mix(in srgb, var(--danger) 80%, #fff);
   border-radius: var(--r-s);
-  background: linear-gradient(180deg, #ff6a5a, #f0412f);
+  background: linear-gradient(180deg, var(--danger), var(--st-recording));
   color: #2a0d08;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 2px 0 #5e1810, 0 0 12px rgba(255, 77, 61, 0.3);
   font: inherit;
   font-size: var(--fs-s);
   font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 .cb-confirm:hover {
   filter: brightness(1.06);
@@ -393,28 +525,40 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 0 40px 30px;
+  padding: 0 40px 32px;
   text-align: center;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--fs-s);
+  font-weight: 500;
+  line-height: 1.45;
 }
 .cb-empty::before {
   content: "";
-  width: 34px;
-  height: 34px;
-  margin-bottom: 8px;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 6px;
   border-radius: 50%;
   border: 1px solid var(--key-border);
   background: radial-gradient(circle, var(--raised) 0 5px, transparent 5.5px), var(--well);
   box-shadow: var(--well-shadow), 0 1px 0 rgba(255, 236, 214, 0.05);
 }
 .cb-empty strong {
+  max-width: 100%;
   color: var(--text);
   font-family: var(--font-display);
   font-size: var(--fs-xl);
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1.15;
+  /* A long search term wraps (two lines at most) instead of overflowing. */
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.cb-empty > span {
+  max-width: 280px;
 }
 .cb-empty .ct-btn {
   margin-top: 8px;
@@ -422,27 +566,45 @@
 
 /* Footer: keycap hints and the shelf key. */
 .cb-foot {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
   height: 40px;
   padding: 0 8px 0 12px;
   border-top: 1px solid var(--line);
   background: color-mix(in srgb, var(--well) 40%, transparent);
   font-size: var(--fs-xs);
+  font-weight: 500;
   color: var(--text-3);
 }
+.cb-foot > .ct-btn {
+  flex: none;
+}
+/* Hints wrap as whole units into a hidden second line, so a narrow footer
+   drops the last hints instead of cutting one in half. */
 .cb-hints {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+  height: 18px;
   overflow: hidden;
+}
+.cb-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .cb-hints kbd {
   display: inline-block;
   min-width: 18px;
-  margin: 0 3px 0 7px;
-  padding: 0 5px;
+  padding: 0 4px;
   border: 1px solid var(--key-border);
   border-radius: var(--r-xs);
   background: var(--well);
@@ -454,14 +616,14 @@
   text-align: center;
   color: var(--text);
 }
-.cb-hints kbd:first-child {
-  margin-left: 0;
-}
 .cb-error {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--danger);
+  font-size: var(--fs-s);
   font-weight: 600;
 }
 
@@ -470,10 +632,14 @@
     animation: none;
   }
   .cb-search,
-  .cb-filters button {
+  .cb-search__clear,
+  .cb-filters button,
+  .cb-confirm {
     transition: none;
   }
   .cb-head > .ct-icon-btn:active,
+  .cb-search__clear:active,
+  .cb-filters button:active,
   .cb-confirm:active {
     transform: none;
   }
