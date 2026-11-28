@@ -188,11 +188,14 @@ pub async fn install(app: &AppHandle) -> AppResult<()> {
     }
 }
 
-/// Background schedule: first check 15 s after startup, then every 30 min.
+/// Background schedule: one check right after the app opens, then every 5 min.
+const FIRST_CHECK: std::time::Duration = std::time::Duration::from_secs(5);
+const EVERY: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
 pub fn schedule(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+        tokio::time::sleep(FIRST_CHECK).await;
         loop {
             if crate::settings::get(&app).updates.auto_check {
                 let s = check(&app).await;
@@ -207,7 +210,7 @@ pub fn schedule(app: &AppHandle) {
                     }
                 }
             }
-            tokio::time::sleep(std::time::Duration::from_secs(30 * 60)).await;
+            tokio::time::sleep(EVERY).await;
         }
     });
 }
