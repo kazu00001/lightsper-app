@@ -14,6 +14,9 @@ function errorText(e: unknown): string {
 
 function Item({ item, onError }: { item: ShelfItem; onError: (m: string) => void }) {
   const down = useRef<{ x: number; y: number } | null>(null);
+  // Removing plays a short leave while the shelf reloads; a failed remove
+  // brings the item back.
+  const [leaving, setLeaving] = useState(false);
   const isText = item.kind === "text";
 
   const onPointerDown = (e: PointerEvent) => {
@@ -37,7 +40,7 @@ function Item({ item, onError }: { item: ShelfItem; onError: (m: string) => void
 
   return (
     <li
-      className={`sh-item sh-item--${item.kind}`}
+      className={`sh-item sh-item--${item.kind}${leaving ? " is-leaving" : ""}`}
       draggable={isText}
       onDragStart={onDragStart}
       onPointerDown={onPointerDown}
@@ -58,7 +61,18 @@ function Item({ item, onError }: { item: ShelfItem; onError: (m: string) => void
         <IconButton size="s" label="Copiar" onClick={() => clipboard.shelfCopy(item.id).catch((err) => onError(errorText(err)))}>
           <IconCopy />
         </IconButton>
-        <IconButton size="s" tone="danger" label="Quitar del estante" onClick={() => clipboard.shelfRemove(item.id).catch((err) => onError(errorText(err)))}>
+        <IconButton size="s" tone="danger" label="Quitar del estante"           onClick={() => {
+            setLeaving(true);
+            clipboard
+              .shelfRemove(item.id)
+              // The reload normally unmounts it first; never leave it hidden.
+              .then(() => window.setTimeout(() => setLeaving(false), 1000))
+              .catch((err) => {
+                setLeaving(false);
+                onError(errorText(err));
+              });
+          }}
+        >
           <IconTrash />
         </IconButton>
       </span>
@@ -175,7 +189,10 @@ export function Shelf() {
         )}
         {count > 0 && <ConfirmButton label="Vaciar" confirmLabel="¿Vaciar?" onConfirm={() => clipboard.shelfClear().catch((e) => flashError(errorText(e)))} />}
       </footer>
-      {over && <div className="sh-overlay">Soltá para guardar en el estante</div>}
+      {/* Always mounted so it can fade out as well as in. */}
+      <div className="sh-overlay" aria-hidden={!over}>
+        Soltá para guardar en el estante
+      </div>
     </div>
   );
 }

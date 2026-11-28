@@ -96,7 +96,28 @@
   padding: 0 6px 0 8px;
   border-radius: var(--r-s);
   cursor: grab;
-  transition: background-color var(--dur-fast) var(--ease-out);
+  transition: background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+  /* New items rise in; the first load staggers the first six. */
+  animation: sh-rise-in var(--dur) var(--ease-out) backwards;
+}
+.sh-item:nth-child(2) {
+  animation-delay: 25ms;
+}
+.sh-item:nth-child(3) {
+  animation-delay: 50ms;
+}
+.sh-item:nth-child(4) {
+  animation-delay: 75ms;
+}
+.sh-item:nth-child(5) {
+  animation-delay: 100ms;
+}
+.sh-item:nth-child(n + 6) {
+  animation-delay: 125ms;
+}
+.sh-item.is-leaving {
+  pointer-events: none;
+  animation: sh-leave 140ms var(--ease-out) forwards;
 }
 .sh-item:hover,
 .sh-item:focus-within {
@@ -144,11 +165,25 @@
   display: flex;
   gap: 2px;
   opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease-out);
+  translate: 4px 0;
+  transition: opacity var(--dur-fast) var(--ease-out), translate var(--dur-fast) var(--ease-out);
 }
 .sh-item:hover .sh-actions,
 .sh-item:focus-within .sh-actions {
   opacity: 1;
+  translate: 0 0;
+}
+/* Keys in this window: hover brightens, press dips at once, release
+   returns in 120 ms (the :active state carries no transition). */
+.sh .ct-icon-btn {
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow 120ms var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+.sh .ct-icon-btn:active {
+  transition-duration: 0s;
 }
 /* The hovered item is already raised: hovered keys step up once more. */
 .sh-actions .ct-icon-btn:hover {
@@ -178,6 +213,7 @@
   font-weight: 500;
   line-height: 1.45;
   color: var(--text-2);
+  animation: sh-rise-in var(--dur) var(--ease-out);
 }
 .sh-empty strong {
   color: var(--text);
@@ -203,6 +239,12 @@
   background: var(--well);
   box-shadow: var(--well-shadow);
   color: var(--accent);
+  transition: border-color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
+}
+/* Dragging over an empty shelf lights the well like a lamp. */
+.sh.is-over .sh-drop {
+  border-color: var(--accent);
+  box-shadow: var(--well-shadow), 0 0 14px rgba(255, 181, 71, 0.28);
 }
 .sh-drop svg {
   width: 24px;
@@ -244,6 +286,7 @@
   color: var(--danger);
   font-size: var(--fs-s);
   font-weight: 600;
+  animation: sh-rise-in var(--dur) var(--ease-out);
 }
 
 /* Drag-over: the whole shelf becomes a lit drop well. */
@@ -265,21 +308,76 @@
   line-height: 1.15;
   text-align: center;
   pointer-events: none;
-  animation: sh-in var(--dur-fast) var(--ease-out);
+  /* Always mounted: fades and settles in on drag-over, fades out on leave. */
+  opacity: 0;
+  scale: 0.98;
+  visibility: hidden;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    scale var(--dur-fast) var(--ease-out),
+    visibility 0s linear var(--dur-fast);
 }
-@keyframes sh-in {
+.sh.is-over .sh-overlay {
+  opacity: 1;
+  scale: 1;
+  visibility: visible;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    scale var(--dur) var(--ease-out),
+    visibility 0s;
+}
+
+/* Enter keyframes animate the individual `translate` property so they
+   never fight a :active transform. */
+@keyframes sh-rise-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+@keyframes sh-leave {
+  to {
+    opacity: 0;
+    translate: 8px 0;
+  }
+}
+@keyframes sh-fade {
   from {
     opacity: 0;
   }
 }
 
+/* Reduced motion: no translate, scale or stagger; enters keep a short fade. */
 @media (prefers-reduced-motion: reduce) {
-  .sh-overlay {
-    animation: none;
+  .sh-item,
+  .sh-item:nth-child(n),
+  .sh-empty,
+  .sh-error {
+    animation: sh-fade var(--dur-fast) linear;
+    animation-delay: 0s;
+  }
+  .sh-item.is-leaving {
+    animation: sh-fade var(--dur-fast) linear reverse forwards;
+  }
+  .sh-overlay,
+  .sh.is-over .sh-overlay {
+    scale: none;
+    transition: opacity var(--dur-fast) linear, visibility 0s linear var(--dur-fast);
+  }
+  .sh.is-over .sh-overlay {
+    transition: opacity var(--dur-fast) linear;
+  }
+  .sh-actions {
+    translate: none;
   }
   .sh-item,
   .sh-actions,
-  .sh-title svg {
+  .sh-title svg,
+  .sh-drop,
+  .sh .ct-icon-btn {
     transition: none;
+  }
+  .sh .ct-icon-btn:active {
+    transform: none;
   }
 }

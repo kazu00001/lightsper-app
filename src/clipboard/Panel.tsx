@@ -26,6 +26,37 @@ function errorText(e: unknown): string {
   return e instanceof Error && e.message ? e.message : "Algo salió mal. Probá de nuevo.";
 }
 
+const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
+
+/** Entrance on every open: compositor-only (opacity + transform/translate)
+ *  and done within 160 ms. The chrome settles first; the first rows that
+ *  are on screen (at most 6) follow with a short stagger. Rows animate the
+ *  individual `translate` property so their inline virtualization
+ *  transform is untouched. Content starts partly visible: the open is
+ *  never delayed, only finished. Reduced motion: a plain opacity fade. */
+function playEntrance(panel: HTMLElement | null, list: HTMLElement | null) {
+  if (!panel || typeof panel.animate !== "function") return;
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  for (const el of Array.from(panel.querySelectorAll<HTMLElement>(":scope > .cb-head, :scope > .cb-filters, :scope > .cb-banner, :scope > .cb-foot"))) {
+    el.animate(
+      reduced ? [{ opacity: 0.6 }, { opacity: 1 }] : [{ opacity: 0.5, transform: "translateY(-3px)" }, { opacity: 1, transform: "none" }],
+      { duration: 120, easing: EASE_OUT },
+    );
+  }
+  if (!list || reduced) return;
+  // Opening resets the list to the top, so the rendered rows (in index
+  // order, overscan starts at 0) begin with the ones on screen.
+  const rows = Array.from(list.querySelectorAll<HTMLElement>(".cb-row, .cb-empty")).slice(0, 6);
+  rows.forEach((r, i) =>
+    r.animate([{ opacity: 0.35, translate: "0 6px" }, { opacity: 1, translate: "0 0" }], {
+      duration: 100,
+      delay: i * 12,
+      easing: EASE_OUT,
+      fill: "backwards",
+    }),
+  );
+}
+
 export function Panel() {
   const [settings, update] = useSettings();
   const [filter, setFilter] = useState<Filter>("all");
@@ -39,6 +70,7 @@ export function Panel() {
   const [error, setError] = useState<string | null>(null);
   const [fullTexts, setFullTexts] = useState<Record<string, string>>({});
 
+  const panelRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const filtersRef = useRef<HTMLDivElement>(null);
@@ -145,7 +177,12 @@ export function Panel() {
         reset();
         setNow(Date.now());
         inputRef.current?.focus();
-        requestAnimationFrame(() => requestAnimationFrame(() => void clipInternal.panelPainted().catch(() => {})));
+        // React has committed the reset by the next frame; start the
+        // entrance there so it lands on that same frame's paint.
+        requestAnimationFrame(() => {
+          playEntrance(panelRef.current, listRef.current);
+          requestAnimationFrame(() => void clipInternal.panelPainted().catch(() => {}));
+        });
       })
       .then((u) => (dead ? u() : (un = u)))
       .catch(() => {});
@@ -376,7 +413,7 @@ export function Panel() {
   }
 
   return (
-    <div className={`cb-panel ${ink ? `ink-${ink}` : ""}`} style={style}>
+    <div ref={panelRef} className={`cb-panel ${ink ? `ink-${ink}` : ""}`} style={style}>
       <header className="cb-head">
         <label className="cb-search">
           <IconSearch />
@@ -438,7 +475,10 @@ export function Panel() {
       )}
 
       <div className="cb-list" ref={listRef} role="listbox" aria-label="Historial" onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
-        <div className="cb-list__inner" style={{ height: range.total }}>
+        {/* Keyed by the view being shown: a new filter or search mounts
+            fresh rows instead of sliding shared ones across the list (rows
+            only slide when the same view's data changes). */}
+        <div key={view ? `${view.filter}\u0000${view.query}` : ""} className="cb-list__inner" style={{ height: range.total }}>
           {rows}
         </div>
         {empty && (
