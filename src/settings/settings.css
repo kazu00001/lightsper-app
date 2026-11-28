@@ -248,7 +248,7 @@ body {
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
-  transition: color var(--dur-fast), background-color var(--dur-fast);
+  transition: color var(--dur-fast), background-color var(--dur-fast), transform var(--dur-fast) var(--ease-out);
 }
 .nav-item:hover {
   color: var(--text);
@@ -387,7 +387,10 @@ body {
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.08), 0 2px 0 var(--key-drop), 0 0 16px rgba(255, 181, 71, 0.12);
   color: var(--accent);
   text-align: left;
-  transition: transform var(--dur-fast), box-shadow var(--dur-fast);
+  transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), border-color var(--dur-fast);
+}
+.update-notice:hover {
+  border-color: color-mix(in srgb, var(--accent) 58%, var(--key-border));
 }
 .update-notice:active {
   transform: translateY(2px);
@@ -417,7 +420,7 @@ body {
   box-shadow: var(--key-shadow);
   font-weight: 600;
   white-space: nowrap;
-  transition: background var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast), box-shadow var(--dur-fast);
+  transition: border-color var(--dur-fast), transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 .recorder-btn svg {
   color: var(--accent);
@@ -448,6 +451,10 @@ body {
   border-radius: var(--r-s);
   background: transparent;
   color: var(--text-3);
+  transition: background-color var(--dur-fast), color var(--dur-fast), transform var(--dur-fast) var(--ease-out);
+}
+.collapse-btn:active {
+  transform: translateY(1px);
 }
 .is-collapsed .collapse-btn {
   align-self: center;
@@ -490,7 +497,7 @@ body {
   border-radius: var(--r-s);
   background: transparent;
   color: var(--text-3);
-  transition: background-color var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast);
+  transition: background-color var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast) var(--ease-out);
 }
 .dock-key:hover {
   color: var(--text);
@@ -884,7 +891,7 @@ body {
   background: linear-gradient(90deg, var(--accent-2), var(--accent));
   box-shadow: 0 0 8px rgba(255, 181, 71, 0.55);
   transform-origin: left;
-  transition: transform var(--dur) linear;
+  transition: transform 240ms var(--ease-out);
 }
 .progress.is-indeterminate i {
   transform: scaleX(0.3);
@@ -1439,7 +1446,7 @@ body {
   border: 1px solid var(--key-border);
   background: var(--key);
   box-shadow: var(--key-shadow);
-  transition: background var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast), box-shadow var(--dur-fast);
+  transition: border-color var(--dur) var(--ease-out), transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 .model-card::after,
 .sound-card::after {
@@ -1452,7 +1459,7 @@ body {
   border-radius: 50%;
   background: color-mix(in srgb, var(--well) 82%, #000);
   box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.6);
-  transition: background var(--dur), box-shadow var(--dur);
+  transition: background-color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
   pointer-events: none;
 }
 .model-card:hover,
@@ -1901,6 +1908,149 @@ body {
   font-weight: 800;
   letter-spacing: 0.02em;
   line-height: 1.05;
+}
+
+/* ------------------------------------------------------------- motion -- */
+/* Every state change answers: notices, errors and swapped rows enter with a
+   short rise; lamps ease their glow up; keys dip fast and return softly.
+   Compositor-only (opacity/transform), except box-shadow on tiny lamps. */
+
+@keyframes set-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes set-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes set-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+@keyframes set-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes set-lamp-on {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+@keyframes set-lamp-light {
+  from {
+    opacity: 0.45;
+  }
+}
+@keyframes set-lamp-breathe {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* Appearing feedback (mounted on demand by the sections). */
+.notice,
+.sec-head__error,
+.field-error,
+.mic-test__text,
+.transcript-editor,
+.dict-row.is-editing {
+  animation: set-enter 180ms var(--ease-out) backwards;
+}
+.hotkey > .ct-icon-btn {
+  animation: set-pop 160ms var(--ease-out) backwards;
+}
+.bg-thumb,
+.groq-key > .ok-text {
+  animation: set-fade 180ms var(--ease-out) backwards;
+}
+
+/* Lamps light up instead of snapping on. */
+.nav-item.is-active::after,
+.dock-key.is-active::after {
+  animation: set-lamp-on 180ms var(--ease-out) backwards;
+}
+.stepper li.is-done span,
+.stepper li.is-current span {
+  animation: set-lamp-light 180ms var(--ease-out) backwards;
+}
+/* Listening for keys is live: the lamp breathes until a key lands. */
+.hotkey__field.is-editing::before {
+  animation:
+    set-lamp-on 180ms var(--ease-out) backwards,
+    set-lamp-breathe 2.4s 180ms ease-in-out infinite;
+}
+
+/* Keys: the press dips quickly; the release (base transition) eases back. */
+:is(.recorder-btn, .update-notice, .model-card, .sound-card, .dock-key, .nav-item, .collapse-btn, .swatch):active {
+  transition-duration: 60ms;
+}
+
+/* Tabular readouts so changing numbers never jitter. */
+:is(.settings, .ob) .ct-slider output {
+  font-variant-numeric: tabular-nums;
+}
+
+/* An inline warning with a decision (clipboard limits): its keys get their
+   own line under the sentence instead of trailing it. */
+.notice__body > .row-gap {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+/* Lists and option cards stagger their first appearance (six at most). */
+@media (prefers-reduced-motion: no-preference) {
+  :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card, .folder-editor__models > .model-card):nth-child(-n + 6) {
+    animation: set-rise 200ms var(--ease-out) backwards;
+  }
+  :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card, .folder-editor__models > .model-card):nth-child(2) {
+    animation-delay: 25ms;
+  }
+  :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card, .folder-editor__models > .model-card):nth-child(3) {
+    animation-delay: 50ms;
+  }
+  :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card, .folder-editor__models > .model-card):nth-child(4) {
+    animation-delay: 75ms;
+  }
+  :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card, .folder-editor__models > .model-card):nth-child(5) {
+    animation-delay: 100ms;
+  }
+  :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card, .folder-editor__models > .model-card):nth-child(6) {
+    animation-delay: 125ms;
+  }
+  /* Skeletons keep their own loading blink; the swapped-in edit row its rise. */
+  .media-grid > .media-card.is-skeleton {
+    animation: ct-blink 1.4s ease-in-out infinite;
+  }
+  .list > .dict-row.is-editing {
+    animation: set-enter 180ms var(--ease-out) backwards;
+  }
+}
+
+/* Reduced motion: no drift, no scale, no stagger; at most a fade. */
+@media (prefers-reduced-motion: reduce) {
+  .notice,
+  .sec-head__error,
+  .field-error,
+  .mic-test__text,
+  .transcript-editor,
+  .dict-row.is-editing,
+  .hotkey > .ct-icon-btn,
+  .nav-item.is-active::after,
+  .dock-key.is-active::after {
+    animation-name: set-fade;
+  }
+  .hotkey__field.is-editing::before {
+    animation: none;
+  }
 }
 
 /* The content column, not the window: the sidebar can collapse. */
