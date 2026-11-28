@@ -29,12 +29,12 @@
   justify-items: center;
   transform-origin: 50% 100%;
   transition:
-    opacity 150ms ease,
-    transform 240ms var(--ease-spring);
+    opacity 150ms var(--ease-out),
+    transform 200ms var(--ease-out);
 }
 .dw[data-phase="idle"] .dw-stage {
   opacity: 0;
-  transform: scale(0.88);
+  transform: scale(0.94);
 }
 .dw[data-pos="right"] .dw-stage {
   grid-template-areas: "folder ctl" "timer .";
@@ -89,12 +89,12 @@
   pointer-events: none;
 }
 
-/* The "liquid": a hardware panel that stretches out of the folder side with
-   a spring, then the keys drop in one after another. */
+/* The "liquid": a hardware panel that stretches out of the folder side,
+   then the keys drop in one after another. Ease-out, no overshoot. */
 .dw-ctl__goo {
   position: absolute;
   inset: 0;
-  border-radius: 13px;
+  border-radius: var(--r-m);
   background: var(--panel);
   border: 1px solid var(--panel-border);
   box-shadow:
@@ -103,8 +103,8 @@
     0 4px 8px rgba(12, 7, 3, 0.3);
   opacity: 0;
   transition:
-    transform 460ms var(--ease-spring),
-    opacity 140ms ease;
+    transform 240ms var(--ease-out),
+    opacity 140ms var(--ease-out);
 }
 .dw[data-pos="right"] .dw-ctl__goo {
   transform-origin: 0 50%;
@@ -137,20 +137,20 @@
   height: 34px;
   padding: 0;
   border: 1px solid var(--key-border);
-  border-radius: 9px;
+  border-radius: var(--r-s);
   background: var(--key);
-  color: #e9dccb;
+  color: var(--text);
   box-shadow:
     inset 0 1px 0 rgba(255, 236, 214, 0.08),
     0 2px 0 var(--key-drop);
   opacity: 0;
   transform: translate(var(--fx), var(--fy)) scale(0.4);
   transition:
-    transform 400ms var(--ease-spring) calc(var(--i) * 45ms + 60ms),
-    opacity 160ms ease calc(var(--i) * 45ms + 60ms),
-    translate var(--dur-fast),
-    box-shadow var(--dur-fast),
-    color var(--dur-fast);
+    transform 220ms var(--ease-out) calc(var(--i) * 40ms + 60ms),
+    opacity 160ms var(--ease-out) calc(var(--i) * 40ms + 60ms),
+    translate var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
 .dw-ctl[data-open="true"] .dw-ctl__btn {
   opacity: 1;
@@ -158,7 +158,6 @@
 }
 .dw-ctl__btn:hover {
   background: var(--key-hover);
-  color: var(--text);
 }
 .dw-ctl__btn:active {
   translate: 0 2px;
@@ -177,7 +176,7 @@
 }
 /* Stop: the red studio key. */
 .dw-ctl__btn--stop {
-  border-color: #ff8a7c;
+  border-color: var(--danger);
   background: linear-gradient(180deg, #ff6a5a, #f0412f);
   color: #2a0d08;
   box-shadow:
@@ -189,7 +188,7 @@
   color: #2a0d08;
 }
 .dw-ctl__btn--stop:active {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 0 0 #5e1810;
 }
 
 /* ------------------------------------------------------------ timer ---- */
@@ -201,14 +200,14 @@
   gap: 8px;
   height: 34px;
   padding: 0 6px 0 12px;
-  border-radius: 10px;
+  border-radius: var(--r-s);
   background: var(--panel);
   border: 1px solid var(--panel-border);
   box-shadow:
     inset 0 1px 0 rgba(255, 236, 214, 0.07),
     0 2px 4px rgba(12, 7, 3, 0.35);
   white-space: nowrap;
-  transition: opacity 150ms;
+  transition: opacity 150ms var(--ease-out);
 }
 .dw-timer[data-phase="done"],
 .dw-timer[data-phase="error"],
@@ -217,7 +216,6 @@
   pointer-events: none;
 }
 .dw-timer[data-phase="transcribing"] {
-  padding-left: 12px;
   color: var(--st-transcribing);
   font-family: var(--font-display);
   font-size: 17px;
@@ -226,6 +224,7 @@
 }
 /* LED: red and blinking while recording, amber-yellow while paused. */
 .dw-timer__dot {
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -257,13 +256,14 @@
 /* Lamp labels. */
 .dw-timer__tag {
   padding: 2px 6px;
-  border-radius: 5px;
+  border-radius: var(--r-xs);
   background: var(--well);
   box-shadow: var(--well-shadow);
   color: var(--text-2);
   font-family: var(--font-display);
   font-size: 13px;
   font-weight: 700;
+  line-height: 1.2;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -276,9 +276,9 @@
 .dw-bubble {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
   width: 256px;
-  padding: 11px 10px 10px 13px;
+  padding: 12px 10px 10px 14px;
   border-radius: 14px;
   background: var(--panel);
   border: 1px solid var(--panel-border);
@@ -307,33 +307,42 @@
   overflow-wrap: anywhere;
 }
 .dw-bubble--error .dw-bubble__text strong {
-  color: #ff8a7c;
+  color: var(--danger);
 }
 .dw-bubble__text span {
   color: var(--text-2);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-s);
+  line-height: 1.35;
 }
 .dw-bubble__text--btn {
   padding: 0;
   border: 0;
+  border-radius: var(--r-xs);
   background: none;
   color: inherit;
   cursor: pointer;
+}
+.dw-bubble__text--btn:hover span:not(.dw-detail) {
+  color: var(--text);
 }
 .dw-detail {
   max-height: 72px;
   margin-top: 3px;
   padding: 6px 8px;
   overflow: auto;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   background: var(--well);
   box-shadow: var(--well-shadow);
+  font-size: var(--fs-xs);
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
   white-space: pre-wrap;
   user-select: text;
 }
+/* Chips never wrap their label; when Reintentar + Configuración do not fit
+   the 256 px bubble, the row wraps instead. */
 .dw-bubble__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -346,20 +355,20 @@
   border-radius: 8px;
   border: 1px solid var(--key-border);
   background: var(--key);
-  color: #e9dccb;
+  color: var(--text);
   font-size: var(--fs-s);
   font-weight: 600;
+  white-space: nowrap;
   box-shadow:
     inset 0 1px 0 rgba(255, 236, 214, 0.08),
     0 2px 0 var(--key-drop);
   transition:
-    transform var(--dur-fast),
-    box-shadow var(--dur-fast),
-    color var(--dur-fast);
+    transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
 .dw-chip:hover {
   background: var(--key-hover);
-  color: var(--text);
 }
 .dw-chip:active {
   transform: translateY(2px);
@@ -380,7 +389,7 @@
   color: var(--accent-ink);
 }
 .dw-chip--primary:active {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 0 0 #6b3d08;
 }
 .dw-chip:focus-visible,
 .dw-x:focus-visible {
@@ -399,12 +408,16 @@
   background: transparent;
   color: var(--text-3);
   transition:
-    background-color var(--dur-fast),
-    color var(--dur-fast);
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
 .dw-x:hover {
-  background: var(--surface-2);
+  background: var(--raised);
   color: var(--text);
+}
+.dw-x:active {
+  background: var(--well);
+  box-shadow: var(--well-shadow);
 }
 .dw-x--s {
   width: 20px;
