@@ -36,6 +36,9 @@ export function AppearanceSection() {
   const [liveScale, setLiveScale] = useState(a.folderScale);
   const [previewState, setPreviewState] = useState<FolderVisualState>("listening");
   const [bgError, setBgError] = useState<string | null>(null);
+  // The picked image can be moved or deleted later; say so instead of a blank.
+  const [bgMissing, setBgMissing] = useState(false);
+  useEffect(() => setBgMissing(false), [a.customBackground]);
   useEffect(() => setLiveColor(a.folderColor), [a.folderColor]);
   useEffect(() => setLiveScale(a.folderScale), [a.folderScale]);
 
@@ -64,7 +67,7 @@ export function AppearanceSection() {
 
       <Group title="Fondo de la app">
         <Field label="Fondo personalizado" hint="Una imagen de fondo para la app. Los textos se adaptan para mantener el contraste.">
-          {a.customBackground && <img className="bg-thumb" src={fileSrc(a.customBackground)!} alt="Fondo actual" />}
+          {a.customBackground && !bgMissing && <img className="bg-thumb" src={fileSrc(a.customBackground)!} alt="Fondo actual" onError={() => setBgMissing(true)} />}
           <Button icon={<ImagePlus size={16} />} onClick={() => void pickBackground()}>
             {a.customBackground ? "Cambiar imagen…" : "Elegir imagen…"}
           </Button>
@@ -75,6 +78,7 @@ export function AppearanceSection() {
           )}
         </Field>
         {bgError && <Notice tone="error">{bgError}</Notice>}
+        {bgMissing && <Notice tone="warn">No se encuentra la imagen de fondo. Puede que se haya movido o borrado: elegí otra o quitala.</Notice>}
       </Group>
 
       <Group title="Carpeta de dictado">
