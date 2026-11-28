@@ -287,6 +287,12 @@ pub fn prune(app: &AppHandle) -> usize {
     }
 }
 
+/// Items that limits like these would delete now (to confirm before saving them).
+pub fn prunable_count(app: &AppHandle, retention: &str, max_items: u32) -> AppResult<usize> {
+    let conn = db::conn(app);
+    Ok(store::count_prunable(&conn, db::now_ms(), store::retention_ms(retention), max_items as usize)?)
+}
+
 /// Saved images and thumbnails nobody references anymore (crash leftovers).
 fn cleanup_orphans(app: &AppHandle) {
     let referenced: std::collections::HashSet<PathBuf> = {
