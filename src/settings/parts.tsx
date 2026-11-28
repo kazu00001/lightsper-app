@@ -318,70 +318,98 @@ export function ColorField({
     onCommit(n);
   };
 
+  const latest = useRef(hsv);
+  latest.current = hsv;
+  const pad = useRef<HTMLDivElement>(null);
+  const fromPad = (e: { clientX: number; clientY: number }) => {
+    const r = pad.current?.getBoundingClientRect();
+    if (!r || !r.width || !r.height) return;
+    const sat = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    const val = Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / r.height));
+    fromHsv(latest.current.h, sat, val);
+  };
+  const commitLatest = () => onCommit(hsvToHex(latest.current.h, latest.current.s, latest.current.v));
+  const padKey = (e: React.KeyboardEvent) => {
+    const step = e.shiftKey ? 0.1 : 0.02;
+    const { h, s: sat, v } = latest.current;
+    const moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
+    const m = moves[e.key];
+    if (!m) return;
+    e.preventDefault();
+    const hex = fromHsv(h, Math.min(1, Math.max(0, sat + m[0])), Math.min(1, Math.max(0, v + m[1])));
+    onCommit(hex);
+  };
+
   return (
     <div className="color-field">
-      <div className="color-field__swatches" role="radiogroup" aria-label="Paleta">
-        {palette.map((c) => (
-          <button
-            key={c}
-            type="button"
-            role="radio"
-            aria-checked={shown.toLowerCase() === c.toLowerCase()}
-            aria-label={`Color ${c}`}
-            className="swatch"
-            style={{ background: c }}
-            onClick={() => {
-              onPreview?.(c);
-              onCommit(c);
-            }}
-          />
-        ))}
-      </div>
-      <div className="color-field__sliders">
-        <label className="color-field__row">
-          <span>Tono</span>
-          <span className="hue-slider">
-            <Slider
-              label="Tono"
-              min={0}
-              max={359}
-              value={Math.round(hsv.h)}
-              format={(v) => `${v}°`}
-              onChange={(h) => fromHsv(h, hsv.s < 0.05 ? 0.75 : hsv.s, hsv.v < 0.05 ? 0.8 : hsv.v)}
-              onCommit={() => onCommit(hsvToHex(hsv.h, hsv.s, hsv.v))}
-            />
-          </span>
-        </label>
-        <label className="color-field__row">
-          <span>Brillo</span>
+      <div className="color-field__pick">
+        <div
+          ref={pad}
+          className="sv-pad"
+          style={{ "--hue": `hsl(${Math.round(hsv.h)} 100% 50%)` } as CSSProperties}
+          role="slider"
+          tabIndex={0}
+          aria-label="Intensidad y brillo"
+          aria-valuetext={`Intensidad ${Math.round(hsv.s * 100)} %, brillo ${Math.round(hsv.v * 100)} %`}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            fromPad(e);
+          }}
+          onPointerMove={(e) => e.buttons & 1 && fromPad(e)}
+          onPointerUp={commitLatest}
+          onKeyDown={padKey}
+        >
+          <span className="sv-pad__knob" style={{ left: `${hsv.s * 100}%`, top: `${(1 - hsv.v) * 100}%`, background: hsvToHex(hsv.h, hsv.s, hsv.v) }} />
+        </div>
+        <span className="hue-slider">
           <Slider
-            label="Brillo"
-            min={10}
-            max={100}
-            value={Math.round(hsv.v * 100)}
-            format={(v) => `${v} %`}
-            onChange={(v) => fromHsv(hsv.h, hsv.s, v / 100)}
-            onCommit={() => onCommit(hsvToHex(hsv.h, hsv.s, hsv.v))}
+            label="Tono"
+            min={0}
+            max={359}
+            value={Math.round(hsv.h)}
+            onChange={(h) => fromHsv(h, hsv.s < 0.05 ? 0.75 : hsv.s, hsv.v < 0.05 ? 0.8 : hsv.v)}
+            onCommit={commitLatest}
           />
-        </label>
+        </span>
       </div>
-      <div className="color-field__hex">
-        <span className="color-field__preview" style={{ background: invalid ? "transparent" : hexText }} aria-hidden />
-        <TextField
-          aria-label="Código HEX"
-          value={hexText}
-          invalid={invalid}
-          maxLength={7}
-          style={{ width: 90 }}
-          onChange={(e) => setHexText(e.target.value)}
-          onBlur={commitHex}
-          onKeyDown={(e) => e.key === "Enter" && commitHex()}
-        />
-        <Button size="s" variant="ghost" disabled={value === null} onClick={() => onCommit(null)}>
-          {resetLabel}
-        </Button>
+      <div className="color-field__side">
+        <span className="color-field__caption">Colores rápidos</span>
+        <div className="color-field__swatches" role="radiogroup" aria-label="Colores rápidos">
+          {palette.map((c) => (
+            <button
+              key={c}
+              type="button"
+              role="radio"
+              aria-checked={shown.toLowerCase() === c.toLowerCase()}
+              aria-label={`Color ${c}`}
+              className="swatch"
+              style={{ background: c }}
+              onClick={() => {
+                onPreview?.(c);
+                onCommit(c);
+              }}
+            />
+          ))}
+        </div>
+        <span className="color-field__caption">Código del color</span>
+        <div className="color-field__hex">
+          <span className="color-field__preview" style={{ background: invalid ? "transparent" : hexText }} aria-hidden />
+          <TextField
+            aria-label="Código HEX"
+            value={hexText}
+            invalid={invalid}
+            maxLength={7}
+            style={{ width: 90 }}
+            onChange={(e) => setHexText(e.target.value)}
+            onBlur={commitHex}
+            onKeyDown={(e) => e.key === "Enter" && commitHex()}
+          />
+          <Button size="s" variant="ghost" disabled={value === null} onClick={() => onCommit(null)}>
+            {resetLabel}
+          </Button>
+        </div>
+        {invalid && <span className="field-error">Escribí un código como #8E55F0.</span>}
       </div>
-      {invalid && <span className="field-error">Escribí un código como #8E55F0.</span>}
     </div>
   );
 }
