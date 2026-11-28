@@ -17,13 +17,13 @@ Branch: feat/captiontool-v1. Delivery: ask-on-risk; work-unit commits. Tests: ca
 |----|-------|-------|--------|--------|
 | T0 | S3 | delegated, Writer trigger (a): 4 parallel visual polish writers already running when S2 arrived | done | e39b4b9, 64c8976, 1c16db4, 310420a |
 | T1 | S2 | delegated explorer (Mapping trigger): inventory of every option and its functional gaps | done | (read-only) |
-| T2 | S2 | per option, from T1's list, inline (small units, no Writer reason) | in progress | see T2.x |
+| T2 | S2 | per option, from T1's list, inline (small units, no Writer reason) | done | see T2.x |
 | T2.1 | S2 | quit, restart and update refuse while a dictation or recording runs | done | 3349d97, ebda060 |
 | T2.2 | S2 | hotkeys: startup failures toast, clearable hotkeys, PrintScreen takeover conflict | done | 97f0c1c, ebda060 |
 | T2.3 | S2 | transcription: "Quitar" removes only the selected local model | done | 3af1cbe |
 | T2.4 | S2 | clipboard: confirm before a lower limit deletes history (Risk: item 1) | done, verifier pass | 1c6249c, 6bd4cf4 |
 | T2.5 | S2 | dictionary duplicates on edit; history autosave on close, paging dedupe, live refresh; updates announce/keep/check-on-enable; replay start reason, real folder, audio devices; local model status per selection; logs folder; missing background warning; video-voice mic hint | done | 6bd4cf4, 638a7f8, 2e8c245, 2bf0d2e, 170440c, a77ad65, 005fb24, 1222a0c, b10d10f |
-| T2.6 | S2 | product-ish items to propose before building: tray replay/incognito items, onboarding engine choice, autostart, guide-language coupling | pending | |
+| T2.6 | S2 | onboarding engine choice (user picked only this one) | done | 456a2fd |
 | T3 | S3 | visual pass over every window, checked in the browser preview harness (preview/, not committed) | pending | |
 | T4 | S4 | latency and optimization pass | pending | |
 
@@ -37,3 +37,5 @@ Branch: feat/captiontool-v1. Delivery: ask-on-risk; work-unit commits. Tests: ca
 - L6 (2026-11-28): Verifier on 1c6249c: pass, no blockers. Advisory fixed in 6bd4cf4 (slider kept an unsaved value when retention replaced a pending capacity change).
 - L7 (2026-11-28): More T1 findings dropped after checking code: Groq key hint is accurate (Windows Credential Manager); "Recuperación automática: Activa" is true (the watchdog always runs); an unknown sound pair falls back to the original; autostart does not override Task Manager (Windows keeps that in StartupApproved, which the plugin never writes); switching to the local engine without a model already shows "Instalar modelo" right below.
 - L8 (2026-11-28): Deferred to T4 (latency): copying a video waits for its transcript. Left as is: the watchdog only judges windows that reported ready (judging earlier could reload windows that are still starting).
+- L9 (2026-11-28, user, verbatim, sent instead of answering the review consent for 1c16db4..456a2fd): "al finalizar chequeas todo". Review consent left unanswered (no invocation run, lineage review-ab561b82f93fbc88 pending); the full check and the review consent are presented again when S2-S4 are done.
+- L10 (2026-11-28): T2.6 decided by the user: build only "Motor en la guía inicial" (456a2fd). Tray additions not wanted. Guide-language coupling dropped after checking: it only proposes a default that the next step lets you change.
