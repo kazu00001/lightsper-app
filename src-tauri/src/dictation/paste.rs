@@ -33,10 +33,38 @@ pub struct Target {
 }
 
 impl Target {
+    /// Where the text goes. Usually the active window, but Windows can leave
+    /// "active" on the desktop, the taskbar or an app on another monitor when
+    /// you only looked at (did not click) the app you meant, e.g. a
+    /// full-screen app.
     pub fn foreground(key: u64) -> Option<Self> {
-        let hwnd = platform::foreground_window();
+        let fg = platform::foreground_window();
+        let hwnd = pick_window(
+            platform::window_info(fg),
+            platform::window_info(platform::window_under_cursor()),
+            || platform::topmost_app_window(),
+        )
+        .unwrap_or(fg);
         (hwnd != 0).then_some(Self { hwnd, key })
     }
+}
+
+/// - The active window wins when it is a real app, unless it is on another
+///   monitor and the pointer is over a full-screen app (the one in view).
+/// - Otherwise (desktop, taskbar, our own windows): the app under the
+///   pointer, then the app on top of the z-order.
+fn pick_window(fg: Option<platform::WindowInfo>, cursor: Option<platform::WindowInfo>, topmost: impl FnOnce() -> isize) -> Option<isize> {
+    let cursor_app = cursor.filter(|c| c.app);
+    if let Some(f) = fg.filter(|f| f.app) {
+        return Some(match cursor_app {
+            Some(c) if c.fullscreen && c.monitor != f.monitor => c.hwnd,
+            _ => f.hwnd,
+        });
+    }
+    if let Some(c) = cursor_app {
+        return Some(c.hwnd);
+    }
+    Some(topmost()).filter(|&h| h != 0)
 }
 
 const BROWSERS: [&str; 9] = [
@@ -229,6 +257,28 @@ mod uia {
 #[cfg(test)]
 mod restore_tests {
     use super::*;
+
+    fn win(hwnd: isize, app: bool, fullscreen: bool, monitor: isize) -> Option<platform::WindowInfo> {
+        Some(platform::WindowInfo { hwnd, app, fullscreen, monitor })
+    }
+
+    #[test]
+    fn the_active_app_wins_on_its_own_monitor() {
+        assert_eq!(pick_window(win(1, true, false, 10), win(2, true, true, 10), || 9), Some(1));
+        assert_eq!(pick_window(win(1, true, false, 10), win(2, true, false, 20), || 9), Some(1));
+    }
+
+    #[test]
+    fn a_full_screen_app_under_the_pointer_on_another_monitor_wins() {
+        assert_eq!(pick_window(win(1, true, false, 10), win(2, true, true, 20), || 9), Some(2));
+    }
+
+    #[test]
+    fn desktop_or_taskbar_active_falls_back_to_what_is_in_view() {
+        assert_eq!(pick_window(win(1, false, true, 10), win(2, true, false, 10), || 9), Some(2));
+        assert_eq!(pick_window(win(1, false, true, 10), win(3, false, false, 10), || 9), Some(9));
+        assert_eq!(pick_window(None, None, || 0), None);
+    }
 
     #[test]
     fn restores_only_if_nobody_copied_meanwhile() {

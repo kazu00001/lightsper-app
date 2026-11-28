@@ -28,6 +28,15 @@ pub fn hwnd_of<R: Runtime>(_w: &WebviewWindow<R>) -> isize {
 pub fn foreground_window() -> isize {
     0
 }
+pub fn window_info(_h: isize) -> Option<super::WindowInfo> {
+    None
+}
+pub fn window_under_cursor() -> isize {
+    0
+}
+pub fn topmost_app_window() -> isize {
+    0
+}
 pub fn window_exists(_h: isize) -> bool {
     false
 }

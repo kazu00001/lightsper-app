@@ -249,6 +249,82 @@ pub fn foreground_window() -> isize {
     unsafe { GetForegroundWindow().0 as isize }
 }
 
+const SHELL_CLASSES: [&str; 6] = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland"];
+
+fn class_name(hwnd: HWND) -> String {
+    let mut buf = [0u16; 128];
+    let n = unsafe { GetClassNameW(hwnd, &mut buf) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+/// What we need to judge a window as a paste target.
+pub fn window_info(hwnd: isize) -> Option<super::WindowInfo> {
+    if !window_exists(hwnd) {
+        return None;
+    }
+    unsafe {
+        let w = h(hwnd);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(w, Some(&mut pid));
+        let mut cloaked = 0u32;
+        let _ = windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(
+            w,
+            windows::Win32::Graphics::Dwm::DWMWA_CLOAKED,
+            &mut cloaked as *mut u32 as *mut c_void,
+            std::mem::size_of::<u32>() as u32,
+        );
+        let ex = GetWindowLongPtrW(w, GWL_EXSTYLE) as u32;
+        let app = IsWindowVisible(w).as_bool()
+            && !IsIconic(w).as_bool()
+            && cloaked == 0
+            && ex & WS_EX_TOOLWINDOW.0 == 0
+            && pid != GetCurrentProcessId()
+            && !SHELL_CLASSES.contains(&class_name(w).as_str());
+        let mon = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let mut r = RECT::default();
+        let fullscreen = GetMonitorInfoW(mon, &mut mi).as_bool()
+            && GetWindowRect(w, &mut r).is_ok()
+            && r.left <= mi.rcMonitor.left
+            && r.top <= mi.rcMonitor.top
+            && r.right >= mi.rcMonitor.right
+            && r.bottom >= mi.rcMonitor.bottom;
+        Some(super::WindowInfo { hwnd, app, fullscreen, monitor: mon.0 as isize })
+    }
+}
+
+/// The top-level window under the mouse pointer.
+pub fn window_under_cursor() -> isize {
+    unsafe {
+        let mut p = POINT::default();
+        if GetCursorPos(&mut p).is_err() {
+            return 0;
+        }
+        let w = WindowFromPoint(p);
+        if w.0.is_null() {
+            return 0;
+        }
+        GetAncestor(w, GA_ROOT).0 as isize
+    }
+}
+
+/// The highest app window in z-order (what is on top on screen).
+pub fn topmost_app_window() -> isize {
+    unsafe {
+        let mut w = GetTopWindow(None).unwrap_or_default();
+        for _ in 0..512 {
+            if w.0.is_null() {
+                break;
+            }
+            if window_info(w.0 as isize).is_some_and(|i| i.app) {
+                return w.0 as isize;
+            }
+            w = GetWindow(w, GW_HWNDNEXT).unwrap_or_default();
+        }
+        0
+    }
+}
+
 pub fn window_exists(hwnd: isize) -> bool {
     hwnd != 0 && unsafe { IsWindow(Some(h(hwnd))).as_bool() }
 }
