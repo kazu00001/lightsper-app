@@ -43,6 +43,13 @@
   background: linear-gradient(180deg, #ff6a5a, #f0412f);
   color: #2a0d08;
 }
+.ob-close:active {
+  background: #d93a2a;
+}
+.ob-close:focus-visible {
+  outline-offset: -2px;
+  border-radius: 0;
+}
 
 /* Progress: a recessed track with an amber lamp strip. */
 .ob-progress {
@@ -57,7 +64,7 @@
   background: linear-gradient(90deg, var(--accent-2), var(--accent));
   box-shadow: 0 0 10px rgba(255, 181, 71, 0.6);
   transform-origin: left;
-  transition: transform var(--dur-slow) var(--ease-out);
+  transition: transform 220ms var(--ease-out);
 }
 
 .ob-body {
@@ -68,8 +75,8 @@
   overflow-x: hidden;
 }
 .ob-step {
-  padding: 24px 44px 20px;
-  animation: ob-in 240ms var(--ease-out) both;
+  padding: 24px 44px 24px;
+  animation: ob-in 220ms var(--ease-out) both;
 }
 .ob-step.is-back {
   animation-name: ob-in-back;
@@ -77,13 +84,13 @@
 @keyframes ob-in {
   from {
     opacity: 0;
-    transform: translateX(18px);
+    transform: translateX(12px);
   }
 }
 @keyframes ob-in-back {
   from {
     opacity: 0;
-    transform: translateX(-18px);
+    transform: translateX(-12px);
   }
 }
 
@@ -101,9 +108,14 @@
 }
 .ob-foot__count {
   flex: 1;
+  min-width: 0;
   text-align: center;
   font-size: var(--fs-s);
   color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.ob-foot .ct-btn--l {
+  flex: none;
 }
 .ob-warn {
   color: var(--st-paused);
@@ -120,7 +132,7 @@
   align-items: center;
   text-align: center;
   gap: 12px;
-  padding-top: 34px;
+  padding-top: 32px;
 }
 .ob-welcome > svg:first-child {
   filter: drop-shadow(0 0 18px rgba(255, 181, 71, 0.35));
@@ -193,16 +205,16 @@
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.06), 0 2px 6px rgba(12, 7, 3, 0.25);
 }
 .ob-sub {
-  margin: 18px 0 8px;
+  margin: 20px 0 8px;
   color: var(--text-2);
   font-size: var(--fs-s);
 }
 .ob-others {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 20px;
+  gap: 8px 24px;
 }
-.ob-others span {
+.ob-others > span {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -214,8 +226,8 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
-  padding: 14px 16px;
+  gap: 12px;
+  padding: 16px;
   border-radius: var(--r-l);
   background: var(--panel);
   border: 1px solid var(--panel-border);
@@ -284,7 +296,7 @@
 }
 .groq-guide p {
   margin: 0;
-  font-size: var(--fs-xs);
+  font-size: 12px;
   color: var(--text-2);
   line-height: 1.4;
 }
@@ -401,7 +413,8 @@
   background: var(--panel);
   border: 1px solid var(--panel-border);
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.06), 0 2px 6px rgba(12, 7, 3, 0.25);
-  font-weight: 560;
+  font-weight: 500;
+  line-height: 1.4;
 }
 .ob-privacy svg {
   flex: none;
@@ -427,11 +440,11 @@
   background: radial-gradient(circle at 50% 38%, #c9f3b5 0%, var(--st-ready) 55%, #6fb554 100%);
   color: #13240c;
   box-shadow: inset 0 -3px 6px rgba(20, 60, 10, 0.35), var(--glow-green), 0 0 0 4px var(--well), 0 0 0 5px var(--key-border);
-  animation: ob-pop 420ms var(--ease-spring) both;
+  animation: ob-pop 220ms var(--ease-out) both;
 }
 @keyframes ob-pop {
   from {
-    transform: scale(0.6);
+    transform: scale(0.85);
     opacity: 0;
   }
 }
@@ -449,8 +462,21 @@
   color: var(--text-2);
 }
 .ob-done__keys {
-  margin: 6px 0 10px;
-  transform: scale(1.35);
+  margin: 8px 0 12px;
+}
+/* Real large keys instead of a scaled-up row: crisp text, same bevel. */
+.ob-done__keys .ct-keycaps {
+  gap: 6px;
+}
+.ob-done__keys kbd {
+  min-width: 34px;
+  padding: 6px 10px 7px;
+  border-radius: var(--r-s);
+  background: var(--key);
+  border-color: var(--key-border);
+  box-shadow: var(--key-shadow);
+  color: var(--text);
+  font-size: 15px;
 }
 
 /* Over a custom image, titles sit on the raw picture: lift them. */

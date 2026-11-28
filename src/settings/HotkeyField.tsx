@@ -210,7 +210,7 @@ export function HotkeyField({
       </div>
       {defaultAccel && value !== defaultAccel && !editing && (
         <IconButton size="s" label={t.reset} disabled={locked} onClick={() => void commit(defaultAccel)}>
-          <RotateCcw size={14} />
+          <RotateCcw size={16} />
         </IconButton>
       )}
       {error && (

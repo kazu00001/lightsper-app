@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { dictation } from "../../shared/api";
 import type { DictRule } from "../../shared/types";
 import { Button, Group, IconButton, TextField, Toggle } from "../../shared/ui";
-import { ConfirmIconButton, EmptyState, Notice, SectionHeader } from "../parts";
+import { ConfirmIconButton, EmptyState, LoadingRow, Notice, SectionHeader } from "../parts";
 import { fold } from "../sections";
 import { errorText, useSectionSave } from "../useSectionSave";
 
@@ -86,7 +86,7 @@ export function DictionarySection() {
           <TextField id="dict-from" aria-label="Palabra detectada" placeholder="Palabra detectada, por ejemplo «caption tul»" value={from} onChange={(e) => (setFrom(e.target.value), setAddError(null))} />
           <ArrowRight size={16} className="dict-arrow" aria-hidden />
           <TextField aria-label="Corrección" placeholder="Corrección, por ejemplo «CaptionTool»" value={to} onChange={(e) => (setTo(e.target.value), setAddError(null))} />
-          <Button type="submit" variant="primary" icon={<Plus size={15} />}>
+          <Button type="submit" variant="primary" icon={<Plus size={16} />}>
             Agregar
           </Button>
         </form>
@@ -108,7 +108,7 @@ export function DictionarySection() {
             </Notice>
           </div>
         ) : !shown ? (
-          <p className="muted group-pad">Cargando…</p>
+          <LoadingRow>Cargando…</LoadingRow>
         ) : !rules!.length ? (
           <EmptyState icon={<BookA size={22} />} title="Todavía no hay reglas" hint="Agregá una arriba: por ejemplo «caption tul» → «CaptionTool»." />
         ) : !shown.length ? (
@@ -133,10 +133,10 @@ export function DictionarySection() {
                   <span className="dict-row__to">{r.to}</span>
                   <span className="grow" />
                   <IconButton size="s" label="Editar regla" onClick={() => setEditing(r.id)}>
-                    <Pencil size={14} />
+                    <Pencil size={16} />
                   </IconButton>
                   <ConfirmIconButton label="Borrar regla" confirmLabel="Confirmar: borrar regla" onConfirm={() => void remove(r.id)}>
-                    <Trash2 size={14} />
+                    <Trash2 size={16} />
                   </ConfirmIconButton>
                 </div>
               ),

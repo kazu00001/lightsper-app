@@ -44,7 +44,7 @@ export function AppSection() {
           />
         </Field>
         <Field label="Guía de inicio" hint="Volvé a recorrer la configuración guiada.">
-          <Button icon={<Compass size={15} />} onClick={() => void app.openOnboarding().catch(() => {})}>
+          <Button icon={<Compass size={16} />} onClick={() => void app.openOnboarding().catch(() => {})}>
             Abrir la guía
           </Button>
         </Field>
@@ -52,8 +52,8 @@ export function AppSection() {
 
       <Group title="Privacidad">
         <div className="group-pad">
-          <Notice tone="info">
-            <Lock size={13} className="inline-icon" /> Las capturas y los videos se procesan en tu PC. Si usás Groq, a la nube solo va el audio. No hace falta
+          <Notice tone="info" icon={<Lock size={16} />}>
+            Las capturas y los videos se procesan en tu PC. Si usás Groq, a la nube solo va el audio. No hace falta
             una cuenta de CaptionTool.
           </Notice>
         </div>

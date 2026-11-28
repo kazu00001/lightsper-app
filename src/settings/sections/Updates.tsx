@@ -65,7 +65,7 @@ export function UpdatesSection() {
             {phase === "available" ? (
               confirm ? (
                 <>
-                  <Button variant="primary" icon={<Download size={15} />} onClick={install}>
+                  <Button variant="primary" icon={<Download size={16} />} onClick={install}>
                     Sí, actualizar y reiniciar
                   </Button>
                   <Button variant="ghost" onClick={() => setConfirm(false)}>
@@ -73,12 +73,12 @@ export function UpdatesSection() {
                   </Button>
                 </>
               ) : (
-                <Button variant="primary" icon={<Download size={15} />} onClick={() => setConfirm(true)}>
+                <Button variant="primary" icon={<Download size={16} />} onClick={() => setConfirm(true)}>
                   Actualizar y reiniciar
                 </Button>
               )
             ) : (
-              <Button icon={<RefreshCw size={15} />} loading={phase === "checking"} disabled={working || phase === "unconfigured"} onClick={check}>
+              <Button icon={<RefreshCw size={16} />} loading={phase === "checking"} disabled={working || phase === "unconfigured"} onClick={check}>
                 Buscar actualizaciones
               </Button>
             )}
@@ -111,7 +111,12 @@ export function UpdatesSection() {
 }
 
 function UpdateBody({ st }: { st: UpdateState | null }) {
-  if (!st) return <p className="muted">Leyendo el estado…</p>;
+  if (!st)
+    return (
+      <p className="row-gap muted">
+        <Spinner size={16} /> Leyendo el estado…
+      </p>
+    );
   switch (st.phase) {
     case "idle":
       return <p>Todavía no se buscaron actualizaciones en esta sesión.</p>;
@@ -120,7 +125,7 @@ function UpdateBody({ st }: { st: UpdateState | null }) {
     case "checking":
       return (
         <p className="row-gap">
-          <Spinner size={15} /> Buscando actualizaciones…
+          <Spinner size={16} /> Buscando actualizaciones…
         </p>
       );
     case "upToDate":
@@ -139,19 +144,19 @@ function UpdateBody({ st }: { st: UpdateState | null }) {
     case "downloading":
       return (
         <p className="row-gap">
-          <Spinner size={15} /> Descargando v{st.version}… {st.progress !== null ? `${Math.round(st.progress * 100)} %` : ""} — podés seguir usando la app.
+          <Spinner size={16} /> Descargando v{st.version}… {st.progress !== null ? `${Math.round(st.progress * 100)} %` : ""} — podés seguir usando la app.
         </p>
       );
     case "verifying":
       return (
         <p className="row-gap">
-          <Spinner size={15} /> Verificando la firma…
+          <Spinner size={16} /> Verificando la firma…
         </p>
       );
     case "installing":
       return (
         <p className="row-gap">
-          <Spinner size={15} /> Instalando… CaptionTool se va a reiniciar sola.
+          <Spinner size={16} /> Instalando… CaptionTool se va a reiniciar sola.
         </p>
       );
     case "error":

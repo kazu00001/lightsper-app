@@ -158,7 +158,7 @@ function LocalModel({ selected, onSelect }: { selected: T["localModel"]; onSelec
             <ConfirmButton label="Quitar" confirmLabel="¿Quitar el modelo?" onConfirm={() => void remove()} />
           </>
         ) : (
-          <Button variant="primary" icon={<Download size={15} />} onClick={install}>
+          <Button variant="primary" icon={<Download size={16} />} onClick={install}>
             {st?.installed ? `Instalar ${selected}` : "Instalar modelo"}
           </Button>
         )}

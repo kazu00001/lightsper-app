@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { dictation } from "../../shared/api";
 import type { TranscriptItem } from "../../shared/types";
 import { Button, ConfirmButton, Group, IconButton, Segmented, Spinner, TextField, formatDuration, formatWhen } from "../../shared/ui";
-import { CopyButton, EmptyState, MediaGrid, Notice, SectionHeader, copyToClipboard } from "../parts";
+import { CopyButton, EmptyState, LoadingRow, MediaGrid, Notice, SectionHeader, copyToClipboard } from "../parts";
 import { errorText, useSectionSave } from "../useSectionSave";
 
 const PAGE = 50;
@@ -77,8 +77,8 @@ function Transcripts({ track }: { track: <T>(p: Promise<T>) => Promise<T | undef
 
   return (
     <>
-      <Notice tone="info">
-        <Clock size={13} className="inline-icon" /> Las sesiones de audio y las transcripciones se borran solas a las 48 horas.
+      <Notice tone="info" icon={<Clock size={16} />}>
+        Las sesiones de audio y las transcripciones se borran solas a las 48 horas.
       </Notice>
       <Group
         aside={
@@ -109,7 +109,7 @@ function Transcripts({ track }: { track: <T>(p: Promise<T>) => Promise<T | undef
             </Notice>
           </div>
         ) : !items ? (
-          <p className="muted group-pad">Cargando…</p>
+          <LoadingRow>Cargando…</LoadingRow>
         ) : !items.length ? (
           query.trim() ? (
             <EmptyState icon={<Search size={22} />} title={`Nada coincide con «${query.trim()}»`} action={<Button size="s" onClick={() => setQuery("")}>Limpiar búsqueda</Button>} />
@@ -190,7 +190,7 @@ function TranscriptEditor({
           {formatWhen(item.createdAt)} · {formatDuration(item.durationMs)} · {item.engine === "local" ? "Local" : "Groq"}
         </span>
         <IconButton size="s" label="Cerrar" onClick={onClose}>
-          <X size={15} />
+          <X size={16} />
         </IconButton>
       </div>
       <textarea
