@@ -424,26 +424,27 @@ pub fn select_prunable(
 }
 
 /// Apply retention and capacity. Returns the deleted rows.
+/// (id, pinned, last_used_at) for every item: the input of select_prunable.
+fn prune_items(conn: &Connection) -> rusqlite::Result<Vec<(String, bool, i64)>> {
+    let mut st = conn.prepare("SELECT id, pinned, last_used_at FROM clipboard_items")?;
+    let v = st
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? != 0, r.get::<_, i64>(2)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(v)
+}
+
+/// How many items prune would delete with these limits; deletes nothing.
+pub fn count_prunable(conn: &Connection, now: i64, max_age: Option<i64>, max_items: usize) -> rusqlite::Result<usize> {
+    Ok(select_prunable(&prune_items(conn)?, now, max_age, max_items).len())
+}
+
 pub fn prune(
     conn: &Connection,
     now: i64,
     max_age: Option<i64>,
     max_items: usize,
 ) -> rusqlite::Result<Vec<ClipRow>> {
-    let items: Vec<(String, bool, i64)> = {
-        let mut st = conn.prepare("SELECT id, pinned, last_used_at FROM clipboard_items")?;
-        let v = st
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, i64>(1)? != 0,
-                    r.get::<_, i64>(2)?,
-                ))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        v
-    };
-    let ids = select_prunable(&items, now, max_age, max_items);
+    let ids = select_prunable(&prune_items(conn)?, now, max_age, max_items);
     if ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -703,6 +704,20 @@ mod tests {
             .all(|id| id != "pin-old"));
         assert_eq!(retention_ms("never"), None);
         assert_eq!(retention_ms("48h"), Some(48 * 3_600_000));
+    }
+
+    #[test]
+    fn prunable_count_matches_prune_and_deletes_nothing() {
+        let c = db();
+        let p = upsert(&c, &text("fijado"), 1).unwrap();
+        set_pinned(&c, p.id(), true).unwrap();
+        for i in 0..5 {
+            upsert(&c, &text(&format!("t{i}")), 10 + i).unwrap();
+        }
+        assert_eq!(count_prunable(&c, 100, None, 3).unwrap(), 2);
+        assert_eq!(count_prunable(&c, 100, None, 50).unwrap(), 0);
+        assert_eq!(stats(&c).unwrap().0, 6);
+        assert_eq!(prune(&c, 100, None, 3).unwrap().len(), 2);
     }
 
     #[test]

@@ -4,9 +4,11 @@ import { app, clipboard } from "../../shared/api";
 import type { DeepPartial, Settings } from "../../shared/types";
 import { Button, ConfirmButton, Field, Group, Select, Slider, Toggle, formatBytes } from "../../shared/ui";
 import { ColorField, Notice, SectionHeader, themeHex, useEvent } from "../parts";
+import { pruneWarning } from "../prune";
 import { errorText, useSectionSave } from "../useSectionSave";
 
 type CB = Settings["clipboard"];
+type Limits = Partial<Pick<CB, "retention" | "maxItems">>;
 
 const PANEL_PALETTE = ["#1d141f", "#0e1627", "#121e18", "#191a1d", "#2a1f12", "#f7f2ea", "#f3f5f8"];
 
@@ -17,7 +19,25 @@ export function ClipboardSection() {
   const [max, setMax] = useState(c.maxItems);
   const [stats, setStats] = useState<{ count: number; pinned: number; sizeBytes: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ patch: Limits; count: number } | null>(null);
   useEffect(() => setMax(c.maxItems), [c.maxItems]);
+
+  // A lower limit deletes history at once: count it first and ask.
+  const setLimits = async (patch: Limits) => {
+    setPending(null);
+    try {
+      const count = await clipboard.pruneCount(patch.retention ?? c.retention, patch.maxItems ?? c.maxItems);
+      if (count > 0) setPending({ patch, count });
+      else set(patch);
+    } catch (e) {
+      setMax(c.maxItems);
+      setError(errorText(e, "No se pudo revisar el historial. El cambio no se guardó."));
+    }
+  };
+  const cancelLimits = () => {
+    setPending(null);
+    setMax(c.maxItems);
+  };
 
   const loadStats = useCallback(() => void clipboard.stats().then(setStats).catch(() => {}), []);
   useEffect(loadStats, [loadStats]);
@@ -64,7 +84,7 @@ export function ClipboardSection() {
           <Select
             label="Borrado automático"
             value={c.retention}
-            onChange={(retention) => set({ retention })}
+            onChange={(retention) => void setLimits({ retention })}
             options={[
               { value: "never", label: "Nunca" },
               { value: "24h", label: "A las 24 horas" },
@@ -87,10 +107,23 @@ export function ClipboardSection() {
               value={max}
               format={(v) => `${v.toLocaleString("es")} elementos`}
               onChange={setMax}
-              onCommit={(maxItems) => set({ maxItems })}
+              onCommit={(maxItems) => void setLimits({ maxItems })}
             />
           </span>
         </Field>
+        {pending && (
+          <Notice tone="warn">
+            {pruneWarning(pending.count)}
+            <span className="row-gap">
+              <Button size="s" variant="danger" onClick={() => (set(pending.patch), setPending(null))}>
+                Borrar y guardar
+              </Button>
+              <Button size="s" variant="ghost" onClick={cancelLimits}>
+                Cancelar
+              </Button>
+            </span>
+          </Notice>
+        )}
         <Field label="Vaciar el historial" hint="Borra todo menos lo fijado. No se puede deshacer.">
           <ConfirmButton size="m" icon={<Trash2 size={16} />} label="Vaciar" confirmLabel="¿Vaciar el historial?" onConfirm={() => void clearAll()} />
         </Field>

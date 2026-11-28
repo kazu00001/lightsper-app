@@ -169,6 +169,16 @@ pub async fn rpc(
             let a: IdArg = args(a)?;
             actions::open(app, &a.id).map(|_| json!(true))
         }
+        "pruneCount" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                retention: String,
+                max_items: u32,
+            }
+            let a: A = args(a)?;
+            ok(history::prunable_count(app, &a.retention, a.max_items)?)
+        }
         "stats" => {
             let (count, pinned, size) = history::stats(app)?;
             ok(json!({ "count": count, "pinned": pinned, "sizeBytes": size }))

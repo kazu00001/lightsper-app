@@ -178,6 +178,8 @@ export const recording = {
 // ------------------------------------------------------------- clipboard ----
 
 export const clipboard = {
+  /** Items that these limits would delete right now. */
+  pruneCount: (retention: string, maxItems: number) => call<number>("clipboard", "pruneCount", { retention, maxItems }),
   togglePanel: () => call<boolean>("clipboard", "togglePanel"),
   hidePanel: () => call<boolean>("clipboard", "hidePanel"),
   list: (filter: ClipKind | "all", query: string, offset = 0, limit = 60) =>
