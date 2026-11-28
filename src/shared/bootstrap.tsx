@@ -9,7 +9,7 @@ import "./base.css";
 import { createContext, StrictMode, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { app as appApi, settingsApi } from "./api";
-import { on } from "./rpc";
+import { on, onSelf } from "./rpc";
 import { applyTheme } from "./theme";
 import type { DeepPartial, Settings } from "./types";
 
@@ -84,7 +84,7 @@ function blockBrowserBehaviors() {
 export async function mount(node: ReactNode, opts: MountOptions = {}): Promise<void> {
   if (opts.transparent) document.body.classList.add("transparent");
   blockBrowserBehaviors();
-  on("watchdog:ping", () => void appApi.pong().catch(() => {}));
+  onSelf("watchdog:ping", () => void appApi.pong().catch(() => {}));
 
   const initial = await settingsApi.get();
   await applyTheme(initial, { allowBackground: opts.allowBackground });
