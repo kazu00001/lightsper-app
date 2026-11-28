@@ -7,7 +7,7 @@ body {
   /* Without a custom image, a soft walnut vignette like the prototype. */
   background-image: var(
     --bg-image,
-    radial-gradient(ellipse 70% 75% at 72% 30%, color-mix(in srgb, var(--raised) 38%, var(--bg)) 0%, var(--bg) 62%, var(--well) 100%)
+    radial-gradient(ellipse 80% 70% at 68% 18%, color-mix(in srgb, var(--raised) 26%, var(--bg)) 0%, var(--bg) 55%, #211b17 100%)
   );
   background-size: cover;
   background-position: center;
@@ -132,7 +132,7 @@ body {
 .sidebar__bg {
   position: absolute;
   inset: 0;
-  background: var(--panel);
+  background: linear-gradient(180deg, #41372f 0%, #372f29 55%, #322a24 100%);
   border-right: 1px solid var(--panel-border);
   border-radius: 0 var(--r-l) var(--r-l) 0;
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.06), inset -1px 0 0 rgba(255, 236, 214, 0.04), 6px 0 22px rgba(12, 7, 3, 0.28);
@@ -192,6 +192,10 @@ body {
   overflow-x: hidden;
   margin: 0 -4px;
   padding: 0 4px;
+  scrollbar-width: none;
+}
+.sidebar__nav::-webkit-scrollbar {
+  width: 0;
 }
 /* The active plate: a raised key face that glides between items. */
 .sidebar__marker {
@@ -203,8 +207,9 @@ body {
   border-radius: var(--r-s);
   background: var(--key);
   box-shadow: inset 0 0 0 1px var(--key-border), inset 0 1px 0 rgba(255, 236, 214, 0.08), 0 1px 0 var(--key-drop);
-  transition: transform var(--dur-slow) var(--ease-spring), opacity var(--dur);
+  transition: opacity 120ms ease;
   pointer-events: none;
+  will-change: transform, opacity;
 }
 .nav-group {
   display: flex;
@@ -245,7 +250,10 @@ body {
 }
 .nav-item:hover {
   color: var(--text);
-  background: color-mix(in srgb, var(--raised) 45%, transparent);
+  background: color-mix(in srgb, var(--raised) 40%, transparent);
+}
+.nav-item:active {
+  transform: translateY(1px);
 }
 .nav-item.is-active {
   color: var(--text);
@@ -337,15 +345,34 @@ body {
   font-size: var(--fs-s);
 }
 
+/* Foot: dock and notices on full rows, then [collapse][Abrir grabadora]. */
 .sidebar__foot {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
+.sidebar__foot > .space-dock,
+.sidebar__foot > .update-notice {
+  flex-basis: 100%;
+}
+.sidebar__foot > .collapse-btn {
+  order: 1;
+}
+.sidebar__foot > .recorder-btn {
+  order: 2;
+  flex: 1;
+}
 .is-collapsed .sidebar__foot {
+  flex-direction: column;
+  flex-wrap: nowrap;
   align-items: center;
+}
+.is-collapsed .sidebar__foot > .recorder-btn {
+  order: 0;
+  flex: none;
 }
 .update-notice {
   display: flex;
@@ -411,11 +438,10 @@ body {
   width: 40px;
 }
 .collapse-btn {
-  align-self: flex-start;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 28px;
+  width: 34px;
+  height: 36px;
   border: 0;
   border-radius: var(--r-s);
   background: transparent;
@@ -429,6 +455,78 @@ body {
   color: var(--text);
 }
 
+/* "Tu espacio" dock: rarely used sections as three small keys above the
+   recorder button, out of the way of the main list. */
+.space-dock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 4px 10px;
+}
+.space-dock__title {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.space-dock__keys {
+  display: flex;
+  gap: 5px;
+}
+.dock-key {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--text-3);
+  transition: background-color var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast);
+}
+.dock-key:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--raised) 40%, transparent);
+}
+.dock-key:active {
+  transform: translateY(1px);
+}
+.dock-key.is-active {
+  color: var(--accent);
+  background: var(--key);
+  border-color: var(--key-border);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.08), 0 1px 0 var(--key-drop);
+}
+/* Its lamp, like the list's active item. */
+.dock-key.is-active::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: var(--glow-amber);
+}
+.is-collapsed .space-dock {
+  padding: 2px 0 4px;
+  justify-content: center;
+}
+.is-collapsed .space-dock__keys {
+  flex-direction: column;
+  gap: 3px;
+}
+.is-collapsed .dock-key {
+  width: 40px;
+}
+
 /* ----------------------------------------------------- section header -- */
 
 .sec-head {
@@ -437,7 +535,11 @@ body {
   align-items: flex-end;
   justify-content: space-between;
   gap: 8px 16px;
-  margin-bottom: 22px;
+  margin-bottom: 24px;
+  padding-bottom: 18px;
+  /* An engraved seam under the faceplate title. */
+  border-bottom: 1px solid rgba(12, 7, 3, 0.45);
+  box-shadow: 0 1px 0 rgba(255, 236, 214, 0.05);
 }
 .sec-head h1 {
   margin: 0;
@@ -449,8 +551,9 @@ body {
   color: var(--text);
 }
 .sec-head p {
-  margin: 6px 0 0;
+  margin: 8px 0 0;
   color: var(--text-2);
+  font-size: 14.5px;
 }
 /* Over a custom image the page titles sit on the raw picture: lift them. */
 [data-custom-bg="true"] .sec-head h1,

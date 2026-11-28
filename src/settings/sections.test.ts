@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GROUPS, SECTIONS, resolveSection, searchSections } from "./sections";
+import { GROUPS, LIST_GROUPS, SECTIONS, resolveSection, searchSections } from "./sections";
 
 describe("settings sections model", () => {
   it("groups sections exactly as the spec: Preferencias, Tu espacio, Aplicación", () => {
@@ -8,6 +8,11 @@ describe("settings sections model", () => {
     expect(byGroup("prefs")).toEqual(["transcription", "appearance", "hotkeys", "capture", "sounds"]);
     expect(byGroup("space")).toEqual(["dictionary", "history", "clipboard"]);
     expect(byGroup("app")).toEqual(["app", "updates", "diagnostics"]);
+  });
+
+  it("keeps Tu espacio out of the main list, docked at the bottom of the sidebar", () => {
+    expect(LIST_GROUPS.map((g) => g.id)).toEqual(["prefs", "app"]);
+    expect(GROUPS.find((g) => g.id === "space")?.dock).toBe(true);
   });
 
   it("uses the spec subtitles", () => {
