@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { dictation } from "../../shared/api";
 import type { TranscriptItem } from "../../shared/types";
 import { Button, ConfirmButton, Group, IconButton, Segmented, Spinner, TextField, formatDuration, formatWhen } from "../../shared/ui";
+import { appendPage } from "../historyList";
 import { CopyButton, EmptyState, LoadingRow, MediaGrid, Notice, SectionHeader, copyToClipboard } from "../parts";
 import { errorText, useSectionSave } from "../useSectionSave";
 
@@ -53,7 +54,7 @@ function Transcripts({ track }: { track: <T>(p: Promise<T>) => Promise<T | undef
     try {
       const r = await dictation.history(q, offset, PAGE);
       if (id !== reqId.current) return; // a newer search won
-      setItems((prev) => (offset === 0 ? r.items : [...(prev ?? []), ...r.items]));
+      setItems((prev) => appendPage(prev, r.items, offset));
       setTotal(r.total);
       setError(null);
     } catch (e) {
@@ -155,7 +156,7 @@ function Transcripts({ track }: { track: <T>(p: Promise<T>) => Promise<T | undef
   );
 }
 
-function TranscriptEditor({
+export function TranscriptEditor({
   item,
   track,
   onClose,
@@ -171,20 +172,35 @@ function TranscriptEditor({
   const [text, setText] = useState(item.text);
   const [error, setError] = useState<string | null>(null);
   const dirty = text !== item.text;
-  const save = async () => {
-    const ok = await track(dictation.historyUpdate(item.id, text));
+  const save = async (value = text) => {
+    const ok = await track(dictation.historyUpdate(item.id, value));
     if (ok) {
-      onSaved(text);
+      onSaved(value);
       setError(null);
     } else setError("No se pudieron guardar los cambios. Probá de nuevo.");
   };
+  // Closing (or opening another transcript) keeps what was typed, like every
+  // other setting here. Refs: the cleanup must see the latest values.
+  const deleted = useRef(false);
+  const latest = useRef({ text, item, save });
+  latest.current = { text, item, save };
+  useEffect(
+    () => () => {
+      const l = latest.current;
+      if (!deleted.current && l.text !== l.item.text) void l.save(l.text);
+    },
+    [],
+  );
   const remove = async () => {
     const ok = await track(dictation.historyDelete(item.id));
-    if (ok) onDeleted();
+    if (ok) {
+      deleted.current = true;
+      onDeleted();
+    }
     else setError("No se pudo borrar. Probá de nuevo.");
   };
   return (
-    <div className="transcript-editor" onKeyDown={(e) => e.key === "Escape" && !dirty && onClose()}>
+    <div className="transcript-editor" onKeyDown={(e) => e.key === "Escape" && onClose()}>
       <div className="transcript-editor__head">
         <span className="muted small">
           {formatWhen(item.createdAt)} · {formatDuration(item.durationMs)} · {item.engine === "local" ? "Local" : "Groq"}
