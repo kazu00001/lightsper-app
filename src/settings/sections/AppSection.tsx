@@ -1,19 +1,15 @@
-import { Compass, Lock } from "lucide-react";
+import { Compass } from "lucide-react";
 import { useEffect, useState } from "react";
 import { app } from "../../shared/api";
-import { Button, Field, Group, Logo, Select, Toggle } from "../../shared/ui";
-import { Notice, SectionHeader } from "../parts";
+import { Button, Field, Group, Select, Toggle } from "../../shared/ui";
+import { SectionHeader } from "../parts";
 import { useSectionSave } from "../useSectionSave";
 
 export function AppSection() {
   const sv = useSectionSave();
   const s = sv.settings;
-  const [info, setInfo] = useState<{ version: string; platform: string } | null>(null);
   const [autostart, setAutostart] = useState(s.app.autostart);
   useEffect(() => setAutostart(s.app.autostart), [s.app.autostart]);
-  useEffect(() => {
-    void app.info().then(setInfo).catch(() => {});
-  }, []);
 
   const toggleAutostart = async (on: boolean) => {
     setAutostart(on); // optimistic; reverted if the OS refuses
@@ -50,22 +46,6 @@ export function AppSection() {
         </Field>
       </Group>
 
-      <Group title="Privacidad">
-        <div className="group-pad">
-          <Notice tone="info" icon={<Lock size={16} />}>
-            Las capturas y los videos se procesan en tu PC. Si usás Groq, a la nube solo va el audio. No hace falta
-            una cuenta de CaptionTool.
-          </Notice>
-        </div>
-      </Group>
-
-      <div className="about">
-        <Logo size={36} />
-        <div>
-          <strong>CaptionTool</strong>
-          <span className="muted small">{info ? `Versión ${info.version}` : " "}</span>
-        </div>
-      </div>
     </>
   );
 }

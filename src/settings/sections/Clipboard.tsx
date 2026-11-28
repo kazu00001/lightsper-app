@@ -15,7 +15,6 @@ const PANEL_PALETTE = ["#1d141f", "#0e1627", "#121e18", "#191a1d", "#2a1f12", "#
 export function ClipboardSection() {
   const sv = useSectionSave();
   const c = sv.settings.clipboard;
-  const micInVideos = sv.settings.capture.videoAudio === "mic" || sv.settings.capture.videoAudio === "both";
   const set = (p: DeepPartial<CB>) => sv.save({ clipboard: p });
   const [max, setMax] = useState(c.maxItems);
   const [stats, setStats] = useState<{ count: number; pinned: number; sizeBytes: number } | null>(null);
@@ -143,26 +142,6 @@ export function ClipboardSection() {
         </Field>
       </Group>
 
-      <Group title="Voz de los videos">
-        <Field
-          label="Transcribir la voz de los videos"
-          hint={
-            micInVideos
-              ? "Transcribe el micrófono de las grabaciones con el motor de dictado (Groq o local)."
-              : "Tus videos no graban el micrófono. Activalo en Capturas y video > Audio para que haya voz que transcribir."
-          }
-        >
-          <Toggle label="Transcribir la voz de los videos" checked={c.transcribeVideoVoice} onChange={(transcribeVideoVoice) => set({ transcribeVideoVoice })} />
-        </Field>
-        <Field label="Incluir la transcripción al copiar el video" hint={c.transcribeVideoVoice ? "Se pega junto al video un archivo .md con el minuto de cada frase, listo para pasarle a una IA." : "Activá primero la transcripción de la voz."}>
-          <Toggle
-            label="Incluir la transcripción al copiar el video"
-            checked={c.includeTranscriptOnCopy}
-            disabled={!c.transcribeVideoVoice}
-            onChange={(includeTranscriptOnCopy) => set({ includeTranscriptOnCopy })}
-          />
-        </Field>
-      </Group>
     </>
   );
 }

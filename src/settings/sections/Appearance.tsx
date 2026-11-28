@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Folder, type FolderVisualState } from "../../dictation/Folder";
 import { app } from "../../shared/api";
 import type { DeepPartial, FolderModel, Settings } from "../../shared/types";
-import { Button, CinemaCamera, Field, Group, Logo, Segmented, Slider } from "../../shared/ui";
+import { Button, Field, Group, Segmented, Slider } from "../../shared/ui";
 import { ColorField, Notice, SectionHeader, dirOf, fileSrc } from "../parts";
 import { errorText, useSectionSave } from "../useSectionSave";
 
@@ -28,6 +28,7 @@ const PREVIEW_STATES: { value: FolderVisualState; label: string }[] = [
 
 export function AppearanceSection() {
   const sv = useSectionSave();
+  const onSecretTitle = useSecretClicks(() => sv.save({ dev: { prototypes: true } }));
   const a = sv.settings.appearance;
   const set = (p: DeepPartial<A>) => sv.save({ appearance: p });
 
@@ -81,7 +82,13 @@ export function AppearanceSection() {
         {bgMissing && <Notice tone="warn">No se encuentra la imagen de fondo. Puede que se haya movido o borrado: elegí otra o quitala.</Notice>}
       </Group>
 
-      <Group title="Carpeta de dictado">
+      <Group
+        title={
+          <span className="secret-title" onClick={onSecretTitle}>
+            Carpeta de dictado
+          </span>
+        }
+      >
         <div className="folder-editor">
           <div className="folder-editor__preview">
             <div className="folder-stage" data-controls={a.controlsPosition}>
@@ -147,8 +154,6 @@ export function AppearanceSection() {
         </Field>
       </Group>
 
-      <Samples onSecret={() => sv.save({ dev: { prototypes: true } })} />
-
       {sv.settings.dev.prototypes && <Prototypes settings={sv.settings} liveColor={liveColor} onHide={() => sv.save({ dev: { prototypes: false } })} />}
     </>
   );
@@ -164,10 +169,10 @@ function ControlsDots({ position }: { position: A["controlsPosition"] }) {
   );
 }
 
-/** "Muestras de otros indicadores". Five quick clicks on the title reveal the hidden prototypes mode. */
-function Samples({ onSecret }: { onSecret: () => void }) {
+/** Five quick clicks on a title reveal the hidden prototypes mode. */
+function useSecretClicks(onSecret: () => void) {
   const clicks = useRef<number[]>([]);
-  const onTitle = () => {
+  return () => {
     const now = Date.now();
     clicks.current = [...clicks.current.filter((t) => now - t < 2500), now];
     if (clicks.current.length >= 5) {
@@ -176,37 +181,6 @@ function Samples({ onSecret }: { onSecret: () => void }) {
       void app.toast("Modo de prototipos activado", "info").catch(() => {});
     }
   };
-  const dots = ["", "var(--st-recording)", "var(--st-paused)", "var(--st-transcribing)"];
-  return (
-    <Group
-      title={
-        <span className="secret-title" onClick={onTitle}>
-          Muestras de otros indicadores
-        </span>
-      }
-    >
-      <div className="samples">
-        <figure>
-          <div className="samples__row">
-            <CinemaCamera size={32} />
-            <CinemaCamera size={32} recording />
-          </div>
-          <figcaption>Cámara de cine (capturas y video)</figcaption>
-        </figure>
-        <figure>
-          <div className="samples__row">
-            {[16, 20, 24, 32].map((size, i) => (
-              <span key={size} className="tray-sample" title={`${size} px`}>
-                <Logo size={size} />
-                {dots[i] && <i style={{ background: dots[i], width: Math.max(5, size * 0.38), height: Math.max(5, size * 0.38) }} />}
-              </span>
-            ))}
-          </div>
-          <figcaption>Icono de la bandeja en varios tamaños y estados</figcaption>
-        </figure>
-      </div>
-    </Group>
-  );
 }
 
 const SIM: { state: FolderVisualState; ms: number }[] = [
