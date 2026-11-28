@@ -195,12 +195,21 @@ pub struct LocalModelStatus {
 }
 
 pub fn status(app: &AppHandle) -> LocalModelStatus {
+    status_for(app, None)
+}
+
+/// Status of `wanted` (or the selected model): Settings asks for the model
+/// on screen, which may not be saved yet.
+pub fn status_for(app: &AppHandle, wanted: Option<&str>) -> LocalModelStatus {
     let installing = INSTALLING.load(Ordering::SeqCst);
     let (busy_model, progress, error) = LAST.lock().clone();
     let model = if installing {
         busy_model.unwrap_or_default()
     } else {
-        crate::settings::get(app).transcription.local_model
+        wanted
+            .filter(|id| model_spec(id).is_some())
+            .map(str::to_string)
+            .unwrap_or_else(|| crate::settings::get(app).transcription.local_model)
     };
     let size_bytes = model_spec(&model).map(|m| m.asset.size).unwrap_or(0);
     LocalModelStatus {
