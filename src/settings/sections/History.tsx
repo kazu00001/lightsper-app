@@ -1,10 +1,10 @@
 import { Clock, MessageSquareText, Search, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { dictation } from "../../shared/api";
-import type { TranscriptItem } from "../../shared/types";
+import type { DictationState, TranscriptItem } from "../../shared/types";
 import { Button, ConfirmButton, Group, IconButton, Segmented, Spinner, TextField, formatDuration, formatWhen } from "../../shared/ui";
 import { appendPage } from "../historyList";
-import { CopyButton, EmptyState, LoadingRow, MediaGrid, Notice, SectionHeader, copyToClipboard } from "../parts";
+import { CopyButton, EmptyState, LoadingRow, MediaGrid, Notice, SectionHeader, copyToClipboard, useEvent } from "../parts";
 import { errorText, useSectionSave } from "../useSectionSave";
 
 const PAGE = 50;
@@ -72,6 +72,12 @@ function Transcripts({ track }: { track: <T>(p: Promise<T>) => Promise<T | undef
     const t = window.setTimeout(() => void load(query.trim(), 0), delay);
     return () => window.clearTimeout(t);
   }, [query, load]);
+
+  // A dictation that just finished shows up without reopening the page,
+  // unless that would drop an open editor or pages loaded below.
+  useEvent<DictationState>("dictation:state", (st) => {
+    if (st.phase === "done" && open === null && (items?.length ?? 0) <= PAGE) void load(query.trim(), 0);
+  });
 
   const patch = (id: string, fn: (t: TranscriptItem) => TranscriptItem | null) =>
     setItems((list) => list?.flatMap((t) => (t.id === id ? (fn(t) ? [fn(t)!] : []) : [t])) ?? null);
