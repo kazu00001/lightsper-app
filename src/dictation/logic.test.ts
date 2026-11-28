@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deliveryNote, elapsedNow, errorActions, folderColor, MODEL_COLORS, preview, soundFor, toVisual } from "./logic";
+import { deliveryNote, elapsedNow, errorActions, folderColor, MODEL_COLORS, preview, showDoneBubble, soundFor, toVisual } from "./logic";
 
 describe("folderColor", () => {
   it("uses the model's original color when none is set or it is invalid", () => {
@@ -58,5 +58,18 @@ describe("texts", () => {
     expect(p.length).toBe(10);
     expect(p.endsWith("…")).toBe(true);
     expect(preview(null)).toBe("");
+  });
+});
+
+describe("showDoneBubble", () => {
+  it("shows nothing once the text was pasted where the user was", () => {
+    expect(showDoneBubble("pasted")).toBe(false);
+  });
+  it("waits for the delivery result before showing anything", () => {
+    expect(showDoneBubble(null)).toBe(false);
+  });
+  it("still shows the bubble when the text was only copied or not delivered", () => {
+    expect(showDoneBubble("copied")).toBe(true);
+    expect(showDoneBubble("none")).toBe(true);
   });
 });
