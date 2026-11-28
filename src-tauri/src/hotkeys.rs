@@ -140,6 +140,25 @@ pub fn check(action: Action, accel: &str, current: &Hotkeys) -> Result<Shortcut,
     Ok(sc)
 }
 
+/// A blank combination turns the hotkey off.
+pub fn is_cleared(accel: &str) -> bool {
+    accel.trim().is_empty()
+}
+
+/// The action whose hotkey is plain PrintScreen, which the takeover would shadow.
+pub fn print_screen_owner(h: &Hotkeys) -> Option<Action> {
+    Action::ALL.into_iter().find(|a| parse(&a.get(h)).map(|sc| sc.key == Code::PrintScreen && sc.mods.is_empty()).unwrap_or(false))
+}
+
+/// One toast for the hotkeys that failed to register at startup.
+pub fn startup_notice(errors: &[(Action, Invalid)]) -> Option<String> {
+    match errors {
+        [] => None,
+        [(a, _)] => Some(format!("El atajo de {} no se activó: otra app ya lo usa. Cambialo en Configuración.", a.label())),
+        many => Some(format!("{} atajos no se activaron: otra app ya los usa. Cambialos en Configuración.", many.len())),
+    }
+}
+
 fn busy(app: &AppHandle) -> bool {
     crate::dictation::is_busy(app) || crate::recording::is_busy(app)
 }
@@ -272,6 +291,9 @@ fn full_check(app: &AppHandle, action: Action, accel: &str) -> Result<String, In
     if busy(app) {
         return Err(invalid("busy_recording", "Terminá la grabación para cambiar los atajos."));
     }
+    if is_cleared(accel) {
+        return Ok(String::new());
+    }
     let sc = check(action, accel, &settings::get(app).hotkeys)?;
     if !platform::key_exists(&format!("{:?}", sc.key)) {
         return Err(invalid("missing_key", "Esa tecla no existe en tu teclado."));
@@ -323,6 +345,11 @@ pub async fn rpc(app: &AppHandle, method: &str, a: Value) -> AppResult<Value> {
                 enabled: bool,
             }
             let a: A = args(a)?;
+            if a.enabled {
+                if let Some(owner) = print_screen_owner(&settings::get(app).hotkeys) {
+                    return Err(AppError::new("duplicate", format!("Impr Pant ya es el atajo de {}. Cambialo primero.", owner.label())));
+                }
+            }
             settings::update(app, &serde_json::json!({ "hotkeys": { "printScreenTakeover": a.enabled } }))?;
             register_all(app);
             ok(true)
@@ -338,6 +365,37 @@ pub async fn rpc(app: &AppHandle, method: &str, a: Value) -> AppResult<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_accel_means_cleared() {
+        assert!(is_cleared(""));
+        assert!(is_cleared("  "));
+        assert!(!is_cleared("F9"));
+    }
+
+    #[test]
+    fn takeover_finds_a_plain_printscreen_hotkey() {
+        let mut hk = Hotkeys::default();
+        assert_eq!(print_screen_owner(&hk), None);
+        hk.replay = "PrintScreen".into();
+        assert_eq!(print_screen_owner(&hk), Some(Action::Replay));
+        hk.replay = "Ctrl+PrintScreen".into();
+        assert_eq!(print_screen_owner(&hk), None);
+    }
+
+    #[test]
+    fn startup_notice_names_one_failure_or_counts_many() {
+        let e = || invalid("in_use", "Otra app ya usa ese atajo.");
+        assert_eq!(startup_notice(&[]), None);
+        assert_eq!(
+            startup_notice(&[(Action::Dictation, e())]).as_deref(),
+            Some("El atajo de dictado no se activó: otra app ya lo usa. Cambialo en Configuración.")
+        );
+        assert_eq!(
+            startup_notice(&[(Action::Dictation, e()), (Action::Record, e())]).as_deref(),
+            Some("2 atajos no se activaron: otra app ya los usa. Cambialos en Configuración.")
+        );
+    }
 
     #[test]
     fn escape_is_reserved() {
