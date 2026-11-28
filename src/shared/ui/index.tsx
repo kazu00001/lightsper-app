@@ -2,7 +2,7 @@
 // (class prefix `ct-`). Use these instead of re-styling native controls.
 
 import "./ui.css";
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
 import { accelKeys } from "../hotkeyFormat";
 import type { StatusLabel } from "../types";
 
@@ -125,8 +125,39 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void;
   label: string;
 }) {
+  // The lit key is one thumb that slides to the selected button. It is
+  // measured before paint, so it appears in place on mount (no slide from 0)
+  // and only animates when the value changes or the layout reflows.
+  const root = useRef<HTMLDivElement>(null);
+  const [thumb, setThumb] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const measure = () => {
+      const on = el.querySelector<HTMLElement>('button[aria-checked="true"]');
+      if (!on || !on.offsetWidth) {
+        setThumb(null);
+        return;
+      }
+      const next = { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight };
+      setThumb((t) => (t && t.x === next.x && t.y === next.y && t.w === next.w && t.h === next.h ? t : next));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    el.querySelectorAll("button").forEach((b) => ro.observe(b));
+    return () => ro.disconnect();
+  }, [value, options.length]);
   return (
-    <div className="ct-seg" role="radiogroup" aria-label={label}>
+    <div ref={root} className={`ct-seg${thumb ? " has-thumb" : ""}`} role="radiogroup" aria-label={label}>
+      {thumb && (
+        <span
+          className="ct-seg__thumb"
+          aria-hidden
+          style={{ width: thumb.w, height: thumb.h, transform: `translate(${thumb.x}px, ${thumb.y}px)` }}
+        />
+      )}
       {options.map((o) => (
         <button
           key={o.value}

@@ -1,4 +1,10 @@
-/* Shared controls. Compositor-friendly transitions only (color, transform, opacity). */
+/* Shared controls. Transitions stay on color, transform and opacity, plus
+   box-shadow on small keys and lamps only.
+
+   Keys: hover lifts a keyed button 1px (its hard drop grows to match);
+   pressing seats it on the panel (2px down, drop gone) in --dur-press;
+   letting go returns it in --dur-release. Ghost buttons are flat and only
+   dip 1px. The :active rules come after every hover rule on purpose. */
 
 .ct-btn {
   display: inline-flex;
@@ -9,11 +15,9 @@
   border-radius: var(--r-s);
   font-weight: 560;
   white-space: nowrap;
-  transition: background-color var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast), transform var(--dur-fast);
-}
-.ct-btn:active:not(:disabled) {
-  transform: translateY(2px);
-  box-shadow: var(--key-shadow-pressed);
+  transition-property: background-color, border-color, color, box-shadow, filter, transform;
+  transition-duration: var(--dur-release);
+  transition-timing-function: var(--ease-out);
 }
 .ct-btn:disabled {
   opacity: 0.5;
@@ -43,9 +47,8 @@
 }
 .ct-btn--primary:hover:not(:disabled) {
   filter: brightness(1.06);
-}
-.ct-btn--primary:active:not(:disabled) {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 0 0 #6b3d08, 0 0 12px rgba(255, 181, 71, 0.2);
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 3px 0 #6b3d08, 0 0 22px rgba(255, 181, 71, 0.32);
 }
 .ct-btn--secondary {
   background: var(--key);
@@ -54,6 +57,8 @@
 }
 .ct-btn--secondary:hover:not(:disabled) {
   background: var(--key-hover);
+  transform: translateY(-1px);
+  box-shadow: var(--key-shadow-hover);
 }
 .ct-btn--ghost {
   background: transparent;
@@ -73,7 +78,25 @@
   background: linear-gradient(180deg, #ff6a5a, #f0412f);
   border-color: #ff8a7c;
   color: #2a0d08;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 2px 0 #5e1810;
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 3px 0 #5e1810, 0 0 14px rgba(255, 77, 61, 0.25);
+}
+
+.ct-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: var(--key-shadow-pressed);
+  transition-duration: var(--dur-press);
+}
+.ct-btn--primary:active:not(:disabled) {
+  filter: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 0 0 #6b3d08, 0 0 12px rgba(255, 181, 71, 0.2);
+}
+.ct-btn--danger:active:not(:disabled) {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 0 0 #5e1810;
+}
+.ct-btn--ghost:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: none;
 }
 
 .ct-icon-btn {
@@ -83,7 +106,9 @@
   border-radius: var(--r-s);
   background: transparent;
   color: var(--text-2);
-  transition: background-color var(--dur-fast), color var(--dur-fast);
+  transition-property: background-color, color, box-shadow, transform;
+  transition-duration: var(--dur-release);
+  transition-timing-function: var(--ease-out);
 }
 .ct-icon-btn--s {
   width: 26px;
@@ -99,6 +124,7 @@
 }
 .ct-icon-btn:active {
   transform: translateY(1px);
+  transition-duration: var(--dur-press);
 }
 .ct-icon-btn.is-active {
   background: var(--well);
@@ -109,7 +135,21 @@
   background: var(--danger-soft);
   color: var(--danger);
 }
+.ct-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ct-icon-btn:disabled:hover {
+  background: transparent;
+  color: var(--text-2);
+}
+.ct-icon-btn:disabled:active {
+  transform: none;
+}
 
+/* Toggle: a knob in a well. The knob travels on a mechanical detent; its
+   LED (::after) lights as it arrives and goes out at once when switched off.
+   Gradients cannot interpolate, so the lamp is an opacity layer. */
 .ct-toggle {
   position: relative;
   width: 38px;
@@ -120,7 +160,10 @@
   background: var(--well);
   box-shadow: var(--well-shadow);
   padding: 0;
-  transition: background-color var(--dur), border-color var(--dur);
+  transition: background-color var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out);
+}
+.ct-toggle:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--text-3) 45%, var(--key-border));
 }
 .ct-toggle__knob {
   position: absolute;
@@ -131,15 +174,38 @@
   border-radius: 50%;
   background: linear-gradient(180deg, #6a5b4d, #4f433a);
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.18), 0 1px 0 var(--key-drop);
-  transition: transform var(--dur) var(--ease-spring), background var(--dur), box-shadow var(--dur);
+  transition: transform var(--dur) var(--ease-detent);
+}
+.ct-toggle__knob::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 38%, #ffd691 0%, var(--accent) 60%, var(--accent-2) 100%);
+  box-shadow: var(--glow-amber);
+  opacity: 0;
+  transition: opacity var(--dur-exit) var(--ease-out);
+}
+.ct-toggle:hover:not(:disabled) .ct-toggle__knob {
+  background: linear-gradient(180deg, #766657, #574a3f);
+}
+.ct-toggle:active:not(:disabled) .ct-toggle__knob {
+  transform: scale(0.9);
+  transition-duration: var(--dur-press);
 }
 .ct-toggle.is-on {
+  background-color: color-mix(in srgb, var(--accent) 9%, var(--well));
   border-color: color-mix(in srgb, var(--accent) 45%, var(--key-border));
 }
 .ct-toggle.is-on .ct-toggle__knob {
   transform: translateX(16px);
-  background: radial-gradient(circle at 50% 38%, #ffd691 0%, var(--accent) 60%, var(--accent-2) 100%);
-  box-shadow: var(--glow-amber);
+}
+.ct-toggle.is-on:active:not(:disabled) .ct-toggle__knob {
+  transform: translateX(16px) scale(0.9);
+}
+.ct-toggle.is-on .ct-toggle__knob::after {
+  opacity: 1;
+  transition: opacity var(--dur-lamp) var(--ease-out) 60ms;
 }
 .ct-toggle:disabled {
   opacity: 0.5;
@@ -160,9 +226,21 @@
   background: var(--key);
   box-shadow: var(--key-shadow);
   cursor: pointer;
+  transition-property: background-color, border-color, box-shadow;
+  transition-duration: var(--dur-release);
+  transition-timing-function: var(--ease-out);
 }
-.ct-select select:hover {
+.ct-select select:hover:not(:disabled) {
   border-color: var(--line-strong);
+  background: var(--key-hover);
+}
+.ct-select select:active:not(:disabled) {
+  box-shadow: var(--key-shadow-pressed);
+  transition-duration: var(--dur-press);
+}
+.ct-select select:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .ct-select select option {
   background: #362e28;
@@ -174,9 +252,99 @@
   top: 11px;
   pointer-events: none;
   color: var(--text-3);
+  transition: transform var(--dur) var(--ease-out), color var(--dur-fast);
+}
+.ct-select:hover .ct-select__chev {
+  color: var(--text-2);
 }
 
+/* Where the runtime supports a stylable picker, the list is an Estudio
+   panel that grows in from the key (opacity + a 3% scale) and fades out
+   faster than it came; the chevron turns while it is open. Elsewhere the
+   native list stays. */
+@supports (appearance: base-select) {
+  .ct-select select,
+  .ct-select select::picker(select) {
+    appearance: base-select;
+  }
+  .ct-select select {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .ct-select select::picker-icon {
+    display: none;
+  }
+  .ct-select select::picker(select) {
+    margin-block: 4px;
+    padding: 4px;
+    max-height: min(320px, calc(100vh - 16px));
+    border: 1px solid var(--panel-border);
+    border-radius: var(--r-m);
+    background: linear-gradient(var(--surface), var(--surface)), var(--bg);
+    color: var(--text);
+    box-shadow: var(--shadow);
+    overflow-y: auto;
+    opacity: 0;
+    transform: scale(0.97);
+    transition:
+      opacity var(--dur-exit) var(--ease-out),
+      transform var(--dur-exit) var(--ease-out),
+      display var(--dur-exit) allow-discrete,
+      overlay var(--dur-exit) allow-discrete;
+  }
+  .ct-select select:open::picker(select) {
+    opacity: 1;
+    transform: none;
+    transition-duration: var(--dur-enter);
+  }
+  @starting-style {
+    .ct-select select:open::picker(select) {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
+  .ct-select select option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 30px;
+    padding: 0 10px;
+    border-radius: var(--r-xs);
+    background: transparent;
+    color: var(--text-2);
+    font-size: var(--fs-m);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color var(--dur-fast), color var(--dur-fast);
+  }
+  .ct-select select option:hover,
+  .ct-select select option:focus-visible {
+    outline: none;
+    background: var(--raised);
+    color: var(--text);
+  }
+  .ct-select select option:checked {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .ct-select select option::checkmark {
+    order: 1;
+    margin-left: auto;
+    color: var(--accent);
+  }
+  .ct-select:has(select:open) .ct-select__chev {
+    transform: rotate(180deg);
+    color: var(--accent);
+  }
+}
+
+/* Segmented: one lit key that slides between positions. The thumb is
+   measured in index.tsx; without it (first paint in tests, no layout) the
+   .is-on button draws its own key as before. */
 .ct-seg {
+  position: relative;
   display: inline-flex;
   padding: 3px;
   gap: 2px;
@@ -186,6 +354,8 @@
   box-shadow: var(--well-shadow);
 }
 .ct-seg button {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -197,10 +367,18 @@
   color: var(--text-2);
   font-size: var(--fs-s);
   font-weight: 560;
-  transition: background-color var(--dur-fast), color var(--dur-fast);
+  transition-property: background-color, color, transform;
+  transition-duration: var(--dur-release);
+  transition-timing-function: var(--ease-out);
+}
+.ct-seg button svg {
+  transition: color var(--dur) var(--ease-out);
 }
 .ct-seg button:hover {
   color: var(--text);
+}
+.ct-seg button:active {
+  transition-duration: var(--dur-press);
 }
 .ct-seg button.is-on {
   background: var(--key);
@@ -209,6 +387,23 @@
 }
 .ct-seg button.is-on svg {
   color: var(--accent);
+}
+.ct-seg.has-thumb button.is-on {
+  background: transparent;
+  box-shadow: none;
+}
+.ct-seg__thumb {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  border-radius: calc(var(--r-m) - 3px);
+  background: var(--key);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.09), 0 1px 0 var(--key-drop);
+  pointer-events: none;
+  transition:
+    transform var(--dur) var(--ease-out),
+    width var(--dur) var(--ease-out);
 }
 
 .ct-slider {
@@ -233,6 +428,26 @@
   background: linear-gradient(180deg, #6a5b4d, #4f433a);
   border: 1px solid var(--key-border);
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.2), 0 2px 0 var(--key-drop);
+  transition:
+    transform var(--dur-release) var(--ease-out),
+    border-color var(--dur-fast),
+    box-shadow var(--dur-release) var(--ease-out);
+}
+.ct-slider input:hover::-webkit-slider-thumb {
+  border-color: var(--line-strong);
+}
+.ct-slider input:active::-webkit-slider-thumb {
+  transform: translateY(1px);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.14), 0 1px 0 var(--key-drop);
+  transition-duration: var(--dur-press);
+}
+.ct-slider input:focus-visible::-webkit-slider-thumb {
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--key-border));
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.2), 0 2px 0 var(--key-drop), 0 0 0 3px var(--accent-soft);
+}
+.ct-slider input:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .ct-slider output {
   min-width: 44px;
@@ -252,13 +467,26 @@
   border: 1px solid var(--line);
   background: var(--well);
   box-shadow: var(--well-shadow);
-  transition: border-color var(--dur-fast);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur) var(--ease-out);
+}
+.ct-field-input:hover:not(:focus-within) {
+  border-color: var(--key-border);
 }
 .ct-field-input:focus-within {
   border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  box-shadow: var(--well-shadow), 0 0 0 3px var(--accent-soft);
 }
 .ct-field-input.is-invalid {
   border-color: var(--danger);
+}
+.ct-field-input.is-invalid:focus-within {
+  box-shadow: var(--well-shadow), 0 0 0 3px var(--danger-soft);
+}
+/* The well carries the focus ring; the bare input inside does not. */
+.ct-field-input input:focus-visible {
+  outline: none;
 }
 .ct-field-input input {
   flex: 1;
@@ -375,10 +603,19 @@
   min-height: 1em;
   transition: color var(--dur);
 }
+/* Each state fades in as it replaces the last; the saved lamp lights. */
+.ct-save--saving,
+.ct-save--error {
+  animation: ct-fade-in var(--dur) var(--ease-out);
+}
+.ct-save--saved {
+  animation: ct-rise-in var(--dur-enter) var(--ease-out);
+}
 .ct-save--saving {
   color: var(--text-2);
 }
 .ct-save--saved::before {
+  animation: ct-lamp-on var(--dur-lamp) var(--ease-out);
   content: "";
   display: inline-block;
   width: 6px;
@@ -413,6 +650,8 @@
   border: 1px solid var(--panel-border);
   font-size: var(--fs-s);
   font-weight: 600;
+  /* The lamp glow follows currentColor, so a state change re-lights it. */
+  transition: color var(--dur-lamp) var(--ease-out);
 }
 .ct-status i {
   width: 8px;
@@ -436,9 +675,10 @@
 .ct-status--video {
   color: var(--st-video);
 }
+/* Live lamps breathe; idle lamps never move. */
 .ct-status--recording i,
 .ct-status--video i {
-  animation: ct-blink 1.1s ease-in-out infinite;
+  animation: ct-blink 1.4s ease-in-out infinite;
 }
 @keyframes ct-blink {
   50% {
@@ -451,8 +691,69 @@
 }
 .ct-cinecam__dot {
   fill: var(--bg);
+  transition: fill var(--dur-lamp) var(--ease-out);
 }
 .ct-cinecam.is-rec .ct-cinecam__dot {
   fill: var(--st-recording);
-  animation: ct-blink 1.1s ease-in-out infinite;
+  animation: ct-blink 1.4s ease-in-out infinite;
+}
+
+/* Focus ring: the amber outline from base.css draws in (it tightens from
+   4px out and fades up) instead of snapping on. Scoped to the kit's own
+   controls so it never replaces another element's animation. */
+.ct-btn:focus-visible,
+.ct-icon-btn:focus-visible,
+.ct-toggle:focus-visible,
+.ct-select select:focus-visible {
+  animation: ct-focus-in var(--dur) var(--ease-out);
+}
+.ct-seg button:focus-visible,
+.ct-slider input:focus-visible {
+  animation: ct-focus-fade var(--dur) var(--ease-out);
+}
+@keyframes ct-focus-in {
+  from {
+    outline-color: transparent;
+    outline-offset: 5px;
+  }
+}
+@keyframes ct-focus-fade {
+  from {
+    outline-color: transparent;
+  }
+}
+
+@keyframes ct-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ct-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+@keyframes ct-lamp-on {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+/* Reduced motion: base.css already collapses durations; keys and knobs
+   also stop lifting and squashing, so only color and opacity change. */
+@media (prefers-reduced-motion: reduce) {
+  .ct-btn:hover:not(:disabled),
+  .ct-btn:active:not(:disabled),
+  .ct-icon-btn:active,
+  .ct-seg button:active {
+    transform: none;
+  }
+  .ct-toggle:active:not(:disabled) .ct-toggle__knob {
+    transform: none;
+  }
+  .ct-toggle.is-on:active:not(:disabled) .ct-toggle__knob {
+    transform: translateX(16px);
+  }
 }
