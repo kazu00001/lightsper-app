@@ -21,7 +21,6 @@ pub fn start(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(INTERVAL).await;
-            let _ = app.emit("watchdog:ping", ());
             for (label, w) in app.webview_windows() {
                 if !w.is_visible().unwrap_or(false) || !crate::winmgr::is_ready(&label) {
                     // Hidden pages may be throttled; only judge visible ones.
@@ -36,6 +35,8 @@ pub fn start(app: &AppHandle) {
                     .get(&label)
                     .map(|t| t.elapsed() < Duration::from_secs(30))
                     .unwrap_or(false);
+                // Only visible, ready pages are judged, so only they are woken.
+                let _ = app.emit_to(label.as_str(), "watchdog:ping", ());
                 if hung && !recently {
                     log::error!("watchdog: window '{label}' stopped responding — reloading");
                     RELOADED_AT.lock().get_or_insert_with(HashMap::new).insert(label.clone(), Instant::now());
