@@ -4,7 +4,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowLeft, ArrowRight, Check, ClipboardPaste, Cloud, Cpu, ExternalLink, Keyboard, Mic, MonitorUp, Power, ShieldCheck, UserX, X } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { app } from "../shared/api";
 import { useSettings } from "../shared/bootstrap";
 import type { DeepPartial, Settings } from "../shared/types";
@@ -15,6 +15,7 @@ import { HotkeyField } from "../settings/HotkeyField";
 import { MicTest } from "../settings/MicTest";
 import { DeviceSelect, isBusy, useAppStatus } from "../settings/parts";
 import { useDefaultHotkeys } from "../settings/sections/Hotkeys";
+import { EngineChoice, LocalSetup } from "./EngineStep";
 import { GroqGuide } from "./GroqGuide";
 import { STRINGS, type Strings } from "./i18n";
 import { buildSteps, canAdvance, flowReduce, initialFlow, progress, type Flow, type FlowAction, type StepId } from "./steps";
@@ -34,6 +35,8 @@ export function Onboarding() {
   const [flow, setFlow] = useState<Flow>(() => initialFlow(buildSteps("windows")));
   const [groqReady, setGroqReady] = useState(false);
   const [groqSkipped, setGroqSkipped] = useState(false);
+  const [localReady, setLocalReady] = useState(false);
+  const onLocalReady = useCallback((v: boolean) => setLocalReady(v), []);
   const [blockedHint, setBlockedHint] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +52,8 @@ export function Onboarding() {
       .catch(() => setPlatform("windows"));
   }, []);
 
-  const ctx = { groqReady, groqSkipped };
+  const engine = settings.transcription.engine;
+  const ctx = { engine, groqReady, localReady, groqSkipped };
   const dispatch = (a: FlowAction) => {
     const next = flowReduce(flow, a, ctx);
     setError(null);
@@ -107,7 +111,7 @@ export function Onboarding() {
               lang={lang}
               settings={settings}
               save={save}
-              groq={{ ready: groqReady, skipped: groqSkipped, setReady: setGroqReady, setSkipped: setGroqSkipped }}
+              groq={{ ready: groqReady, skipped: groqSkipped, setReady: setGroqReady, setSkipped: setGroqSkipped, onLocalReady }}
             />
           )}
         </div>
@@ -119,7 +123,7 @@ export function Onboarding() {
             {t.back}
           </Button>
           <span className="ob-foot__count">
-            {error ? <span className="field-error">{error}</span> : blockedHint && !allowed ? <span className="ob-warn">{t.groqNeeded}</span> : t.stepOf(flow.index + 1, flow.steps.length)}
+            {error ? <span className="field-error">{error}</span> : blockedHint && !allowed ? <span className="ob-warn">{engine === "local" ? t.localNeeded : t.groqNeeded}</span> : t.stepOf(flow.index + 1, flow.steps.length)}
           </span>
           {last ? (
             <Button variant="primary" size="l" icon={<Check size={16} />} loading={finishing} onClick={() => void finish()}>
@@ -166,6 +170,7 @@ interface GroqState {
   skipped: boolean;
   setReady: (v: boolean) => void;
   setSkipped: (v: boolean) => void;
+  onLocalReady: (v: boolean) => void;
 }
 
 function Head({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
@@ -198,17 +203,26 @@ function StepView({
   switch (step) {
     case "permissions":
       return <Permissions t={t} />;
-    case "groq":
+    case "engine": {
+      const local = settings.transcription.engine === "local";
       return (
         <>
-          <Head icon={<Cloud size={20} />} title={t.groqTitle} text={t.groqText} />
+          <Head icon={local ? <Cpu size={20} /> : <Cloud size={20} />} title={t.engineTitle} text={t.engineText} />
+          <EngineChoice t={t} engine={settings.transcription.engine} onEngine={(engine) => save({ transcription: { engine } })} />
           {groq.skipped ? (
             <div className="ob-note">
-              <span>{t.skipped}</span>
+              <span>{local ? t.localSkipped : t.skipped}</span>
               <Button size="s" variant="ghost" onClick={() => groq.setSkipped(false)}>
                 {t.undoSkip}
               </Button>
             </div>
+          ) : local ? (
+            <>
+              <LocalSetup t={t} model={settings.transcription.localModel} onModel={(localModel) => save({ transcription: { localModel } })} onReady={groq.onLocalReady} />
+              <Button size="s" variant="ghost" className="ob-skip" onClick={() => groq.setSkipped(true)}>
+                {t.skip}
+              </Button>
+            </>
           ) : (
             <div className="ob-key">
               <GroqKeyField lang={lang} onStatus={groq.setReady} />
@@ -223,15 +237,20 @@ function StepView({
               )}
             </div>
           )}
-          <div className="ob-guide-head">
-            <h3>{t.groqGuideTitle}</h3>
-            <Button size="s" icon={<ExternalLink size={14} />} onClick={() => void openUrl(GROQ_CONSOLE).catch(() => {})}>
-              {t.openConsole}
-            </Button>
-          </div>
-          <GroqGuide steps={t.guide} />
+          {!local && (
+            <>
+              <div className="ob-guide-head">
+                <h3>{t.groqGuideTitle}</h3>
+                <Button size="s" icon={<ExternalLink size={14} />} onClick={() => void openUrl(GROQ_CONSOLE).catch(() => {})}>
+                  {t.openConsole}
+                </Button>
+              </div>
+              <GroqGuide steps={t.guide} />
+            </>
+          )}
         </>
       );
+    }
     case "voice":
       return (
         <>

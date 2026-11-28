@@ -236,6 +236,33 @@
 .ob-key .groq-key {
   width: 100%;
 }
+
+/* Engine step: two option keys; the chosen one is lit (shared .model-card). */
+.ob-engines {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.ob-engine strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.ob-engine span {
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.ob-local-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.ob-skip {
+  margin-top: 10px;
+}
 .ob-note {
   display: flex;
   align-items: center;
