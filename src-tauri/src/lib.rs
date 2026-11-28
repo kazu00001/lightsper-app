@@ -5,6 +5,7 @@
 //! through the signatures defined in `src/stubs/*.rs`; each can be swapped for
 //! its stub with `--no-default-features --features <others>`.
 
+pub mod busy;
 pub mod db;
 pub mod error;
 pub mod hotkeys;

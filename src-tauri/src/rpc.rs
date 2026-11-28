@@ -180,11 +180,13 @@ async fn app_rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
             ok(true)
         }
         "quit" => {
+            crate::busy::ensure_idle(app, crate::busy::Action::Quit)?;
             settings::flush(app);
             app.exit(0);
             ok(true)
         }
         "restart" => {
+            crate::busy::ensure_idle(app, crate::busy::Action::Restart)?;
             settings::flush(app);
             app.restart();
         }
