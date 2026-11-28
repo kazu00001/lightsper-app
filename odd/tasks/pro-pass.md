@@ -1,0 +1,36 @@
+# Professional pass
+
+Objective: take CaptionTool to a professional version: every option works better, then the look and animations, then performance.
+Branch: feat/captiontool-v1. Delivery: ask-on-risk; work-unit commits. Tests: cargo test --lib, vitest, tsc.
+
+## Specs
+
+- S1 — "puli todo, tene en ceunta que hay q llevar la app a una version profesional"
+- S2 — Functions first: "literal tenes q ir opcion por opcion y mejorarla individualmente, y eso hablando solo de funciones"
+- S3 — Then visuals: "luego de eso te enfocas en la parte visual de la app, vas a seguir esa linea visual que tenemos y mejorar todo, desde la estetica hasta las aniamciones que tien cada cosa"
+- S4 — Last, code: "como ultimo paso buscas dentro del codigo cosas que mejorar q nos aportarian mejor funcionamiento de cada opcion, desde delay hasta optimizacion general"
+- Assumption: behavior changes in S2 are improvements to existing options (fixes, clearer feedback, missing edge cases); new features or removing options are proposed to the user first.
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+|----|-------|-------|--------|--------|
+| T0 | S3 | delegated, Writer trigger (a): 4 parallel visual polish writers already running when S2 arrived | done | e39b4b9, 64c8976, 1c16db4, 310420a |
+| T1 | S2 | delegated explorer (Mapping trigger): inventory of every option and its functional gaps | done | (read-only) |
+| T2 | S2 | per option, from T1's list, inline (small units, no Writer reason) | in progress | see T2.x |
+| T2.1 | S2 | quit, restart and update refuse while a dictation or recording runs | done | 3349d97, ebda060 |
+| T2.2 | S2 | hotkeys: startup failures toast, clearable hotkeys, PrintScreen takeover conflict | done | 97f0c1c, ebda060 |
+| T2.3 | S2 | transcription: "Quitar" removes only the selected local model | done | 3af1cbe |
+| T2.4 | S2 | clipboard: confirm before a lower limit deletes history (Risk: item 1, independent verifier) | verifying | 1c6249c |
+| T2.5 | S2 | dictionary, history, updates, diagnostics, capture, appearance gaps from T1 | pending | |
+| T2.6 | S2 | product-ish items to propose before building: tray replay/incognito items, onboarding engine choice, autostart, guide-language coupling | pending | |
+| T3 | S3 | visual pass over every window, checked in the browser preview harness (preview/, not committed) | pending | |
+| T4 | S4 | latency and optimization pass | pending | |
+
+## Log
+
+- L1 (2026-11-28, user, verbatim): "en el orden que quieras pero puli todo, tene en ceunta que hay q llevar la app a una version profesional"
+- L2 (2026-11-28, user, verbatim): "literal tenes q ir opcion por opcion y mejorarla individualmente, y eso hablando solo de funciones, luego de eso te enfocas en la parte visual de la app, vas a seguir esa linea visual que tenemos y mejorar todo, desde la estetica hasta las aniamciones que tien cada cosa, y como ultimo paso buscas dentro del codigo cosas que mejorar q nos aportarian mejor funcionamiento de cada opcion, desde delay hasta optimizacion general"
+- L3 (2026-11-28): L2 arrived while four CSS-first visual writers (T0) were running; they are left to finish and are committed as part of S3, so the functional pass starts on a stable tree.
+- L4 (2026-11-28): T1 inventory found about 40 gaps. Checked against code before fixing: "Shift is not treated as a modifier" is intended (Shift+letter types text), and "auto_copy ignored when paste fails" is intended (a failed paste keeps the text on the clipboard so it is not lost); both dropped.
+- L5 (2026-11-28): RDD assess over 1c16db4..HEAD = high (agent escalation item 1, clipboard prune refactor). Review deferred until the T2 batch closes, so it covers one slice instead of several.
