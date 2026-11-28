@@ -67,6 +67,10 @@ fn place(app: &AppHandle, w: &WebviewWindow) {
 /// Position (when hidden) and show without activating. Cheap: no disk, no
 /// network, the page is already rendered.
 pub fn show_folder(app: &AppHandle) {
+    // Startup builds the folder right after setup; a hotkey can beat it.
+    if folder(app).is_none() {
+        prewarm(app);
+    }
     let Some(w) = folder(app) else { return };
     if !w.is_visible().unwrap_or(false) {
         place(app, &w);

@@ -115,15 +115,23 @@ fn setup(app: &AppHandle) {
         log::warn!("{e}");
     }
 
-    // Prewarm what must feel instant: tray menu, toast, capture overlays,
-    // dictation folder, clipboard panel. Settings follow a bit later.
+    // The tray and toasts are ready before setup returns. The other hidden
+    // windows are built right after, one per main-loop turn in order of likely
+    // use, so the tray answers while they load. A hotkey that fires before its
+    // window exists builds it on demand.
     tray::prewarm(app);
     toast::prewarm(app);
-    capture::prewarm(app);
-    dictation::prewarm(app);
-    clipboard::prewarm(app);
-    recording::prewarm(app);
     log::info!("startup core ready in {} ms", t0.elapsed().as_millis());
+    let warm: [fn(&AppHandle); 4] = [dictation::prewarm, capture::prewarm, clipboard::prewarm, recording::prewarm];
+    for (i, f) in warm.into_iter().enumerate() {
+        let h = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            f(&h);
+            if i == 3 {
+                log::info!("startup windows ready in {} ms", t0.elapsed().as_millis());
+            }
+        });
+    }
 
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
