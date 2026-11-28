@@ -247,7 +247,8 @@ function Replay({ sv }: { sv: SectionSave }) {
     }
     const poll = () => void recording.replayState().then(setState).catch(() => {});
     poll();
-    const id = window.setInterval(poll, 2000);
+    // Skip while Settings is hidden (it hides on close instead of unloading).
+    const id = window.setInterval(() => document.visibilityState === "visible" && poll(), 2000);
     return () => window.clearInterval(id);
   }, [r.enabled]);
 
