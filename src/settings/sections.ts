@@ -48,13 +48,13 @@ export const SECTIONS: SectionDef[] = [
     group: "prefs",
     title: "Apariencia",
     subtitle: "Tus indicadores, a tu manera",
-    keywords: ["tema", "temas", "fondo", "carpeta", "color", "tamaño", "papeles", "ola", "escalera", "ciruela", "prototipos", "indicador"],
+    keywords: ["tema", "temas", "fondo", "carpeta", "color", "tamaño", "papeles", "ola", "escalera", "ciruela", "indicador"],
   },
   {
     id: "hotkeys",
     group: "prefs",
     title: "Atajos",
-    subtitle: "Cuatro atajos propios, distintos entre sí",
+    subtitle: "Un atajo propio para cada cosa",
     keywords: ["atajo", "teclado", "tecla", "combinación", "impr pant", "imprimir pantalla"],
   },
   {
@@ -62,7 +62,7 @@ export const SECTIONS: SectionDef[] = [
     group: "prefs",
     title: "Capturas y video",
     subtitle: "Cómo se sacan, se graban y se guardan",
-    keywords: ["captura", "video", "grabación", "grabación hacia atrás", "replay", "audio", "recuadro", "copiar al soltar", "fps", "cursor"],
+    keywords: ["captura", "video", "grabación", "grabación hacia atrás", "replay", "audio", "recuadro", "copiar al soltar", "fps", "cursor", "transcribir", "transcripción", "voz"],
   },
   {
     id: "sounds",

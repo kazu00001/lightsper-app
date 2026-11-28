@@ -4,10 +4,8 @@ import { useEffect, useState } from "react";
 import { app, recording } from "../../shared/api";
 import type { AudioSource, DeepPartial, Settings, ToolStatus } from "../../shared/types";
 import { Button, Field, Group, Segmented, Slider, Toggle } from "../../shared/ui";
-import { HotkeyField } from "../HotkeyField";
-import { ColorField, DeviceSelect, Notice, ProgressBar, SectionHeader, isBusy, useAppStatus, useEvent } from "../parts";
+import { ColorField, DeviceSelect, Notice, ProgressBar, SectionHeader, useEvent } from "../parts";
 import { errorText, useSectionSave, type SectionSave } from "../useSectionSave";
-import { useDefaultHotkeys } from "./Hotkeys";
 
 type C = Settings["capture"];
 type R = Settings["replay"];
@@ -85,6 +83,31 @@ export function CaptureSection() {
         <Field label="Mostrar el mouse" hint="El puntero aparece en el video, útil para mostrar dónde hacés clic.">
           <Toggle label="Mostrar el mouse" checked={c.videoShowCursor} onChange={(videoShowCursor) => set({ videoShowCursor })} />
         </Field>
+        <Field
+          label="Transcribir lo que decís en el video"
+          hint={
+            c.videoAudio === "mic" || c.videoAudio === "both"
+              ? "Pasa a texto tu voz de cada grabación, con el mismo motor del dictado."
+              : "Tus videos no graban el micrófono: elegí «Micrófono» o «Ambos» en Sonido para que haya voz que transcribir."
+          }
+        >
+          <Toggle
+            label="Transcribir lo que decís en el video"
+            checked={sv.settings.clipboard.transcribeVideoVoice}
+            onChange={(transcribeVideoVoice) => sv.save({ clipboard: { transcribeVideoVoice } })}
+          />
+        </Field>
+        <Field
+          label="Pegar la transcripción junto al video"
+          hint={sv.settings.clipboard.transcribeVideoVoice ? "Al copiar el video se pega también un .md con el minuto de cada frase, listo para pasarle a una IA." : "Activá primero la transcripción."}
+        >
+          <Toggle
+            label="Pegar la transcripción junto al video"
+            checked={sv.settings.clipboard.includeTranscriptOnCopy}
+            disabled={!sv.settings.clipboard.transcribeVideoVoice}
+            onChange={(includeTranscriptOnCopy) => sv.save({ clipboard: { includeTranscriptOnCopy } })}
+          />
+        </Field>
         <VideoTools />
       </Group>
 
@@ -145,8 +168,6 @@ function Replay({ sv }: { sv: SectionSave }) {
   const [duration, setDuration] = useState(r.durationSecs);
   const [videosDir, setVideosDir] = useState<string | null>(null);
   const [state, setState] = useState<{ running: boolean; bufferedSecs: number; error: string | null } | null>(null);
-  const status = useAppStatus();
-  const defaults = useDefaultHotkeys();
   useEffect(() => setDuration(r.durationSecs), [r.durationSecs]);
   useEffect(() => {
     void app
@@ -180,7 +201,7 @@ function Replay({ sv }: { sv: SectionSave }) {
 
   return (
     <Group title="Grabación hacia atrás">
-      <Field label="Activar" hint="Como la repetición de los juegos: la pantalla principal se graba todo el tiempo en segundo plano y, con el atajo, guardás lo que acaba de pasar. No guarda nada hasta que apretás el atajo.">
+      <Field label="Activar" hint="Como la repetición de los juegos: la pantalla principal se graba todo el tiempo en segundo plano y, con su atajo (en Atajos), guardás lo que acaba de pasar y se abre el recortador. No guarda nada hasta que apretás el atajo.">
         <Toggle label="Activar la grabación hacia atrás" checked={r.enabled} onChange={(enabled) => set({ enabled })} />
       </Field>
       {r.enabled && state && (
@@ -188,9 +209,6 @@ function Replay({ sv }: { sv: SectionSave }) {
           {state.error ?? (state.running ? `Grabando en segundo plano · ${formatSecs(Math.floor(state.bufferedSecs))} listos para guardar.` : "Arrancando…")}
         </Notice>
       )}
-      <Field label="Atajo para guardar" hint="Guarda los últimos segundos y abre el recortador.">
-        <HotkeyField action="replay" label="Grabación hacia atrás" value={sv.settings.hotkeys.replay} defaultAccel={defaults?.replay} locked={isBusy(status)} track={sv.track} />
-      </Field>
       <Field label="Cuánto guarda" hint="Los últimos segundos que entran en cada guardado. Más tiempo usa más memoria.">
         <span className="slider-wide">
           <Slider label="Duración" min={5} max={600} step={5} value={duration} format={formatSecs} onChange={setDuration} onCommit={(durationSecs) => set({ durationSecs })} />
