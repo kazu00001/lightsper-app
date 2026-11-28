@@ -97,6 +97,9 @@
      entrance must stay compositor-only. */
   box-shadow: var(--well-shadow), 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
+.cb-search input:focus-visible {
+  outline: none;
+}
 .cb-search input {
   flex: 1;
   min-width: 0;
