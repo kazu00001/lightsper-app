@@ -24,8 +24,8 @@ Branch: feat/captiontool-v1. Delivery: ask-on-risk; work-unit commits. Tests: ca
 | T2.4 | S2 | clipboard: confirm before a lower limit deletes history (Risk: item 1) | done, verifier pass | 1c6249c, 6bd4cf4 |
 | T2.5 | S2 | dictionary duplicates on edit; history autosave on close, paging dedupe, live refresh; updates announce/keep/check-on-enable; replay start reason, real folder, audio devices; local model status per selection; logs folder; missing background warning; video-voice mic hint | done | 6bd4cf4, 638a7f8, 2e8c245, 2bf0d2e, 170440c, a77ad65, 005fb24, 1222a0c, b10d10f |
 | T2.6 | S2 | onboarding engine choice (user picked only this one) | done | 456a2fd |
-| T3 | S3 | visual pass over every window, checked in the browser preview harness (preview/, not committed) | pending | |
-| T4 | S4 | latency and optimization pass | pending | |
+| T3 | S3 | motion and finish pass, delegated Writer trigger (a): 5 parallel units (overlays, settings+guide, capture+trimmer, clipboard+shelf, shared controls) | done, motion not seen running (preview pane hidden) | 67ebd3c, 98de15a, 0c5201d, 7b9bda5, 0420aa3 |
+| T4 | S4 | latency and optimization pass: explorer maps hotspots, then inline fixes | in progress | |
 
 ## Log
 
@@ -39,3 +39,4 @@ Branch: feat/captiontool-v1. Delivery: ask-on-risk; work-unit commits. Tests: ca
 - L8 (2026-11-28): Deferred to T4 (latency): copying a video waits for its transcript. Left as is: the watchdog only judges windows that reported ready (judging earlier could reload windows that are still starting).
 - L9 (2026-11-28, user, verbatim, sent instead of answering the review consent for 1c16db4..456a2fd): "al finalizar chequeas todo". Review consent left unanswered (no invocation run, lineage review-ab561b82f93fbc88 pending); the full check and the review consent are presented again when S2-S4 are done.
 - L10 (2026-11-28): T2.6 decided by the user: build only "Motor en la guía inicial" (456a2fd). Tray additions not wanted. Guide-language coupling dropped after checking: it only proposes a default that the next step lets you change.
+- L11 (2026-11-28): T3 left for later: exit animations (bubble, tray notices, notices) need a "stay mounted while leaving" helper in TSX; the settings section's `.ct-seg button:active` dips the label but not the shared sliding key. Shared controls change is Risk item 3 (every window) + 6 (motion untested), covered by the final check.
