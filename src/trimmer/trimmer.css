@@ -74,6 +74,7 @@
   background: #000;
   box-shadow: 0 2px 0 var(--key-drop), 0 10px 24px rgba(12, 7, 3, 0.45);
   cursor: pointer;
+  animation: tr-rise var(--dur-slow) var(--ease-out) both;
 }
 
 /* Loading and error states in the well: a lamp or spinner, a title, a hint. */
@@ -103,6 +104,7 @@
   border-radius: 50%;
   background: var(--st-recording);
   box-shadow: var(--glow-red);
+  animation: tr-lamp-on 180ms var(--ease-out) 80ms both;
 }
 
 .tr__controls {
@@ -114,6 +116,7 @@
   border-top: 1px solid var(--panel-border);
   background: var(--panel);
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.07);
+  animation: tr-rise var(--dur) var(--ease-out) both;
 }
 
 .tr__row {
@@ -128,8 +131,11 @@
   flex: none;
 }
 
-/* Play/pause: a square key with relief. */
+/* Play/pause: a square key with relief. Hover brightens it through a light
+   wash (its opacity eases; the gradient itself cannot), pressing dips it
+   2px onto its shrinking drop shadow, and the icon swaps with a small pop. */
 .tr__row > .ct-icon-btn--m {
+  position: relative;
   flex: none;
   width: 36px;
   height: 36px;
@@ -140,14 +146,31 @@
   color: var(--text);
   transition:
     color var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
+    transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+.tr__row > .ct-icon-btn--m::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgba(255, 236, 214, 0.07);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 .tr__row > .ct-icon-btn--m:hover:not(:disabled) {
-  background: var(--key-hover);
+  background: var(--key);
+}
+.tr__row > .ct-icon-btn--m:hover:not(:disabled)::before {
+  opacity: 1;
 }
 .tr__row > .ct-icon-btn--m:active:not(:disabled) {
   transform: translateY(2px);
   box-shadow: var(--key-shadow-pressed);
+}
+.tr__row > .ct-icon-btn--m > svg {
+  animation: tr-icon-in 140ms var(--ease-out) both;
 }
 
 .tr__spacer {
@@ -216,7 +239,7 @@
   color: var(--st-ready);
   font-size: var(--fs-s);
   font-weight: 500;
-  animation: tr-fade var(--dur) var(--ease-out) both;
+  animation: tr-slide var(--dur) var(--ease-out) both;
 }
 .tr__ok-text {
   min-width: 0;
@@ -238,6 +261,7 @@
   border-radius: 50%;
   background: var(--st-ready);
   box-shadow: var(--glow-green);
+  animation: tr-lamp-on 180ms var(--ease-out) 60ms both;
 }
 
 .tr__error {
@@ -247,6 +271,7 @@
   font-weight: 500;
 }
 .tr__row > .tr__error {
+  animation: tr-slide var(--dur) var(--ease-out) both;
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -297,6 +322,12 @@
   pointer-events: none;
   will-change: transform;
 }
+/* While playing, the playhead glides between the ~4 Hz time updates instead
+   of stepping; pressing the track (seek or a handle) follows the pointer
+   at once. */
+.tr__track.is-playing:not(:active) .tr__head {
+  transition: transform 250ms linear;
+}
 
 /* Trim handles: lit amber keys. */
 .tr__handle {
@@ -311,7 +342,9 @@
   background: radial-gradient(ellipse at 50% 20%, #ffd08a 0%, var(--accent) 55%, var(--accent-2) 100%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 #6b3d08;
   cursor: ew-resize;
-  transition: transform var(--dur-fast) var(--ease-out);
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .tr__handle::after {
@@ -346,14 +379,54 @@
     opacity: 0;
   }
 }
+/* Panels and the video settle up into place. */
+@keyframes tr-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+/* Row notices slide in from the save key's side. */
+@keyframes tr-slide {
+  from {
+    opacity: 0;
+    transform: translateX(6px);
+  }
+}
+@keyframes tr-icon-in {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+/* A small lamp lighting: its glow eases up from dark. */
+@keyframes tr-lamp-on {
+  from {
+    opacity: 0.35;
+    box-shadow: none;
+  }
+}
 
+/* Reduced motion: no translate or scale; things only fade in. */
 @media (prefers-reduced-motion: reduce) {
   .tr__handle,
-  .tr__row > .ct-icon-btn--m {
+  .tr__row > .ct-icon-btn--m,
+  .tr__row > .ct-icon-btn--m::before,
+  .tr__track.is-playing:not(:active) .tr__head {
     transition: none;
   }
-  .tr__state,
-  .tr__ok {
+  .tr__handle:hover {
+    transform: none;
+  }
+  .tr__video,
+  .tr__controls,
+  .tr__ok,
+  .tr__row > .tr__error {
+    animation-name: tr-fade;
+  }
+  .tr__row > .ct-icon-btn--m > svg,
+  .tr__state-lamp,
+  .tr__ok::before {
     animation: none;
   }
 }

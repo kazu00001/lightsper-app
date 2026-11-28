@@ -214,7 +214,7 @@ export function Trimmer({ path }: { path: string }) {
             <span className="tr__len">Tramo: {formatTime(clipLen)}</span>
           </div>
 
-          <div className="tr__track" ref={track} onPointerDown={onTrackDown("seek")} onPointerMove={onTrackMove} onPointerUp={onTrackUp} onPointerCancel={onTrackUp}>
+          <div className={`tr__track ${playing ? "is-playing" : ""}`} ref={track} onPointerDown={onTrackDown("seek")} onPointerMove={onTrackMove} onPointerUp={onTrackUp} onPointerCancel={onTrackUp}>
             <div className="tr__rail" />
             <div className="tr__sel" style={{ left: `${pct(range.start)}%`, width: `${pct(clipLen)}%` }} />
             <div className="tr__head" style={{ transform: `translateX(${pct(time)}cqw)` }} />
