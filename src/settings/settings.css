@@ -110,7 +110,6 @@ body {
 .settings__scroll {
   height: 100%;
   overflow-y: auto;
-  scrollbar-gutter: stable;
 }
 .settings__content {
   max-width: 780px;

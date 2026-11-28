@@ -316,8 +316,6 @@
   overflow-y: auto;
   overflow-x: hidden;
   padding: 0 4px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--key-border) transparent;
   contain: strict;
 }
 .cb-list__inner {

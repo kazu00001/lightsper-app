@@ -85,8 +85,6 @@
   list-style: none;
   overflow-y: auto;
   overflow-x: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: var(--key-border) transparent;
 }
 .sh-item {
   display: flex;
