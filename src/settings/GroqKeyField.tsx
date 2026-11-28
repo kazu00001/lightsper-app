@@ -4,7 +4,7 @@
 import { Eye, EyeOff, KeyRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { secrets } from "../shared/api";
-import { Button, ConfirmButton, TextField } from "../shared/ui";
+import { Button, ConfirmButton, Spinner, TextField } from "../shared/ui";
 import { errorText } from "./useSectionSave";
 
 const STRINGS = {
@@ -107,13 +107,18 @@ export function GroqKeyField({
     onStatus?.(false);
   };
 
-  if (!status) return <span className="muted">{t.loading}</span>;
+  if (!status)
+    return (
+      <span className="row-gap muted">
+        <Spinner size={14} /> {t.loading}
+      </span>
+    );
 
   if (status.present && !editing) {
     return (
       <div className="groq-key">
         <span className="groq-key__masked">
-          <KeyRound size={15} />
+          <KeyRound size={16} />
           <code>{status.masked ?? "gsk_••••"}</code>
           {justSaved && <span className="ok-text">{t.saved}</span>}
         </span>
@@ -143,7 +148,7 @@ export function GroqKeyField({
           onKeyDown={(e) => e.key === "Enter" && void submit()}
           suffix={
             <button type="button" className="field-eye" aria-label={reveal ? t.hide : t.show} title={reveal ? t.hide : t.show} onClick={() => setReveal((r) => !r)}>
-              {reveal ? <EyeOff size={15} /> : <Eye size={15} />}
+              {reveal ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
           }
         />

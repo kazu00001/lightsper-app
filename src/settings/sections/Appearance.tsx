@@ -65,7 +65,7 @@ export function AppearanceSection() {
       <Group title="Fondo de la app">
         <Field label="Fondo personalizado" hint="Una imagen de fondo para la app. Los textos se adaptan para mantener el contraste.">
           {a.customBackground && <img className="bg-thumb" src={fileSrc(a.customBackground)!} alt="Fondo actual" />}
-          <Button icon={<ImagePlus size={15} />} onClick={() => void pickBackground()}>
+          <Button icon={<ImagePlus size={16} />} onClick={() => void pickBackground()}>
             {a.customBackground ? "Cambiar imagen…" : "Elegir imagen…"}
           </Button>
           {a.customBackground && (

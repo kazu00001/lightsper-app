@@ -78,19 +78,21 @@ export function ClipboardSection() {
           <Toggle label="Limpiar al reiniciar" checked={c.clearOnRestart} onChange={(clearOnRestart) => set({ clearOnRestart })} />
         </Field>
         <Field label="Capacidad máxima" hint="Cuántos elementos guarda como máximo, sin contar lo fijado.">
-          <Slider
-            label="Capacidad máxima"
-            min={50}
-            max={5000}
-            step={50}
-            value={max}
-            format={(v) => `${v.toLocaleString("es")} elementos`}
-            onChange={setMax}
-            onCommit={(maxItems) => set({ maxItems })}
-          />
+          <span className="slider-wide">
+            <Slider
+              label="Capacidad máxima"
+              min={50}
+              max={5000}
+              step={50}
+              value={max}
+              format={(v) => `${v.toLocaleString("es")} elementos`}
+              onChange={setMax}
+              onCommit={(maxItems) => set({ maxItems })}
+            />
+          </span>
         </Field>
         <Field label="Vaciar el historial" hint="Borra todo menos lo fijado. No se puede deshacer.">
-          <ConfirmButton size="m" icon={<Trash2 size={14} />} label="Vaciar" confirmLabel="¿Vaciar el historial?" onConfirm={() => void clearAll()} />
+          <ConfirmButton size="m" icon={<Trash2 size={16} />} label="Vaciar" confirmLabel="¿Vaciar el historial?" onConfirm={() => void clearAll()} />
         </Field>
       </Group>
 
@@ -99,7 +101,7 @@ export function ClipboardSection() {
           <ColorField value={c.panelColor} original={themeHex("--surface", "#261a29")} palette={PANEL_PALETTE} resetLabel="Usar el del tema" onCommit={(panelColor) => set({ panelColor })} />
         </Field>
         <Field label="Estante" hint="Dejá archivos y textos a mano para arrastrarlos después.">
-          <Button icon={<PanelTop size={15} />} onClick={run(() => clipboard.shelfOpen())}>
+          <Button icon={<PanelTop size={16} />} onClick={run(() => clipboard.shelfOpen())}>
             Abrir el estante
           </Button>
         </Field>

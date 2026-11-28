@@ -68,11 +68,11 @@ export function DiagnosticsSection() {
       <Group title="Vigilancia">
         <Field label="Recuperación automática" hint="Si la interfaz deja de responder, CaptionTool la recupera sola.">
           <span className="ok-text">
-            <ShieldCheck size={15} /> Activa
+            <ShieldCheck size={16} /> Activa
           </span>
         </Field>
         <Field label="Reiniciar CaptionTool" hint="Cierra y vuelve a abrir la app. No perdés la configuración ni el historial.">
-          <ConfirmButton size="m" icon={<RotateCw size={14} />} label="Reiniciar" confirmLabel="¿Reiniciar ahora?" onConfirm={() => void app.restart().catch(() => {})} />
+          <ConfirmButton size="m" icon={<RotateCw size={16} />} label="Reiniciar" confirmLabel="¿Reiniciar ahora?" onConfirm={() => void app.restart().catch(() => {})} />
         </Field>
       </Group>
 
@@ -91,7 +91,7 @@ export function DiagnosticsSection() {
               ]}
             />
             <IconButton size="s" label="Actualizar" onClick={load}>
-              <RefreshCw size={14} />
+              <RefreshCw size={16} />
             </IconButton>
             <CopyButton label="Copiar registro" onCopy={() => copyToClipboard(shown.map(lineText).join("\n"))} />
           </div>

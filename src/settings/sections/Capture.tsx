@@ -5,7 +5,7 @@ import { app, recording } from "../../shared/api";
 import type { AudioSource, DeepPartial, PendingVideo, Settings, ToolStatus } from "../../shared/types";
 import { Button, ConfirmButton, Field, Group, Segmented, Slider, Toggle, formatBytes, formatWhen } from "../../shared/ui";
 import { HotkeyField } from "../HotkeyField";
-import { ColorField, DeviceSelect, MediaGrid, Notice, ProgressBar, SectionHeader, isBusy, useAppStatus, useEvent } from "../parts";
+import { ColorField, DeviceSelect, LoadingRow, MediaGrid, Notice, ProgressBar, SectionHeader, isBusy, useAppStatus, useEvent } from "../parts";
 import { errorText, useSectionSave, type SectionSave } from "../useSectionSave";
 import { useDefaultHotkeys } from "./Hotkeys";
 
@@ -134,7 +134,7 @@ function VideoTools() {
       ) : st.ready ? (
         <span className="ok-text">Lista</span>
       ) : (
-        <Button variant="primary" icon={<Download size={15} />} onClick={install}>
+        <Button variant="primary" icon={<Download size={16} />} onClick={install}>
           Preparar video
         </Button>
       )}
@@ -178,7 +178,7 @@ function PendingVideos() {
   };
 
   if (error && !items) return <Notice tone="error">{error}</Notice>;
-  if (!items) return <span className="muted">Buscando…</span>;
+  if (!items) return <LoadingRow>Buscando…</LoadingRow>;
   if (!items.length) return <Notice tone="success">No hay videos pendientes. Todas las grabaciones se guardaron bien.</Notice>;
   return (
     <div className="list">
@@ -266,13 +266,15 @@ function Replay({ sv }: { sv: SectionSave }) {
         <HotkeyField action="replay" label="Grabación hacia atrás" value={sv.settings.hotkeys.replay} defaultAccel={defaults?.replay} locked={isBusy(status)} track={sv.track} />
       </Field>
       <Field label="Duración" hint="De 5 segundos a 10 minutos. Más duración usa más memoria.">
-        <Slider label="Duración" min={5} max={600} step={5} value={duration} format={formatSecs} onChange={setDuration} onCommit={(durationSecs) => set({ durationSecs })} />
+        <span className="slider-wide">
+          <Slider label="Duración" min={5} max={600} step={5} value={duration} format={formatSecs} onChange={setDuration} onCommit={(durationSecs) => set({ durationSecs })} />
+        </span>
       </Field>
       <Field label="Audio">
         <Segmented label="Audio de la grabación hacia atrás" value={r.audio} onChange={(a) => set({ audio: a })} options={audio} />
       </Field>
       <Field label="Carpeta de los videos" hint={r.folder ?? (videosDir ? `${videosDir} (predeterminada)` : "Carpeta de videos (predeterminada)")}>
-        <Button icon={<FolderOpen size={15} />} onClick={() => void pickFolder()}>
+        <Button icon={<FolderOpen size={16} />} onClick={() => void pickFolder()}>
           Elegir carpeta…
         </Button>
         {(r.folder ?? videosDir) && (

@@ -97,10 +97,21 @@ const NOTICE_ICON = {
   success: <CircleCheck size={16} />,
 };
 
-export function Notice({ tone = "info", children, action }: { tone?: keyof typeof NOTICE_ICON; children: ReactNode; action?: ReactNode }) {
+export function Notice({
+  tone = "info",
+  icon,
+  children,
+  action,
+}: {
+  tone?: keyof typeof NOTICE_ICON;
+  /** Replaces the tone's icon (16 px). */
+  icon?: ReactNode;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
   return (
     <div className={`notice notice--${tone}`} role={tone === "error" ? "alert" : undefined}>
-      <span className="notice__icon">{NOTICE_ICON[tone]}</span>
+      <span className="notice__icon">{icon ?? NOTICE_ICON[tone]}</span>
       <div className="notice__body">{children}</div>
       {action && <div className="notice__action">{action}</div>}
     </div>
@@ -124,6 +135,16 @@ export function EmptyState({ icon, title, hint, action }: { icon: ReactNode; tit
       <strong>{title}</strong>
       {hint && <p>{hint}</p>}
       {action}
+    </div>
+  );
+}
+
+/** A waiting row: spinner and a short text, centered in its panel. */
+export function LoadingRow({ children }: { children: ReactNode }) {
+  return (
+    <div className="loading-row" role="status">
+      <Spinner size={16} />
+      <span>{children}</span>
     </div>
   );
 }
@@ -177,7 +198,7 @@ export function ConfirmIconButton({ label, confirmLabel, onConfirm, children }: 
         }
       }}
     >
-      {armed ? <Check size={15} /> : children}
+      {armed ? <Check size={16} /> : children}
     </IconButton>
   );
 }
@@ -244,7 +265,7 @@ export function DeviceSelect({
         onChange={(v) => onChange(v === DEFAULT_DEVICE ? null : v)}
       />
       <IconButton label={refreshLabel} onClick={() => void load()} disabled={loading}>
-        {loading ? <Spinner size={15} /> : <RefreshCw size={15} />}
+        {loading ? <Spinner size={16} /> : <RefreshCw size={16} />}
       </IconButton>
       {error && <span className="field-error">{error}</span>}
     </span>
@@ -425,14 +446,14 @@ export function MediaGrid({ pageSize = 12, pageable = false }: { pageSize?: numb
             <div className="media-card__actions">
               <MediaCopy disabled={m.missing} onCopy={() => media.copy(m.id)} />
               <IconButton size="s" label="Abrir archivo" disabled={m.missing} onClick={act(() => media.open(m.id))}>
-                <ExternalLink size={15} />
+                <ExternalLink size={16} />
               </IconButton>
               <IconButton size="s" label="Mostrar en la carpeta" disabled={m.missing} onClick={act(() => media.reveal(m.id))}>
-                <FolderOpen size={15} />
+                <FolderOpen size={16} />
               </IconButton>
               <span className="grow" />
               <ConfirmIconButton label="Quitar del historial" confirmLabel="Confirmar: quitar del historial" onConfirm={act(() => media.remove(m.id))}>
-                <Trash2 size={15} />
+                <Trash2 size={16} />
               </ConfirmIconButton>
             </div>
           </article>
@@ -467,7 +488,7 @@ function MediaCopy({ onCopy, disabled }: { onCopy: () => Promise<unknown>; disab
           .catch(() => {})
       }
     >
-      {ok ? <Check size={15} /> : <Copy size={15} />}
+      {ok ? <Check size={16} /> : <Copy size={16} />}
     </IconButton>
   );
 }

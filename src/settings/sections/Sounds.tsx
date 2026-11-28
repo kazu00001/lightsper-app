@@ -23,7 +23,7 @@ export function SoundsSection() {
           <Toggle label="Sonidos de inicio y fin" checked={s.enabled} onChange={(enabled) => sv.save({ sounds: { enabled } })} />
         </Field>
         <Field label="Escuchar el par elegido" hint={SOUND_PAIRS.find((p) => p.id === s.pair)?.name}>
-          <Button size="s" icon={<Play size={13} />} onClick={() => playSound(s.pair, true, vol)}>
+          <Button size="s" icon={<Play size={14} />} onClick={() => playSound(s.pair, true, vol)}>
             Inicio
           </Button>
           <Button size="s" icon={<Square size={12} />} onClick={() => playSound(s.pair, false, vol)}>
@@ -68,7 +68,7 @@ export function SoundsSection() {
                 </button>
                 <div className="sound-card__play">
                   <IconButton size="s" label={`Escuchar inicio de ${p.name}`} onClick={() => playSound(p.id, true, vol)}>
-                    <Play size={13} />
+                    <Play size={14} />
                   </IconButton>
                   <IconButton size="s" label={`Escuchar fin de ${p.name}`} onClick={() => playSound(p.id, false, vol)}>
                     <Square size={12} />
