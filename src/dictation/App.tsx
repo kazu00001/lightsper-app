@@ -165,10 +165,10 @@ export function App() {
               </div>
               <div className="dw-bubble__actions">
                 <button type="button" className="dw-chip dw-chip--primary" onClick={() => void dictation.copyLast().catch(() => {})}>
-                  <Copy size={13} /> Copiar transcripción
+                  <Copy size={14} /> Copiar transcripción
                 </button>
                 <button type="button" className="dw-x" aria-label="Cerrar" title="Cerrar" onClick={() => void dictation.dismiss()}>
-                  <X size={13} />
+                  <X size={14} />
                 </button>
               </div>
             </>
@@ -185,7 +185,7 @@ export function App() {
               <div className="dw-bubble__actions">
                 {actions.retry && (
                   <button type="button" className="dw-chip dw-chip--primary" onClick={() => void dictInternal.retryLast().catch(() => {})}>
-                    <RotateCcw size={13} /> Reintentar
+                    <RotateCcw size={14} /> Reintentar
                   </button>
                 )}
                 {actions.settings && (
@@ -197,11 +197,11 @@ export function App() {
                       void dictation.dismiss();
                     }}
                   >
-                    <Settings size={13} /> Configuración
+                    <Settings size={14} /> Configuración
                   </button>
                 )}
                 <button type="button" className="dw-x" aria-label="Cerrar" title="Cerrar" onClick={() => void dictation.dismiss()}>
-                  <X size={13} />
+                  <X size={14} />
                 </button>
               </div>
             </>
@@ -225,7 +225,7 @@ export function App() {
             tabIndex={-1}
             onClick={() => void dictation.setMuted(!st.muted)}
           >
-            {st.muted ? <MicOff size={16} /> : <Mic size={16} />}
+            {st.muted ? <MicOff size={18} /> : <Mic size={18} />}
           </button>
           <button
             type="button"
@@ -236,7 +236,7 @@ export function App() {
             tabIndex={-1}
             onClick={() => void (phase === "paused" ? dictation.resume() : dictation.pause())}
           >
-            {phase === "paused" ? <Play size={16} /> : <Pause size={16} />}
+            {phase === "paused" ? <Play size={18} /> : <Pause size={18} />}
           </button>
           <button
             type="button"
@@ -247,7 +247,7 @@ export function App() {
             tabIndex={-1}
             onClick={() => void dictation.stop()}
           >
-            <Square size={13} fill="currentColor" />
+            <Square size={14} fill="currentColor" />
           </button>
         </div>
 

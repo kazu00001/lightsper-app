@@ -43,7 +43,7 @@
   font-weight: 800;
   letter-spacing: 0.04em;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
-  transition: background var(--dur), color var(--dur);
+  transition: background var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
 }
 .rb__onair.is-on {
   background: radial-gradient(ellipse at 50% 30%, #ff7a6b 0%, #e5392a 70%);
@@ -68,7 +68,7 @@
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-  color: #f6eada;
+  color: var(--text);
 }
 
 .rb__clock.is-paused {
@@ -77,12 +77,13 @@
 
 .rb__status {
   font-size: var(--fs-s);
+  font-weight: 500;
   color: var(--text-2);
   padding: 0 2px;
 }
 
 .rb__status.is-esc {
-  color: #ff8a7c;
+  color: var(--danger);
   font-weight: 600;
 }
 
@@ -100,15 +101,19 @@
   border: 1px solid var(--key-border);
   background: var(--key);
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.08), 0 2px 0 var(--key-drop);
-  color: #e9dccb;
+  color: var(--text);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
 }
 .rb .ct-icon-btn--m:hover:not(:disabled) {
   background: var(--key-hover);
-  color: var(--text);
 }
 .rb .ct-icon-btn--m:active:not(:disabled) {
   transform: translateY(2px);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.05);
+  box-shadow: var(--key-shadow-pressed);
 }
 .rb .ct-icon-btn--m.is-active {
   background: var(--well);
@@ -116,12 +121,18 @@
   box-shadow: var(--well-shadow);
 }
 .rb .ct-icon-btn--m.is-danger:hover:not(:disabled) {
-  color: #ff8a7c;
+  background: var(--key-hover);
+  color: var(--danger);
 }
 
+/* Disabled keys: flat and dim, no hover lift. */
 .rb .ct-icon-btn:disabled {
   opacity: 0.4;
   cursor: default;
+}
+.rb .ct-icon-btn:disabled:hover {
+  background: var(--key);
+  color: var(--text);
 }
 
 .rb__stop {
@@ -130,7 +141,7 @@
   gap: 8px;
   height: 40px;
   padding: 0 15px 0 12px;
-  border: 1px solid #ff8a7c;
+  border: 1px solid var(--danger);
   border-radius: 10px;
   background: linear-gradient(180deg, #ff6a5a, #f0412f);
   color: #2a0d08;
@@ -146,11 +157,12 @@
 
 .rb__stop:active:not(:disabled) {
   transform: translateY(2px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 0 0 #5e1810;
 }
 
 .rb__stop:disabled {
   opacity: 0.5;
+  cursor: default;
 }
 
 .rb__discard {
@@ -159,9 +171,17 @@
   border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--key-border));
   border-radius: 10px;
   background: var(--well);
-  color: #ff8a7c;
+  color: var(--danger);
   font-weight: 700;
   font-size: 14px;
+  box-shadow: var(--well-shadow);
+  transition: background-color var(--dur-fast) var(--ease-out), translate var(--dur-fast) var(--ease-out);
+}
+.rb__discard:hover {
+  background: var(--danger-soft);
+}
+.rb__discard:active {
+  translate: 0 1px;
 }
 
 .rb__pens {
@@ -178,7 +198,10 @@
   border-radius: 50%;
   border: 2px solid transparent;
   box-shadow: 0 0 0 1px var(--key-border);
-  transition: transform var(--dur-fast);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.rb__pen:hover:not(.is-on) {
+  transform: scale(1.08);
 }
 
 .rb__pen.is-on {
@@ -189,7 +212,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .rb__stop,
-  .rb__pen {
+  .rb__pen,
+  .rb__discard,
+  .rb .ct-icon-btn--m {
     transition: none;
   }
   .rb__onair.is-on {

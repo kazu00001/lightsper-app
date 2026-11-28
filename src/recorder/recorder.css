@@ -17,7 +17,7 @@
 .rec-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   height: 56px;
   padding: 0 10px 0 18px;
   background: var(--panel);
@@ -29,13 +29,34 @@
   position: relative;
 }
 .rec-head h1 {
-  margin: 0 8px 0 0;
+  flex: none;
+  margin: 0 4px 0 0;
   font-family: var(--font-display);
   font-size: 24px;
   font-weight: 800;
   line-height: 1;
   letter-spacing: 0.03em;
-  color: #f6eada;
+  color: var(--text);
+}
+.rec-head .ct-btn,
+.rec-head .ct-icon-btn {
+  flex: none;
+}
+/* Near the 660 px minimum the header keeps the tabs on one line: the
+   Historial key drops its visible label (still announced). */
+@media (max-width: 720px) {
+  .rec-head .ct-btn--ghost > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+  .rec-head .ct-btn--ghost {
+    width: 28px;
+    padding: 0;
+  }
 }
 .rec-grow {
   flex: 1;
@@ -44,6 +65,7 @@
 
 /* Tabs: keys set in a well; the active one stands up. */
 .rec-tabs {
+  flex: none;
   display: flex;
   gap: 3px;
   padding: 3px;
@@ -55,18 +77,25 @@
 .rec-tab {
   position: relative;
   height: 30px;
-  padding: 0 14px;
+  padding: 0 12px;
   border: 0;
   border-radius: var(--r-s);
   background: transparent;
   color: var(--text-2);
+  font-size: 13.5px;
   font-weight: 600;
+  white-space: nowrap;
   transition:
-    background-color var(--dur-fast),
-    color var(--dur-fast);
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
 .rec-tab:hover {
   color: var(--text);
+  background: color-mix(in srgb, var(--raised) 45%, transparent);
+}
+.rec-tab:active:not(.is-active) {
+  background: transparent;
+  color: var(--text-2);
 }
 .rec-tab.is-active {
   background: var(--key);
@@ -82,8 +111,8 @@
 }
 .rec-tab__live {
   position: absolute;
-  top: 6px;
-  right: 5px;
+  top: 5px;
+  right: 4px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -114,8 +143,21 @@
   color: var(--text-3);
   font-size: var(--fs-s);
 }
+/* Designed empty / loading states: a quiet icon over a short title. */
+.rec-center > p,
 .rec-empty p {
   margin: 0;
+  color: var(--text);
+  font-size: var(--fs-m);
+  font-weight: 600;
+}
+.rec-center > p.rec-hint {
+  color: var(--text-3);
+  font-size: var(--fs-s);
+  font-weight: 500;
+}
+.rec-empty > svg {
+  color: var(--text-3);
 }
 
 /* The record lamp: a lit red disc in a dark bezel. */
@@ -135,7 +177,7 @@
     0 0 0 7px var(--key-border),
     0 3px 0 7px var(--key-drop),
     var(--glow-red);
-  transition: transform var(--dur) var(--ease-spring);
+  transition: transform var(--dur) var(--ease-out);
 }
 .rec-big:hover:not(:disabled) {
   transform: scale(1.04);
@@ -171,7 +213,11 @@
 .rec-notice--error {
   background: var(--danger-soft);
   border-color: color-mix(in srgb, var(--danger) 35%, transparent);
-  color: #ff8a7c;
+  color: var(--danger);
+}
+.rec-notice .ct-btn {
+  flex: none;
+  margin-left: auto;
 }
 
 /* -------------------------------------------------------------- live ---- */
@@ -193,13 +239,14 @@
   line-height: 1;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
-  color: #f6eada;
+  color: var(--text);
 }
 .rec-live[data-phase="paused"] .rec-live__time {
   color: var(--st-paused);
 }
 /* LED. */
 .rec-live__dot {
+  flex: none;
   width: 16px;
   height: 16px;
   border-radius: 50%;
@@ -268,14 +315,17 @@
   border-radius: 10px;
   border: 1px solid var(--key-border);
   background: var(--key);
-  color: #e9dccb;
+  color: var(--text);
   box-shadow:
     inset 0 1px 0 rgba(255, 236, 214, 0.08),
     0 2px 0 var(--key-drop);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
 }
 .rec-live__controls .ct-icon-btn:hover {
   background: var(--key-hover);
-  color: var(--text);
 }
 .rec-live__controls .ct-icon-btn:active {
   transform: translateY(2px);
@@ -296,7 +346,7 @@
 /* "Detener y transcribir" is the red studio stop key. */
 .rec-live__actions .ct-btn--primary {
   background: linear-gradient(180deg, #ff6a5a, #f0412f);
-  border-color: #ff8a7c;
+  border-color: var(--danger);
   color: #2a0d08;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.35),
@@ -304,7 +354,7 @@
     0 0 16px rgba(255, 77, 61, 0.3);
 }
 .rec-live__actions .ct-btn--primary:active:not(:disabled) {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 0 0 #5e1810;
 }
 
 /* ------------------------------------------------------------ result ---- */
@@ -335,6 +385,7 @@
 }
 .rec-result__bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -366,8 +417,8 @@
   color: var(--text-2);
   text-align: center;
   transition:
-    border-color var(--dur-fast),
-    background-color var(--dur-fast);
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
 }
 .rec-drop p {
   margin: 0;
@@ -386,10 +437,13 @@
 
 .rec-pending__head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
+}
+.rec-pending__head .ct-btn {
+  flex: none;
 }
 .rec-list {
   display: flex;
@@ -425,8 +479,10 @@
 .rec-item__info strong {
   color: var(--text);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .rec-item__info span {
+  font-variant-numeric: tabular-nums;
   overflow: hidden;
   color: var(--text-2);
   font-size: var(--fs-s);
@@ -435,6 +491,9 @@
 }
 .rec-item .rec-notice {
   margin: 0;
+}
+.rec-item__row > .ct-btn {
+  flex: none;
 }
 
 @keyframes rec-blink {

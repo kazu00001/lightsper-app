@@ -76,11 +76,6 @@ body {
 .rf-grip--sw {
   width: 20px;
   height: 20px;
-}
-.rf-grip--ne,
-.rf-grip--nw,
-.rf-grip--se,
-.rf-grip--sw {
   display: grid;
   place-items: center;
 }
@@ -93,7 +88,14 @@ body {
   height: 9px;
   border-radius: 50%;
   background: var(--st-recording);
-  box-shadow: 0 0 0 2px #2a231e, 0 0 6px rgba(255, 77, 61, 0.7);
+  box-shadow: 0 0 0 2px var(--bg), 0 0 6px rgba(255, 77, 61, 0.7);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.rf-grip--ne:hover::after,
+.rf-grip--nw:hover::after,
+.rf-grip--se:hover::after,
+.rf-grip--sw:hover::after {
+  transform: scale(1.25);
 }
 .rf-grip--nw {
   left: -13px;
@@ -128,11 +130,15 @@ body {
   border: 0;
   border-radius: 6px;
   background: linear-gradient(180deg, #ff6a5a, #e5392a);
-  box-shadow: 0 0 0 1px #2a231e;
+  box-shadow: 0 0 0 1px var(--bg);
   pointer-events: auto;
   cursor: move;
   display: grid;
   place-items: center;
+  transition: filter var(--dur-fast) var(--ease-out);
+}
+.rf-move:hover {
+  filter: brightness(1.12);
 }
 .rf-move span {
   width: 22px;

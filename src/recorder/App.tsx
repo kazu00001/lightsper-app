@@ -376,6 +376,7 @@ function PendingTab({ refreshKey }: { refreshKey: number }) {
         </div>
       ) : items.length === 0 && Object.keys(results).length === 0 ? (
         <div className="rec-center rec-empty">
+          <FileAudio size={30} strokeWidth={1.6} aria-hidden />
           <p>No hay audios pendientes.</p>
         </div>
       ) : (

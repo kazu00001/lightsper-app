@@ -127,7 +127,7 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.35),
     0 0 0 calc(2 * var(--u)) #2a231e,
     0 0 calc(6 * var(--u)) rgba(155, 224, 127, 0.5);
-  animation: ctf-pop 320ms var(--ease-spring) both;
+  animation: ctf-pop 220ms var(--ease-out) both;
 }
 .ctf__badge--error {
   color: #2a0d08;
