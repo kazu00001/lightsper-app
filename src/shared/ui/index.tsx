@@ -148,7 +148,7 @@ export function Segmented<T extends string>({
     ro.observe(el);
     el.querySelectorAll("button").forEach((b) => ro.observe(b));
     return () => ro.disconnect();
-  }, [value, options.length]);
+  }, [value, options.map((o) => o.value).join("|")]);
   return (
     <div ref={root} className={`ct-seg${thumb ? " has-thumb" : ""}`} role="radiogroup" aria-label={label}>
       {thumb && (
