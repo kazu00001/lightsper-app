@@ -127,7 +127,7 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.35),
     0 0 0 calc(2 * var(--u)) #2a231e,
     0 0 calc(6 * var(--u)) rgba(155, 224, 127, 0.5);
-  animation: ctf-pop 220ms var(--ease-out) both;
+  animation: ctf-pop 180ms var(--ease-out) backwards;
 }
 .ctf__badge--error {
   color: #2a0d08;
@@ -224,9 +224,12 @@
 .ctf[data-state="paused"] .ctf__paper {
   animation: ctf-wave 1.15s ease-in-out infinite paused;
 }
+/* Pausing dims the folder and resuming brings it back, both eased. */
+.ctf__body {
+  transition: opacity 160ms var(--ease-out);
+}
 .ctf[data-state="paused"] .ctf__body {
   opacity: 0.72;
-  transition: opacity 160ms;
 }
 
 .ctf[data-state="transcribing"] .ctf__front {
@@ -299,12 +302,8 @@
 }
 @keyframes ctf-pop {
   from {
-    transform: scale(0.2);
+    transform: scale(0.4);
     opacity: 0;
-  }
-  to {
-    transform: scale(1);
-    opacity: 1;
   }
 }
 
@@ -364,8 +363,12 @@
   --lamp-ink: #2a0d08;
 }
 
-/* The lamp disc, set in a dark bezel ring. Unlit (idle) it is a dark well. */
+/* The lamp disc, set in a dark bezel ring. Unlit (idle) it is a dark well.
+   The lit face is a layer (::before) that fades in, so the lamp eases its
+   glow up (~180 ms, opacity only) instead of switching on. */
 .ctf-pill__dot {
+  position: relative;
+  isolation: isolate;
   flex: none;
   display: grid;
   place-items: center;
@@ -378,9 +381,21 @@
     inset 0 1px 2px rgba(0, 0, 0, 0.6),
     0 0 0 calc(3 * var(--u)) #2a231e,
     0 0 0 calc(4 * var(--u)) var(--key-border);
+  /* Small lamp: its outer glow may ease with box-shadow. */
   transition:
-    background-color 160ms,
-    color 160ms;
+    color 180ms var(--ease-out),
+    box-shadow 180ms var(--ease-out);
+}
+.ctf-pill__dot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: radial-gradient(circle at 50% 38%, var(--lamp-hi) 0%, var(--lamp) 55%, var(--lamp-lo) 100%);
+  box-shadow: inset 0 calc(-2 * var(--u)) calc(4 * var(--u)) rgba(80, 40, 0, 0.3);
+  opacity: 0;
+  transition: opacity 180ms var(--ease-out);
 }
 .ctf-pill__dot svg {
   width: calc(15 * var(--u));
@@ -388,12 +403,14 @@
 }
 .ctf--pill:not([data-state="idle"]) .ctf-pill__dot {
   color: var(--lamp-ink);
-  background: radial-gradient(circle at 50% 38%, var(--lamp-hi) 0%, var(--lamp) 55%, var(--lamp-lo) 100%);
   box-shadow:
-    inset 0 calc(-2 * var(--u)) calc(4 * var(--u)) rgba(80, 40, 0, 0.3),
+    inset 0 1px 2px rgba(0, 0, 0, 0.6),
     0 0 0 calc(3 * var(--u)) #2a231e,
     0 0 0 calc(4 * var(--u)) var(--key-border),
     0 0 calc(10 * var(--u)) color-mix(in srgb, var(--lamp) 55%, transparent);
+}
+.ctf--pill:not([data-state="idle"]) .ctf-pill__dot::before {
+  opacity: 1;
 }
 
 .ctf-pill__bars {

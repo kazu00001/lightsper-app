@@ -18,6 +18,14 @@ body {
 .rf-frame {
   position: fixed;
   pointer-events: none;
+  /* Latency: the ring fades in on the compositor (opacity only, 140 ms);
+     the glow itself never animates, it covers the whole area. */
+  animation: rf-fade 140ms var(--ease-out) backwards;
+}
+@keyframes rf-fade {
+  from {
+    opacity: 0;
+  }
 }
 
 /* 2 px ring starting 1 px outside the area. */
@@ -89,13 +97,21 @@ body {
   border-radius: 50%;
   background: var(--st-recording);
   box-shadow: 0 0 0 2px var(--bg), 0 0 6px rgba(255, 77, 61, 0.7);
-  transition: transform var(--dur-fast) var(--ease-out);
+  transition: transform 120ms var(--ease-out);
 }
 .rf-grip--ne:hover::after,
 .rf-grip--nw:hover::after,
 .rf-grip--se:hover::after,
 .rf-grip--sw:hover::after {
   transform: scale(1.25);
+}
+/* Grabbed handle settles a little, like a pressed key. */
+.rf-grip--ne:active::after,
+.rf-grip--nw:active::after,
+.rf-grip--se:active::after,
+.rf-grip--sw:active::after {
+  transform: scale(1.1);
+  transition-duration: 60ms;
 }
 .rf-grip--nw {
   left: -13px;
@@ -135,10 +151,15 @@ body {
   cursor: move;
   display: grid;
   place-items: center;
-  transition: filter var(--dur-fast) var(--ease-out);
+  /* Small pill: a brightness filter is cheap here. */
+  transition: filter 120ms var(--ease-out), transform 120ms var(--ease-out);
 }
 .rf-move:hover {
   filter: brightness(1.12);
+}
+.rf-move:active {
+  transform: translateY(1px);
+  transition-duration: 60ms;
 }
 .rf-move span {
   width: 22px;
@@ -163,4 +184,21 @@ body {
   letter-spacing: 0.03em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  animation: rf-size-in 120ms var(--ease-out) backwards;
+}
+@keyframes rf-size-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rf-move:active,
+  .rf-grip::after {
+    transform: none !important;
+  }
+  .rf-size {
+    animation-name: rf-fade;
+  }
 }

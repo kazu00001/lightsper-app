@@ -79,17 +79,24 @@ body,
   box-shadow: var(--key-shadow);
   color: var(--text);
   text-align: left;
-  transition: background var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+  /* Releasing returns the key in 120 ms; the press itself dips faster. */
+  transition: background 120ms var(--ease-out), transform 120ms var(--ease-out),
+    box-shadow 120ms var(--ease-out), border-color 120ms var(--ease-out);
+}
+/* is-active is both hover and keyboard focus (aria-activedescendant):
+   the key lifts 1 px and brightens. */
+.tray-big.is-active {
+  background: var(--key-hover);
+  border-color: color-mix(in srgb, var(--focus) 45%, var(--key-border));
+  transform: translateY(-1px);
 }
 .tray-big:active:not([aria-disabled="true"]) {
   transform: translateY(2px);
   box-shadow: var(--key-shadow-pressed);
+  transition-duration: 60ms;
 }
-/* is-active is both hover and keyboard focus (aria-activedescendant). */
-.tray-big.is-active {
-  background: var(--key-hover);
-  border-color: color-mix(in srgb, var(--focus) 45%, var(--key-border));
+.tray-big[aria-disabled="true"].is-active {
+  transform: none;
 }
 .tray-big[aria-disabled="true"] {
   opacity: 0.5;
@@ -104,13 +111,15 @@ body,
   border-radius: 50%;
   background: #1e1915;
   box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.6);
-  transition: background var(--dur), box-shadow var(--dur);
+  /* A lamp that lights eases its glow up (~180 ms). */
+  transition: background var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
 }
 .tray-big__icon {
   display: grid;
   place-items: center;
   height: 26px;
   color: var(--text);
+  transition: color var(--dur) var(--ease-out);
 }
 .tray-big__label {
   min-width: 0;
@@ -128,7 +137,8 @@ body,
 .tray-big.is-lit .tray-big__led {
   background: var(--accent);
   box-shadow: var(--glow-amber);
-  animation: tray-lamp 1.6s ease-in-out infinite;
+  /* Live lamps breathe slowly, starting once the glow has eased up. */
+  animation: tray-lamp 2.4s ease-in-out 180ms infinite;
 }
 .tray-big.is-lit .tray-big__icon {
   color: var(--accent);
@@ -167,7 +177,7 @@ body,
   color: var(--text);
   font-size: 13.5px;
   font-weight: 500;
-  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out), box-shadow 120ms var(--ease-out);
 }
 .tray-row__icon {
   display: grid;
@@ -181,6 +191,8 @@ body,
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* The download percentage must not jitter. */
+  font-variant-numeric: tabular-nums;
 }
 .tray-row.is-active {
   background: var(--raised);
@@ -223,6 +235,19 @@ body,
 .tray-row--note-info .tray-row__icon {
   color: var(--text-3);
 }
+/* Notices and the "update available" row enter instead of popping in. */
+.tray-row--update > *,
+.tray-row--note-ok > *,
+.tray-row--note-error > *,
+.tray-row--note-info > * {
+  animation: tray-swap 180ms var(--ease-out) backwards;
+}
+@keyframes tray-swap {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
 
 .tray-badge {
   flex: none;
@@ -240,4 +265,25 @@ body,
   height: 1px;
   margin: 4px 10px;
   background: var(--line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tray-big.is-active,
+  .tray-big:active:not([aria-disabled="true"]) {
+    transform: none;
+  }
+  .tray-big.is-lit .tray-big__led {
+    animation: none;
+  }
+  .tray-row--update > *,
+  .tray-row--note-ok > *,
+  .tray-row--note-error > *,
+  .tray-row--note-info > * {
+    animation-name: tray-fade;
+  }
+}
+@keyframes tray-fade {
+  from {
+    opacity: 0;
+  }
 }

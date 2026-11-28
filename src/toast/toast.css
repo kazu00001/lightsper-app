@@ -24,7 +24,8 @@
   line-height: 1.3;
   /* Fits the 14 px margin of the 72 px window. */
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.07), 0 4px 10px rgba(12, 7, 3, 0.45);
-  animation: toast-in 170ms var(--ease-out) both;
+  /* Latency: compositor-only entrance, done within 160 ms. */
+  animation: toast-in 150ms var(--ease-out) backwards;
   transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
 }
 .toast.is-leaving {
@@ -39,6 +40,8 @@
   border-radius: 50%;
   background: var(--accent);
   box-shadow: var(--glow-amber);
+  /* The lamp lights as the panel lands: its glow eases up in 180 ms. */
+  animation: toast-lamp 180ms var(--ease-out) 60ms backwards;
 }
 .toast--success .toast__lamp {
   background: var(--st-ready);
@@ -66,9 +69,18 @@
   }
 }
 
+/* Small lamp: animating its glow is cheap. */
+@keyframes toast-lamp {
+  from {
+    opacity: 0.35;
+    box-shadow: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .toast,
-  .toast.is-leaving {
+  .toast.is-leaving,
+  .toast__lamp {
     animation: none;
     transform: none;
   }
