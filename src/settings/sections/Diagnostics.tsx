@@ -28,6 +28,7 @@ export function DiagnosticsSection() {
   const [logs, setLogs] = useState<LogLine[] | null>(null);
   const [level, setLevel] = useState<Level>("all");
   const [error, setError] = useState<string | null>(null);
+  const [restartError, setRestartError] = useState<string | null>(null);
   const [dirs, setDirs] = useState<Record<string, string> | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -72,8 +73,9 @@ export function DiagnosticsSection() {
           </span>
         </Field>
         <Field label="Reiniciar CaptionTool" hint="Cierra y vuelve a abrir la app. No perdés la configuración ni el historial.">
-          <ConfirmButton size="m" icon={<RotateCw size={16} />} label="Reiniciar" confirmLabel="¿Reiniciar ahora?" onConfirm={() => void app.restart().catch(() => {})} />
+          <ConfirmButton size="m" icon={<RotateCw size={16} />} label="Reiniciar" confirmLabel="¿Reiniciar ahora?" onConfirm={() => (setRestartError(null), void app.restart().catch((e) => setRestartError(errorText(e, "No se pudo reiniciar. Probá de nuevo."))))} />
         </Field>
+        {restartError && <Notice tone="error">{restartError}</Notice>}
       </Group>
 
       <Group

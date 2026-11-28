@@ -3,7 +3,7 @@
 // the current combination can be typed; they come back on exit (resume).
 // Escape cancels (it is reserved). Locked while a recording is running.
 
-import { Lock, RotateCcw } from "lucide-react";
+import { Lock, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { hotkeys } from "../shared/api";
 import { accelFromEvent, keyLabel, loadLayout } from "../shared/hotkeyFormat";
@@ -18,6 +18,7 @@ const STRINGS = {
     hint: "Esc para cancelar",
     locked: "Terminá la grabación para cambiar los atajos.",
     reset: "Volver al atajo predeterminado",
+    clear: "Quitar atajo",
     edit: "Cambiar atajo de",
     saved: "Atajo guardado",
   },
@@ -26,6 +27,7 @@ const STRINGS = {
     hint: "Esc to cancel",
     locked: "Finish the recording to change shortcuts.",
     reset: "Restore the default shortcut",
+    clear: "Remove shortcut",
     edit: "Change shortcut for",
     saved: "Shortcut saved",
   },
@@ -211,6 +213,11 @@ export function HotkeyField({
       {defaultAccel && value !== defaultAccel && !editing && (
         <IconButton size="s" label={t.reset} disabled={locked} onClick={() => void commit(defaultAccel)}>
           <RotateCcw size={16} />
+        </IconButton>
+      )}
+      {value && !editing && (
+        <IconButton size="s" label={t.clear} disabled={locked} onClick={() => void commit("")}>
+          <X size={16} />
         </IconButton>
       )}
       {error && (
