@@ -25,6 +25,8 @@ export function ClipboardSection() {
   // A lower limit deletes history at once: count it first and ask.
   const setLimits = async (patch: Limits) => {
     setPending(null);
+    // A pending capacity change that this replaces was never saved.
+    if (patch.maxItems === undefined) setMax(c.maxItems);
     try {
       const count = await clipboard.pruneCount(patch.retention ?? c.retention, patch.maxItems ?? c.maxItems);
       if (count > 0) setPending({ patch, count });

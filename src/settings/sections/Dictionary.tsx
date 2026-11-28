@@ -4,6 +4,7 @@ import { dictation } from "../../shared/api";
 import type { DictRule } from "../../shared/types";
 import { Button, Group, IconButton, TextField, Toggle } from "../../shared/ui";
 import { ConfirmIconButton, EmptyState, LoadingRow, Notice, SectionHeader } from "../parts";
+import { findDuplicate } from "../dictRules";
 import { fold } from "../sections";
 import { errorText, useSectionSave } from "../useSectionSave";
 
@@ -39,7 +40,7 @@ export function DictionarySection() {
       setAddError("Completá la palabra detectada y la corrección.");
       return;
     }
-    if (rules?.some((r) => fold(r.from) === fold(f))) {
+    if (findDuplicate(rules ?? [], f)) {
       setAddError(`Ya hay una regla para «${f}». Editala en la lista.`);
       return;
     }
@@ -122,7 +123,10 @@ export function DictionarySection() {
                   rule={r}
                   onCancel={() => setEditing(null)}
                   onSave={async (next) => {
-                    if (await updateRule(next)) setEditing(null);
+                    if (findDuplicate(rules ?? [], next.from, next.id)) return `Ya hay otra regla para «${next.from}».`;
+                    if (!(await updateRule(next))) return "No se pudo guardar la regla. Probá de nuevo.";
+                    setEditing(null);
+                    return null;
                   }}
                 />
               ) : (
@@ -148,15 +152,16 @@ export function DictionarySection() {
   );
 }
 
-function RuleEditor({ rule, onSave, onCancel }: { rule: DictRule; onSave: (r: DictRule) => Promise<void>; onCancel: () => void }) {
+function RuleEditor({ rule, onSave, onCancel }: { rule: DictRule; onSave: (r: DictRule) => Promise<string | null>; onCancel: () => void }) {
   const [from, setFrom] = useState(rule.from);
   const [to, setTo] = useState(rule.to);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const valid = from.trim() && to.trim();
   const submit = async () => {
     if (!valid) return;
     setBusy(true);
-    await onSave({ ...rule, from: from.trim(), to: to.trim() });
+    setError(await onSave({ ...rule, from: from.trim(), to: to.trim() }));
     setBusy(false);
   };
   return (
@@ -177,6 +182,11 @@ function RuleEditor({ rule, onSave, onCancel }: { rule: DictRule; onSave: (r: Di
       <Button size="s" variant="ghost" onClick={onCancel}>
         Cancelar
       </Button>
+      {error && (
+        <p className="field-error dict-row__error" role="alert">
+          {error}
+        </p>
+      )}
     </form>
   );
 }
