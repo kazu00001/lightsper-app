@@ -76,8 +76,28 @@ pub fn theme_bg(_app: &AppHandle) -> tauri::window::Color {
     tauri::window::Color(0x2A, 0x24, 0x20, 255)
 }
 
+static MAIN_THREAD: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
+
+/// Called once from setup, which runs on the main thread.
+pub fn mark_main_thread() {
+    let _ = MAIN_THREAD.set(std::thread::current().id());
+}
+
 /// Create a hidden window (or return the existing one).
+///
+/// Off the main thread the build is queued onto it and awaited. Tauri checks
+/// for an existing label and registers the new window in two separate steps,
+/// so two threads building the same label at once could leave a duplicate.
+/// Building only on the main thread runs those steps one window at a time.
 pub fn build(app: &AppHandle, o: &WinOpts) -> tauri::Result<WebviewWindow> {
+    if MAIN_THREAD.get().is_some_and(|id| *id != std::thread::current().id()) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (h, opts) = (app.clone(), o.clone());
+        app.run_on_main_thread(move || {
+            let _ = tx.send(build(&h, &opts));
+        })?;
+        return rx.recv().map_err(|_| tauri::Error::FailedToReceiveMessage)?;
+    }
     if let Some(w) = app.get_webview_window(&o.label) {
         return Ok(w);
     }

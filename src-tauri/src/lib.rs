@@ -66,6 +66,7 @@ pub fn apply_autostart(app: &AppHandle, enabled: bool) -> error::AppResult<()> {
 
 fn setup(app: &AppHandle) {
     let t0 = std::time::Instant::now();
+    winmgr::mark_main_thread();
     logbuf::attach_file(&paths::logs_dir(app));
     log::info!("CaptionTool {} starting", app.package_info().version);
 
