@@ -52,7 +52,7 @@ export const app = {
   monitors: () => call<MonitorInfo[]>("app", "monitors"),
   audioInputs: () => call<AudioDevice[]>("app", "audioInputs"),
   audioOutputs: () => call<AudioDevice[]>("app", "audioOutputs"),
-  dataDirs: () => call<{ data: string; videos: string; pictures: string; sessions: string }>("app", "dataDirs"),
+  dataDirs: () => call<{ data: string; videos: string; pictures: string; sessions: string; logs: string }>("app", "dataDirs"),
   allowAssetDir: (path: string) => call<boolean>("app", "allowAssetDir", { path }),
 };
 

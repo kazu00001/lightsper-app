@@ -250,6 +250,7 @@ async fn app_rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
             "videos": crate::paths::videos_dir(app),
             "pictures": crate::paths::pictures_dir(app),
             "sessions": crate::paths::sessions_dir(app),
+            "logs": crate::paths::logs_dir(app),
         })),
         "allowAssetDir" => {
             // Let the asset protocol serve files from a user-picked folder.

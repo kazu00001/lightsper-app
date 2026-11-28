@@ -8,11 +8,12 @@ import { errorText, useSectionSave } from "../useSectionSave";
 
 type Level = "all" | "warn" | "error";
 
-const DIRS: { key: "data" | "videos" | "pictures" | "sessions"; label: string }[] = [
+const DIRS: { key: "data" | "videos" | "pictures" | "sessions" | "logs"; label: string }[] = [
   { key: "data", label: "Datos de la app" },
   { key: "pictures", label: "Capturas" },
   { key: "videos", label: "Videos" },
   { key: "sessions", label: "Sesiones de audio" },
+  { key: "logs", label: "Registros (para soporte)" },
 ];
 
 const isWarn = (l: LogLine) => /warn/i.test(l.level);
