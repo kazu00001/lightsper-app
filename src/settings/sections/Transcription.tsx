@@ -120,11 +120,15 @@ function LocalModel({ selected, onSelect }: { selected: T["localModel"]; onSelec
   const [st, setSt] = useState<LocalModelStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
+    let live = true;
     dictation
-      .localModelStatus()
-      .then(setSt)
-      .catch((e) => setError(errorText(e, "No se pudo leer el estado del modelo local.")));
-  }, []);
+      .localModelStatus(selected)
+      .then((s) => live && setSt(s))
+      .catch((e) => live && setError(errorText(e, "No se pudo leer el estado del modelo local.")));
+    return () => {
+      live = false;
+    };
+  }, [selected]);
   useEvent<LocalModelStatus>("dictation:local-model", (s) => {
     setSt(s);
     if (!s.error) setError(null);

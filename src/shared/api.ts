@@ -139,7 +139,7 @@ export const dictation = {
   dictAdd: (from: string, to: string) => call<DictRule>("dictation", "dictAdd", { from, to }),
   dictUpdate: (rule: DictRule) => call<boolean>("dictation", "dictUpdate", rule),
   dictDelete: (id: string) => call<boolean>("dictation", "dictDelete", { id }),
-  localModelStatus: () => call<LocalModelStatus>("dictation", "localModelStatus"),
+  localModelStatus: (model?: string) => call<LocalModelStatus>("dictation", "localModelStatus", { model: model ?? "" }),
   localModelInstall: (model: string) => call<boolean>("dictation", "localModelInstall", { model }),
   localModelRemove: () => call<boolean>("dictation", "localModelRemove"),
   /** Floating folder dragged by the user (physical px). */

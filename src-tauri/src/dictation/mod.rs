@@ -293,7 +293,10 @@ pub async fn rpc(app: &AppHandle, _window: &WebviewWindow, method: &str, a: Valu
             session::dict_changed();
             ok(changed)
         }
-        "localModelStatus" => ok(local::status(&app)),
+        "localModelStatus" => {
+            let m = args::<A>(a)?.model;
+            ok(local::status_for(&app, (!m.is_empty()).then_some(m.as_str())))
+        }
         "localModelInstall" => {
             let model = args::<A>(a)?.model;
             // Long download: run in the background, progress via events.
