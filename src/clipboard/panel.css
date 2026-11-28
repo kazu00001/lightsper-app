@@ -80,7 +80,9 @@
   box-shadow: var(--well-shadow);
   color: var(--text-3);
   cursor: text;
-  transition: border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
 .cb-search > svg {
   flex: none;
@@ -91,6 +93,9 @@
 .cb-search:focus-within {
   border-color: color-mix(in srgb, var(--accent) 70%, transparent);
   color: var(--cb-accent-ink);
+  /* Not transitioned: the field takes focus on every open, and the
+     entrance must stay compositor-only. */
+  box-shadow: var(--well-shadow), 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .cb-search input {
   flex: 1;
@@ -120,14 +125,11 @@
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  animation: cb-pop var(--dur-fast) var(--ease-out);
 }
 .cb-search__clear:hover {
   background: var(--raised);
   color: var(--text);
-}
-.cb-search__clear:active {
-  transform: translateY(1px);
 }
 .cb-search__clear svg {
   width: 14px;
@@ -149,6 +151,7 @@
 }
 .cb-head > .ct-icon-btn:hover {
   background: var(--key-hover);
+  transform: translateY(-1px);
 }
 .cb-head > .ct-icon-btn:active {
   transform: translateY(2px);
@@ -238,7 +241,11 @@
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    transform 120ms var(--ease-out);
 }
 .cb-filters button:hover {
   color: var(--text);
@@ -266,6 +273,14 @@
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 4px 1px rgba(255, 181, 71, 0.7);
+  animation: cb-lamp-on var(--dur) var(--ease-out);
+}
+/* A lamp that lights eases its glow up instead of snapping on. */
+@keyframes cb-lamp-on {
+  from {
+    opacity: 0.25;
+    box-shadow: 0 0 0 0 rgba(255, 181, 71, 0);
+  }
 }
 
 /* Incognito banner: a recessed strip with an amber rim. */
@@ -284,6 +299,7 @@
   color: var(--text-2);
   font-size: var(--fs-s);
   font-weight: 500;
+  animation: cb-drop-in var(--dur) var(--ease-out);
 }
 .cb-banner > svg {
   flex: none;
@@ -331,10 +347,20 @@
   border-radius: var(--r-s);
   cursor: pointer;
   contain: layout paint;
+  /* Rows slide to a new index (a copy arrives on top, a row is deleted or
+     re-sorted) instead of jumping. Only `transform` moves, so the fixed
+     ROW_H geometry and the virtual range stay exact; a freshly mounted row
+     has no previous position and simply appears. The highlight leaves with
+     a short trail but arrives at once, so keyboard navigation never lags. */
+  transition:
+    transform var(--dur) var(--ease-out),
+    background-color var(--dur) var(--ease-out),
+    box-shadow var(--dur) var(--ease-out);
 }
 .cb-row.is-selected {
   background: var(--raised);
   box-shadow: inset 0 0 0 1px var(--key-border);
+  transition: transform var(--dur) var(--ease-out);
 }
 .cb-row[draggable="true"] {
   -webkit-user-drag: element;
@@ -457,6 +483,7 @@
   height: 26px;
   color: var(--cb-accent-ink);
   filter: drop-shadow(0 0 4px rgba(255, 181, 71, 0.45));
+  animation: cb-fade-in var(--dur) var(--ease-out);
 }
 .cb-row__actions {
   flex: none;
@@ -464,6 +491,27 @@
   align-items: center;
   gap: 2px;
   animation: cb-fade var(--dur-fast) var(--ease-out);
+}
+/* Keys in this window: hover brightens, press dips at once, release
+   returns in 120 ms (the :active state carries no transition). */
+.cb-panel .ct-icon-btn,
+.cb-search__clear,
+.cb-confirm {
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow 120ms var(--ease-out),
+    transform 120ms var(--ease-out),
+    filter var(--dur-fast) var(--ease-out);
+}
+.cb-panel .ct-icon-btn:active,
+.cb-search__clear:active,
+.cb-filters button:active,
+.cb-confirm:active {
+  transition-duration: 0s;
+}
+.cb-search__clear:active {
+  transform: translateY(1px);
 }
 /* The selected row is already raised: hovered keys step up once more. */
 .cb-row__actions .ct-icon-btn:hover {
@@ -495,7 +543,8 @@
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  transition: filter var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+  /* Arming lights the red key: it grows in and its glow eases up. */
+  animation: cb-arm var(--dur) var(--ease-out);
 }
 .cb-confirm:hover {
   filter: brightness(1.06);
@@ -505,14 +554,42 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 0 0 #5e1810;
 }
 
+/* Enter keyframes animate the individual `translate`/`scale` properties,
+   so they never fight a :active transform or a row's inline transform. */
 @keyframes cb-fade {
   from {
     opacity: 0;
-    transform: translateX(4px);
+    translate: 4px 0;
   }
-  to {
-    opacity: 1;
-    transform: none;
+}
+@keyframes cb-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes cb-pop {
+  from {
+    opacity: 0;
+    scale: 0.8;
+  }
+}
+@keyframes cb-drop-in {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+@keyframes cb-rise-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+@keyframes cb-arm {
+  from {
+    opacity: 0.4;
+    scale: 0.92;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 2px 0 #5e1810, 0 0 0 rgba(255, 77, 61, 0);
   }
 }
 
@@ -531,6 +608,7 @@
   font-size: var(--fs-s);
   font-weight: 500;
   line-height: 1.45;
+  animation: cb-rise-in var(--dur) var(--ease-out);
 }
 .cb-empty::before {
   content: "";
@@ -593,6 +671,7 @@
   column-gap: 10px;
   height: 18px;
   overflow: hidden;
+  animation: cb-fade-in var(--dur) var(--ease-out);
 }
 .cb-hint {
   display: inline-flex;
@@ -625,21 +704,36 @@
   color: var(--danger);
   font-size: var(--fs-s);
   font-weight: 600;
+  animation: cb-rise-in var(--dur) var(--ease-out);
 }
 
+/* Reduced motion: no translate, scale or slide; enters keep a short fade. */
 @media (prefers-reduced-motion: reduce) {
-  .cb-row__actions {
-    animation: none;
+  .cb-row__actions,
+  .cb-search__clear,
+  .cb-banner,
+  .cb-empty,
+  .cb-error,
+  .cb-confirm,
+  .cb-filters button.is-on::after {
+    animation: cb-fade-in var(--dur-fast) linear;
   }
+  .cb-row {
+    transition: background-color var(--dur-fast) linear, box-shadow var(--dur-fast) linear;
+  }
+  .cb-row.is-selected,
   .cb-search,
+  .cb-panel .ct-icon-btn,
   .cb-search__clear,
   .cb-filters button,
   .cb-confirm {
     transition: none;
   }
+  .cb-head > .ct-icon-btn:hover,
   .cb-head > .ct-icon-btn:active,
   .cb-search__clear:active,
   .cb-filters button:active,
+  .cb-row__actions .ct-icon-btn:active,
   .cb-confirm:active {
     transform: none;
   }
