@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { buildSteps, canAdvance, initialFlow, flowReduce, progress } from "./steps";
 
-const ready = { groqReady: false, groqSkipped: false };
+const ready = { engine: "groq" as const, groqReady: false, localReady: false, groqSkipped: false };
 
 describe("onboarding step machine", () => {
   it("has the 7 spec steps in order on Windows", () => {
-    expect(buildSteps("windows")).toEqual(["groq", "voice", "hotkey", "paste", "autostart", "privacy", "done"]);
+    expect(buildSteps("windows")).toEqual(["engine", "voice", "hotkey", "paste", "autostart", "privacy", "done"]);
   });
 
   it("adds the permissions screen only on macOS, before the mic test", () => {
-    expect(buildSteps("macos")).toEqual(["permissions", "groq", "voice", "hotkey", "paste", "autostart", "privacy", "done"]);
+    expect(buildSteps("macos")).toEqual(["permissions", "engine", "voice", "hotkey", "paste", "autostart", "privacy", "done"]);
     expect(buildSteps("linux")).not.toContain("permissions");
   });
 
@@ -19,12 +19,20 @@ describe("onboarding step machine", () => {
     expect(progress(f)).toBe(0);
   });
 
-  it("the Groq step needs a validated key or an explicit skip", () => {
-    expect(canAdvance("groq", ready)).toBe(false);
-    expect(canAdvance("groq", { ...ready, groqReady: true })).toBe(true);
-    expect(canAdvance("groq", { ...ready, groqSkipped: true })).toBe(true);
+  it("with Groq, the engine step needs a validated key or an explicit skip", () => {
+    expect(canAdvance("engine", ready)).toBe(false);
+    expect(canAdvance("engine", { ...ready, groqReady: true })).toBe(true);
+    expect(canAdvance("engine", { ...ready, groqSkipped: true })).toBe(true);
     expect(canAdvance("voice", ready)).toBe(true);
     expect(canAdvance("done", ready)).toBe(false);
+  });
+
+  it("with the local engine, the step needs the model installed or downloading", () => {
+    const local = { ...ready, engine: "local" as const };
+    expect(canAdvance("engine", local)).toBe(false);
+    expect(canAdvance("engine", { ...local, groqReady: true })).toBe(false);
+    expect(canAdvance("engine", { ...local, localReady: true })).toBe(true);
+    expect(canAdvance("engine", { ...local, groqSkipped: true })).toBe(true);
   });
 
   it("moves forward and back, blocked where the step is not complete", () => {
@@ -32,7 +40,7 @@ describe("onboarding step machine", () => {
     f = flowReduce(f, { type: "next" }, ready);
     expect(f.index).toBe(0);
     f = flowReduce(f, { type: "next" }, ready);
-    expect(f.index).toBe(0); // groq not ready
+    expect(f.index).toBe(0); // engine not ready
     f = flowReduce(f, { type: "next" }, { ...ready, groqSkipped: true });
     expect(f.index).toBe(1);
     expect(progress(f)).toBeCloseTo(2 / 7);

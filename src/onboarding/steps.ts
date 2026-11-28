@@ -1,7 +1,7 @@
 // Onboarding flow (S5, L1 section 3): a language screen, then the 7 steps,
 // plus the permissions screen on macOS.
 
-export type StepId = "permissions" | "groq" | "voice" | "hotkey" | "paste" | "autostart" | "privacy" | "done";
+export type StepId = "permissions" | "engine" | "voice" | "hotkey" | "paste" | "autostart" | "privacy" | "done";
 
 export interface Flow {
   steps: StepId[];
@@ -14,13 +14,18 @@ export interface Flow {
 }
 
 export interface FlowContext {
+  /** The engine chosen on the engine step. */
+  engine: "groq" | "local";
   groqReady: boolean;
+  /** The local model is installed or downloading (it can finish in the background). */
+  localReady: boolean;
+  /** "Configurar después" on the engine step. */
   groqSkipped: boolean;
 }
 
 export type FlowAction = { type: "next" } | { type: "back" } | { type: "goto"; index: number };
 
-const BASE: StepId[] = ["groq", "voice", "hotkey", "paste", "autostart", "privacy", "done"];
+const BASE: StepId[] = ["engine", "voice", "hotkey", "paste", "autostart", "privacy", "done"];
 
 export function buildSteps(platform: string): StepId[] {
   return platform === "macos" ? ["permissions", ...BASE] : [...BASE];
@@ -32,7 +37,7 @@ export function initialFlow(steps: StepId[]): Flow {
 
 /** Whether "Siguiente" is allowed on this step. The last step finishes instead. */
 export function canAdvance(step: StepId, ctx: FlowContext): boolean {
-  if (step === "groq") return ctx.groqReady || ctx.groqSkipped;
+  if (step === "engine") return ctx.groqSkipped || (ctx.engine === "local" ? ctx.localReady : ctx.groqReady);
   return step !== "done";
 }
 
