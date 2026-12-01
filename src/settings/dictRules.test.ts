@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { findDuplicate } from "./dictRules";
 
 const rules = [
-  { id: "a", from: "caption tul", to: "CaptionTool", enabled: true },
+  { id: "a", from: "lait esper", to: "Lightsper", enabled: true },
   { id: "b", from: "Guísper", to: "Whisper", enabled: true },
 ];
 
@@ -14,6 +14,6 @@ describe("findDuplicate", () => {
 
   it("ignores the rule being edited", () => {
     expect(findDuplicate(rules, "Guisper", "b")).toBeUndefined();
-    expect(findDuplicate(rules, "Caption Tul", "b")?.id).toBe("a");
+    expect(findDuplicate(rules, "Lait Esper", "b")?.id).toBe("a");
   });
 });

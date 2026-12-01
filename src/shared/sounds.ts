@@ -8,7 +8,7 @@ export interface SoundPair {
 }
 
 export const SOUND_PAIRS: SoundPair[] = [
-  { id: "original", name: "CaptionTool Original", description: "Dos notas suaves que suben al empezar y bajan al terminar." },
+  { id: "original", name: "Lightsper Original", description: "Dos notas suaves que suben al empezar y bajan al terminar." },
   { id: "crystal", name: "Cristal", description: "Un toque de copa, claro y corto." },
   { id: "wood", name: "Madera", description: "Golpe seco de bloque de madera." },
   { id: "marimba", name: "Marimba", description: "Nota cálida con un rebote breve." },

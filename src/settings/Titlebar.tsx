@@ -28,7 +28,7 @@ export function Titlebar({ title, children }: { title?: string; children?: React
     <div className="titlebar" data-tauri-drag-region>
       <div className="titlebar__brand" data-tauri-drag-region>
         <Logo size={18} />
-        <span data-tauri-drag-region>CaptionTool</span>
+        <span data-tauri-drag-region>Lightsper</span>
         {title && (
           <span className="titlebar__section" data-tauri-drag-region>
             {title}

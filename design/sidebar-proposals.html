@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sidebar proposals</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800;900&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+<style>
+:root {
+  --bg: #2a2420; --deep: #1a1512; --well: #15110e; --raised: #4a3f35; --line: #4e4339; --key: #5a4d41;
+  --text: #f1e6d6; --text-2: #c2b09b; --text-3: #8f7d6a;
+  --accent: #ffb547; --accent-ink: #3a2105;
+  --font: "Schibsted Grotesk", "Segoe UI", sans-serif; --display: "Big Shoulders Display", "Bahnschrift", sans-serif;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #110d0b; color: var(--text); font: 14px/1.4 var(--font); padding: 32px 16px 64px; }
+h1 { font: 800 30px var(--display); letter-spacing: 0.02em; margin: 0 auto 6px; max-width: 920px; }
+.lead { color: var(--text-2); margin: 0 auto 36px; max-width: 920px; }
+.prop { max-width: 920px; margin: 0 auto 48px; }
+.prop h2 { font: 800 24px var(--display); letter-spacing: 0.02em; margin: 0 0 4px; }
+.prop > p { color: var(--text-2); margin: 0 0 14px; max-width: 70ch; }
+.win { display: flex; height: 560px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--bg); }
+.content { flex: 1; padding: 30px 34px; min-width: 0; }
+.content h3 { font: 800 30px var(--display); margin: 0 0 18px; letter-spacing: 0.02em; }
+.card { border: 1px solid var(--line); border-radius: 12px; background: #322a24; height: 92px; margin-bottom: 14px; }
+.card.short { height: 60px; width: 70%; }
+nav { width: 244px; flex: none; display: flex; flex-direction: column; position: relative; }
+.item { position: relative; z-index: 1; cursor: pointer; user-select: none; }
+.dock { margin-top: auto; display: flex; gap: 6px; }
+.dock span { flex: 1; display: grid; place-items: center; height: 36px; cursor: pointer; color: var(--text-3); transition: color 160ms var(--ease); }
+.dock span:hover { color: var(--text); }
+.marker { position: absolute; z-index: 0; pointer-events: none; transition: transform 300ms var(--ease), height 300ms var(--ease); top: 0; }
+
+/* A · Backlit keys: the sidebar is a keyboard tray, each section a key. */
+.a nav { background: var(--well); padding: 16px 12px; gap: 6px; box-shadow: inset -1px 0 0 #2c241f; }
+.a .search { display: flex; align-items: center; gap: 9px; color: var(--text-3); padding: 9px 12px; border-radius: 8px; background: #0f0c0a; box-shadow: inset 0 2px 4px rgba(0,0,0,.6); margin-bottom: 8px; }
+.a .item { display: flex; align-items: center; gap: 11px; padding: 0 12px; height: 38px; border-radius: 8px; color: var(--text-2);
+  background: linear-gradient(180deg, #3a3029, #2f2722); box-shadow: inset 0 1px 0 rgba(255,236,214,.08), 0 3px 0 #120e0b, 0 4px 6px rgba(0,0,0,.4);
+  transition: transform 120ms var(--ease), box-shadow 120ms var(--ease), color 160ms var(--ease), background 160ms var(--ease); }
+.a .item i { font-size: 17px; }
+.a .item:hover { color: var(--text); }
+.a .item.on { transform: translateY(3px); color: #ffe6bf; background: linear-gradient(180deg, #3b2c1c, #33261a);
+  box-shadow: inset 0 0 0 1px rgba(255,181,71,.35), inset 0 -8px 14px -6px rgba(255,181,71,.45), 0 0 0 #120e0b, 0 0 14px rgba(255,181,71,.18); }
+.a .item.on i { color: var(--accent); }
+.a .gap { height: 12px; }
+.a .dock span { background: #1f1915; border-radius: 8px; box-shadow: 0 2px 0 #0c0907; }
+
+/* B · Binder tabs: sections are tabs cut into the edge of the page. */
+.b .win { background: #1d1814; }
+.b nav { padding: 18px 0 14px 12px; }
+.b .search { display: flex; align-items: center; gap: 9px; color: var(--text-3); padding: 8px 12px; margin: 0 12px 14px 0; border-bottom: 1px solid var(--line); }
+.b .item { display: flex; align-items: center; gap: 11px; height: 40px; padding: 0 16px; color: var(--text-3); border-radius: 10px 0 0 10px; margin-right: -1px; transition: color 160ms var(--ease), padding 220ms var(--ease); }
+.b .item i { font-size: 17px; }
+.b .item:hover { color: var(--text-2); padding-left: 20px; }
+.b .item.on { color: var(--text); font-weight: 600; padding-left: 22px; }
+.b .item.on i { color: var(--accent); }
+.b .marker { left: 12px; right: 0; background: var(--bg); border-radius: 12px 0 0 12px; border: 1px solid var(--line); border-right: 0; }
+.b .marker::before, .b .marker::after { content: ""; position: absolute; right: 0; width: 12px; height: 12px; }
+.b .marker::before { top: -12px; background: radial-gradient(circle at 0 0, transparent 11px, var(--bg) 12px); }
+.b .marker::after { bottom: -12px; background: radial-gradient(circle at 0 100%, transparent 11px, var(--bg) 12px); }
+.b .content { border-left: 1px solid var(--line); border-radius: 14px 0 0 14px; background: var(--bg); }
+.b .group { font: 700 13px var(--display); letter-spacing: 0.06em; color: #6f5f50; padding: 14px 16px 6px; }
+.b .dock { padding-right: 12px; }
+
+/* C · Radio dial: a tuning scale; the amber needle slides to the station. */
+.c nav { background: linear-gradient(90deg, #1c1714, #221c18); padding: 18px 14px 14px 0; border-right: 1px solid #2c241f; }
+.c .search { display: flex; align-items: center; gap: 9px; color: var(--text-3); padding: 8px 12px; margin: 0 0 12px 16px; border: 1px solid var(--line); border-radius: 8px; }
+.c .dial { position: relative; flex: 1; display: flex; flex-direction: column; justify-content: space-between; padding: 6px 0; }
+.c .scale { position: absolute; left: 16px; top: 0; bottom: 0; width: 22px; background:
+  repeating-linear-gradient(180deg, #4e4339 0 1px, transparent 1px 8px) left / 10px 100% no-repeat; }
+.c .item { display: flex; align-items: center; gap: 10px; padding-left: 50px; height: 34px; color: var(--text-3); transition: color 160ms var(--ease); }
+.c .item::before { content: ""; position: absolute; left: 16px; top: 50%; width: 18px; height: 2px; background: #6f5f50; }
+.c .item i { font-size: 16px; }
+.c .item span { font: 700 19px var(--display); letter-spacing: 0.03em; transition: font-size 220ms var(--ease), color 160ms var(--ease); }
+.c .item:hover { color: var(--text-2); }
+.c .item.on { color: var(--accent); }
+.c .item.on span { font-size: 25px; color: var(--text); }
+.c .marker { left: 6px; right: 0; height: 34px; }
+.c .marker::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; background: var(--accent); box-shadow: 0 0 10px rgba(255,181,71,.6); }
+.c .marker::after { content: ""; position: absolute; left: 0; top: 50%; margin-top: -6px; border: 6px solid transparent; border-left: 8px solid var(--accent); }
+.c .band { position: relative; z-index: 1; font-size: 11px; color: #6f5f50; padding-left: 50px; letter-spacing: 0.08em; }
+.c .dock { padding-left: 16px; }
+
+@media (prefers-reduced-motion: reduce) { .marker, .item { transition: none !important; } }
+@media (max-width: 640px) { nav { width: 190px; } .content { padding: 18px; } }
+</style>
+</head>
+<body>
+<h1>Barra lateral, segunda vuelta</h1>
+<p class="lead">Tres ideas que salen del mundo de la app (teclas, archivo y radio) en vez de una lista con fondo. Hacé clic en los ítems para ver cómo se mueven.</p>
+
+<section class="prop a">
+  <h2>A · Teclas iluminadas</h2>
+  <p>La barra es una bandeja de teclado. Cada sección es una tecla de verdad; la activa queda hundida y se ilumina en ámbar desde adentro, como la luz de "Grabando".</p>
+  <div class="win"><nav data-nav>
+    <div class="search"><i class="ti ti-search"></i>Buscar ajustes</div>
+    <div class="item"><i class="ti ti-microphone"></i>Transcripción</div>
+    <div class="item"><i class="ti ti-palette"></i>Apariencia</div>
+    <div class="item"><i class="ti ti-keyboard"></i>Atajos</div>
+    <div class="item"><i class="ti ti-camera"></i>Capturas y video</div>
+    <div class="item"><i class="ti ti-volume"></i>Sonidos</div>
+    <div class="gap"></div>
+    <div class="item on"><i class="ti ti-app-window"></i>Aplicación</div>
+    <div class="item"><i class="ti ti-download"></i>Actualizaciones</div>
+    <div class="item"><i class="ti ti-activity"></i>Diagnóstico</div>
+    <div class="dock"><span><i class="ti ti-file-text"></i></span><span><i class="ti ti-history"></i></span><span><i class="ti ti-clipboard"></i></span><span><i class="ti ti-layout-sidebar-left-collapse"></i></span></div>
+  </nav><div class="content"><h3>Aplicación</h3><div class="card"></div><div class="card short"></div></div></div>
+</section>
+
+<section class="prop b">
+  <h2>B · Pestañas de archivador</h2>
+  <p>El contenido es una hoja y las secciones son pestañas cortadas en su borde. La activa se funde con la hoja y se desliza al cambiar; las demás quedan atrás, apagadas.</p>
+  <div class="win"><nav data-nav>
+    <div class="search"><i class="ti ti-search"></i>Buscar ajustes</div>
+    <div class="group">Preferencias</div>
+    <div class="item"><i class="ti ti-microphone"></i>Transcripción</div>
+    <div class="item"><i class="ti ti-palette"></i>Apariencia</div>
+    <div class="item"><i class="ti ti-keyboard"></i>Atajos</div>
+    <div class="item"><i class="ti ti-camera"></i>Capturas y video</div>
+    <div class="item"><i class="ti ti-volume"></i>Sonidos</div>
+    <div class="group">Aplicación</div>
+    <div class="item on"><i class="ti ti-app-window"></i>Aplicación</div>
+    <div class="item"><i class="ti ti-download"></i>Actualizaciones</div>
+    <div class="item"><i class="ti ti-activity"></i>Diagnóstico</div>
+    <div class="dock"><span><i class="ti ti-file-text"></i></span><span><i class="ti ti-history"></i></span><span><i class="ti ti-clipboard"></i></span><span><i class="ti ti-layout-sidebar-left-collapse"></i></span></div>
+  </nav><div class="content"><h3>Aplicación</h3><div class="card"></div><div class="card short"></div></div></div>
+</section>
+
+<section class="prop c">
+  <h2>C · Dial de radio</h2>
+  <p>Una escala de sintonía vertical. Las secciones son estaciones en letra grande y una aguja ámbar se desliza hasta la que elegís. Es la más llamativa de las tres.</p>
+  <div class="win"><nav data-nav>
+    <div class="search"><i class="ti ti-search"></i>Buscar ajustes</div>
+    <div class="dial">
+      <div class="scale"></div>
+      <div class="band">PREFERENCIAS</div>
+      <div class="item"><i class="ti ti-microphone"></i><span>Transcripción</span></div>
+      <div class="item"><i class="ti ti-palette"></i><span>Apariencia</span></div>
+      <div class="item"><i class="ti ti-keyboard"></i><span>Atajos</span></div>
+      <div class="item"><i class="ti ti-camera"></i><span>Capturas y video</span></div>
+      <div class="item"><i class="ti ti-volume"></i><span>Sonidos</span></div>
+      <div class="band">APLICACIÓN</div>
+      <div class="item on"><i class="ti ti-app-window"></i><span>Aplicación</span></div>
+      <div class="item"><i class="ti ti-download"></i><span>Actualizaciones</span></div>
+      <div class="item"><i class="ti ti-activity"></i><span>Diagnóstico</span></div>
+    </div>
+    <div class="dock"><span><i class="ti ti-file-text"></i></span><span><i class="ti ti-history"></i></span><span><i class="ti ti-clipboard"></i></span><span><i class="ti ti-layout-sidebar-left-collapse"></i></span></div>
+  </nav><div class="content"><h3>Aplicación</h3><div class="card"></div><div class="card short"></div></div></div>
+</section>
+
+<script>
+document.querySelectorAll("[data-nav]").forEach((nav) => {
+  const host = nav.querySelector(".dial") || nav;
+  const marker = document.createElement("div");
+  marker.className = "marker";
+  host.prepend(marker);
+  const title = nav.parentElement.querySelector(".content h3");
+  const place = (el, animate) => {
+    if (!animate) marker.style.transition = "none";
+    marker.style.height = el.offsetHeight + "px";
+    marker.style.transform = `translateY(${el.offsetTop}px)`;
+    if (!animate) { void marker.offsetHeight; marker.style.transition = ""; }
+  };
+  const items = nav.querySelectorAll(".item");
+  items.forEach((it) => it.addEventListener("click", () => {
+    items.forEach((x) => x.classList.toggle("on", x === it));
+    requestAnimationFrame(() => place(it, true));
+    title.textContent = it.textContent.trim();
+  }));
+  const settle = () => place(nav.querySelector(".item.on"), false);
+  document.fonts.ready.then(settle);
+  window.addEventListener("resize", settle);
+});
+</script>
+</body>
+</html>

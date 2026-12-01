@@ -43,7 +43,7 @@ impl WinOpts {
         Self {
             label: label.into(),
             page: page.into(),
-            title: "CaptionTool".into(),
+            title: "Lightsper".into(),
             size: (800.0, 600.0),
             min_size: None,
             transparent: false,
@@ -247,7 +247,7 @@ pub fn toggle_popup_near_cursor(app: &AppHandle, label: &str, size_physical: (i3
 
 pub fn settings_opts() -> WinOpts {
     let mut o = WinOpts::new("settings", "settings.html");
-    o.title = "CaptionTool".into();
+    o.title = "Lightsper".into();
     o.size = (1080.0, 720.0);
     o.min_size = Some((880.0, 580.0));
     o.resizable = true;
@@ -256,7 +256,7 @@ pub fn settings_opts() -> WinOpts {
 
 pub fn onboarding_opts() -> WinOpts {
     let mut o = WinOpts::new("onboarding", "onboarding.html");
-    o.title = "CaptionTool".into();
+    o.title = "Lightsper".into();
     o.size = (760.0, 560.0);
     o
 }

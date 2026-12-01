@@ -12,7 +12,7 @@ const TEXT: Record<Lang, Record<string, string>> = {
     busy_recording: "Terminá la grabación para cambiar los atajos.",
     missing_key: "Esa tecla no existe en tu teclado. Elegí otra.",
     in_use: "Otra app ya usa ese atajo. Elegí otra combinación.",
-    duplicate: "Ese atajo ya lo usa otra función de CaptionTool. Elegí otra combinación.",
+    duplicate: "Ese atajo ya lo usa otra función de Lightsper. Elegí otra combinación.",
     fallback: "No se pudo guardar el atajo. Probá de nuevo.",
   },
   en: {
@@ -22,7 +22,7 @@ const TEXT: Record<Lang, Record<string, string>> = {
     busy_recording: "Finish the recording to change shortcuts.",
     missing_key: "That key doesn't exist on your keyboard. Pick another one.",
     in_use: "Another app already uses that shortcut. Pick another combination.",
-    duplicate: "Another CaptionTool shortcut already uses it. Pick another combination.",
+    duplicate: "Another Lightsper shortcut already uses it. Pick another combination.",
     fallback: "Couldn't save the shortcut. Try again.",
   },
 };

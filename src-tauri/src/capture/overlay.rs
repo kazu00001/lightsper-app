@@ -17,7 +17,7 @@ pub fn label(index: usize) -> String {
 
 fn opts(index: usize) -> WinOpts {
     let mut o = WinOpts::overlay(&label(index), &format!("capture.html?m={index}"));
-    o.title = "CaptionTool".into();
+    o.title = "Lightsper".into();
     o.size = (640.0, 400.0);
     o.exclude_from_capture = true;
     o

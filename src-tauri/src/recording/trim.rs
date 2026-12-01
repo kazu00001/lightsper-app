@@ -162,7 +162,7 @@ pub fn open(app: &AppHandle, path: PathBuf) {
         &format!("trimmer-{id}"),
         &format!("trimmer.html?id={id}&path={enc}"),
     );
-    o.title = "Recortar video · CaptionTool".into();
+    o.title = "Recortar video · Lightsper".into();
     o.size = (920.0, 640.0);
     o.min_size = Some((640.0, 480.0));
     o.resizable = true;

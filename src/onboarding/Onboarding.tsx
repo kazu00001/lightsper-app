@@ -90,7 +90,7 @@ export function Onboarding() {
     <div className="ob">
       <div className="ob-titlebar" data-tauri-drag-region>
         <span className="ob-titlebar__brand" data-tauri-drag-region>
-          <Logo size={16} /> CaptionTool
+          <Logo size={16} /> Lightsper
         </span>
         <button type="button" className="ob-close" aria-label={t.close} title={t.close} onClick={() => void getCurrentWindow().close()}>
           <X size={16} />

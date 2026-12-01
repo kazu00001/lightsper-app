@@ -82,7 +82,7 @@ const key = (k: string) => act(() => void menu().dispatchEvent(new KeyboardEvent
 describe("tray menu", () => {
   it("shows the spec header, buttons and options", () => {
     const text = host.textContent ?? "";
-    for (const s of ["CaptionTool", "v1.2.3", "Listo", "Dictado", "Video", "Captura", "Portapapeles", "Transcribir archivo…", "Configuración", "Buscar actualizaciones", "Salir de CaptionTool"]) {
+    for (const s of ["Lightsper", "v1.2.3", "Listo", "Dictado", "Video", "Captura", "Portapapeles", "Transcribir archivo…", "Configuración", "Buscar actualizaciones", "Salir de Lightsper"]) {
       expect(text).toContain(s);
     }
   });
@@ -120,8 +120,8 @@ describe("tray menu", () => {
     expect(host.textContent).toContain("Grabando");
   });
 
-  it("turns the update item into 'Actualizar CaptionTool vX' when a version is available", async () => {
+  it("turns the update item into 'Actualizar Lightsper vX' when a version is available", async () => {
     await act(async () => listeners.get("update:state")!({ phase: "available", version: "2.0.0" }));
-    expect(host.querySelector("#tray-update")!.textContent).toContain("Actualizar CaptionTool v2.0.0");
+    expect(host.querySelector("#tray-update")!.textContent).toContain("Actualizar Lightsper v2.0.0");
   });
 });

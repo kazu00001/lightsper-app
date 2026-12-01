@@ -68,7 +68,7 @@ export function DiagnosticsSection() {
       <SectionHeader id="diagnostics" />
 
       <Group title="Vigilancia">
-        <Field label="Reiniciar CaptionTool" hint="Cierra y vuelve a abrir la app. No perdés la configuración ni el historial.">
+        <Field label="Reiniciar Lightsper" hint="Cierra y vuelve a abrir la app. No perdés la configuración ni el historial.">
           <ConfirmButton size="m" icon={<RotateCw size={16} />} label="Reiniciar" confirmLabel="¿Reiniciar ahora?" onConfirm={() => (setRestartError(null), void app.restart().catch((e) => setRestartError(errorText(e, "No se pudo reiniciar. Probá de nuevo."))))} />
         </Field>
         {restartError && <Notice tone="error">{restartError}</Notice>}

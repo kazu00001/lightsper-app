@@ -55,7 +55,7 @@ const ART: ReactNode[] = [
     <rect className="gi-line gi-soft" x="30" y="51" width="40" height="4" rx="2" />
     <rect className="gi-input" x="30" y="60" width="100" height="12" rx="3" />
     <text className="gi-input-text" x="34" y="68.5">
-      CaptionTool
+      Lightsper
     </text>
     <rect className="gi-line" x="104" y="76" width="26" height="6" rx="3" />
   </Frame>,
