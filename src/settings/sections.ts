@@ -96,8 +96,8 @@ export const SECTIONS: SectionDef[] = [
     id: "app",
     group: "app",
     title: "Aplicación",
-    subtitle: "Arranque, idioma y privacidad",
-    keywords: ["iniciar", "inicio", "arranque", "computadora", "idioma", "privacidad", "guía", "bienvenida"],
+    subtitle: "Arranque y guía de inicio",
+    keywords: ["iniciar", "inicio", "arranque", "computadora", "guía", "bienvenida"],
   },
   {
     id: "updates",

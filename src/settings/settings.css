@@ -94,6 +94,10 @@ body {
 
 .settings__body {
   --side-w: 236px;
+  /* The sheet: content pane and active tab share this tint, so they read as
+     one piece over any background (the room or a custom image). */
+  --sheet: color-mix(in srgb, var(--text) 5.5%, transparent);
+  --tab-r: 12px;
   display: grid;
   grid-template-columns: var(--side-w) 1fr;
   flex: 1;
@@ -105,6 +109,10 @@ body {
 .settings__main {
   min-width: 0;
   min-height: 0;
+  margin-block: 8px;
+  border-radius: 16px 0 0 16px;
+  background: var(--sheet);
+  overflow: hidden;
   will-change: transform;
 }
 .settings__scroll {
@@ -121,31 +129,29 @@ body {
 
 /* ------------------------------------------------------------ sidebar -- */
 
+/* Binder: the sidebar is bare room; its sections are tabs cut into the
+   sheet's edge. Right padding is 0 so the active tab meets the sheet. */
 .sidebar {
   position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 12px 10px 10px;
+  padding: 16px 0 10px 10px;
   overflow: hidden;
 }
-/* The console: a walnut panel. FLIP scales it with transform only. */
+/* Kept for the collapse FLIP (it scales this layer); nothing to paint. */
 .sidebar__bg {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, #41372f 0%, #372f29 55%, #322a24 100%);
-  border-right: 1px solid var(--panel-border);
-  border-radius: 0 var(--r-l) var(--r-l) 0;
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.06), inset -1px 0 0 rgba(255, 236, 214, 0.04), 6px 0 22px rgba(12, 7, 3, 0.28);
   transform-origin: left center;
-  will-change: transform;
+  pointer-events: none;
 }
 .sidebar > :not(.sidebar__bg) {
   position: relative;
 }
 .sidebar__search {
   min-height: 34px;
-  margin-bottom: 12px;
+  margin: 0 10px 12px 0;
 }
 .side-search {
   display: flex;
@@ -196,26 +202,42 @@ body {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  margin: 0 -4px;
-  padding: 0 4px;
+  margin-left: -4px;
+  padding-left: 4px;
   scrollbar-width: none;
 }
 .sidebar__nav::-webkit-scrollbar {
   width: 0;
 }
-/* The active plate: a raised key face that glides between items. */
+/* The active tab: a piece of the sheet that glides between sections. Its
+   outer corners curve into the sheet's edge. */
 .sidebar__marker {
   position: absolute;
   left: 4px;
-  right: 4px;
+  right: 0;
   top: 0;
   height: 36px;
-  border-radius: var(--r-s);
-  background: var(--key);
-  box-shadow: inset 0 0 0 1px var(--key-border), inset 0 1px 0 rgba(255, 236, 214, 0.08), 0 1px 0 var(--key-drop);
+  border-radius: var(--tab-r) 0 0 var(--tab-r);
+  background: var(--sheet);
   transition: opacity 120ms ease;
   pointer-events: none;
   will-change: transform, opacity;
+}
+.sidebar__marker::before,
+.sidebar__marker::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  width: var(--tab-r);
+  height: var(--tab-r);
+}
+.sidebar__marker::before {
+  bottom: 100%;
+  background: radial-gradient(circle at 0 0, transparent calc(var(--tab-r) - 0.5px), var(--sheet) var(--tab-r));
+}
+.sidebar__marker::after {
+  top: 100%;
+  background: radial-gradient(circle at 0 100%, transparent calc(var(--tab-r) - 0.5px), var(--sheet) var(--tab-r));
 }
 .nav-group {
   display: flex;
@@ -225,14 +247,13 @@ body {
 }
 .nav-group__title {
   height: 22px;
-  padding: 0 10px;
+  padding: 0 14px;
   font-family: var(--font-display);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  letter-spacing: 0.04em;
   line-height: 22px;
-  color: var(--text-3);
+  color: color-mix(in srgb, var(--text-3) 70%, transparent);
   white-space: nowrap;
 }
 .is-collapsed .nav-group__title {
@@ -244,19 +265,20 @@ body {
   align-items: center;
   gap: 11px;
   height: 36px;
-  padding: 0 10px;
+  padding: 0 14px;
   border: 0;
-  border-radius: var(--r-s);
+  border-radius: var(--tab-r) 0 0 var(--tab-r);
   background: transparent;
-  color: var(--text-2);
+  color: var(--text-3);
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
-  transition: color var(--dur-fast), background-color var(--dur-fast), transform var(--dur-fast) var(--ease-out);
+  transition: color var(--dur-fast), padding var(--dur) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
+/* Tabs behind the sheet peek out a little on hover; the active one sits out. */
 .nav-item:hover {
-  color: var(--text);
-  background: color-mix(in srgb, var(--raised) 40%, transparent);
+  color: var(--text-2);
+  padding-left: 18px;
 }
 .nav-item:active {
   transform: translateY(1px);
@@ -264,6 +286,7 @@ body {
 .nav-item.is-active {
   color: var(--text);
   font-weight: 600;
+  padding-left: 20px;
   background: transparent;
 }
 .nav-item.is-active .nav-item__icon {
@@ -291,9 +314,6 @@ body {
   padding: 0;
 }
 .is-collapsed .nav-item__label,
-.is-collapsed .recorder-btn .nav-item__label {
-  display: none;
-}
 .settings__body:not(.is-collapsed) .nav-item__label {
   animation: side-label-in 260ms 90ms var(--ease-out) both;
 }
@@ -338,6 +358,7 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  margin-right: 10px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
@@ -348,18 +369,10 @@ body {
 .sidebar__foot > .collapse-btn {
   order: 1;
 }
-.sidebar__foot > .recorder-btn {
-  order: 2;
-  flex: 1;
-}
 .is-collapsed .sidebar__foot {
   flex-direction: column;
   flex-wrap: nowrap;
   align-items: center;
-}
-.is-collapsed .sidebar__foot > .recorder-btn {
-  order: 0;
-  flex: none;
 }
 .update-notice {
   display: flex;
@@ -393,40 +406,6 @@ body {
   color: var(--text-2);
   font-size: var(--fs-xs);
 }
-.recorder-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 36px;
-  border-radius: var(--r-s);
-  border: 1px solid var(--key-border);
-  background: var(--key);
-  box-shadow: var(--key-shadow);
-  font-weight: 600;
-  white-space: nowrap;
-  transition: border-color var(--dur-fast), transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-.recorder-btn svg {
-  color: var(--accent);
-}
-.recorder-btn:hover {
-  background: var(--key-hover);
-}
-.recorder-btn:active {
-  transform: translateY(2px);
-  box-shadow: var(--key-shadow-pressed);
-}
-.recorder-btn.is-error {
-  color: var(--danger);
-  border-color: color-mix(in srgb, var(--danger) 40%, var(--key-border));
-}
-.recorder-btn.is-error svg {
-  color: var(--danger);
-}
-.is-collapsed .recorder-btn {
-  width: 40px;
-}
 .collapse-btn {
   display: grid;
   place-items: center;
@@ -450,7 +429,7 @@ body {
 }
 
 /* "Tu espacio" dock: rarely used sections as three small keys above the
-   recorder button, out of the way of the main list. */
+   collapse button, out of the way of the main list. */
 .space-dock {
   display: flex;
   align-items: center;
@@ -1943,7 +1922,7 @@ body {
 }
 
 /* Keys: the press dips quickly; the release (base transition) eases back. */
-:is(.recorder-btn, .update-notice, .model-card, .sound-card, .dock-key, .nav-item, .collapse-btn, .swatch):active {
+:is(.update-notice, .model-card, .sound-card, .dock-key, .nav-item, .collapse-btn, .swatch):active {
   transition-duration: 60ms;
 }
 
