@@ -35,8 +35,7 @@
 .cap-canvas,
 .cap-sel,
 .cap-size,
-.cap-hint,
-.cap-video-card {
+.cap-hint {
   position: absolute;
   left: 0;
   top: 0;
@@ -143,121 +142,110 @@
   vertical-align: 1px;
 }
 
-/* ------------------------------------------------------------ video picker */
-
-.cap-video-card {
+/* Video: a small panel at the top center with a drawn screen per monitor. */
+.cap-monitors {
+  position: absolute;
+  top: 24px;
   left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
+  transform: translateX(-50%);
   display: grid;
   justify-items: center;
-  gap: 8px;
-  width: max-content;
-  max-width: min(440px, calc(100vw - 48px));
-  padding: 24px 28px 20px;
+  gap: 12px;
+  max-width: calc(100vw - 48px);
+  padding: 14px 18px 12px;
   border: 1px solid var(--panel-border);
   border-radius: var(--r-l);
   background: var(--panel);
-  color: var(--text);
   box-shadow: var(--panel-shadow);
-  text-align: center;
+  color: var(--text-2);
   animation: cap-card-in 160ms var(--ease-out) both;
 }
-.cap-video-card > .ct-cinecam {
-  color: var(--accent);
-}
-.cap-video-title {
+.cap-monitors__title {
   font-family: var(--font-display);
-  font-size: var(--fs-xxl);
-  font-weight: 800;
-  line-height: 1.05;
-  letter-spacing: 0.02em;
-}
-.cap-video-sub {
-  color: var(--text-2);
-  font-size: var(--fs-m);
-  font-weight: 500;
-  line-height: 1.45;
-  text-wrap: balance;
-}
-/* Monitor name: an amber lamp label; a long name ellipsizes. */
-.cap-video-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 100%;
-  min-width: 0;
-  margin-top: 4px;
-  padding: 4px 12px 4px 10px;
-  border: 1px solid var(--key-border);
-  border-radius: 999px;
-  background: var(--well);
-  box-shadow: var(--well-shadow);
-  color: var(--accent);
-  font-family: var(--font-display);
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 700;
-  letter-spacing: 0.04em;
-}
-
-.cap-video-name-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* The two choices: real buttons inside the otherwise click-through card. */
-.cap-video-choices {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  width: 100%;
-  margin-top: 6px;
-  pointer-events: auto;
-}
-.cap-video-choice {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  min-width: 150px;
-  padding: 16px 14px 12px;
-  border: 1px solid var(--key-border);
-  border-radius: var(--r-m);
-  background: var(--key);
-  box-shadow: var(--key-shadow);
+  letter-spacing: 0.02em;
   color: var(--text);
+}
+.cap-monitors__list {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.cap-monitor {
+  display: grid;
+  /* Fixed screen row: screens of any shape sit on the same baseline and names line up. */
+  grid-template-rows: 84px auto auto;
+  justify-items: center;
+  width: 132px;
+  padding: 8px 8px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-m);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
   cursor: pointer;
-  transition: transform 120ms var(--ease-out), box-shadow 120ms var(--ease-out), border-color var(--dur-fast);
+  transition: background-color var(--dur-fast), border-color var(--dur-fast), transform 120ms var(--ease-out);
 }
-.cap-video-choice:hover {
-  border-color: var(--accent);
-  transform: translateY(-1px);
+.cap-monitor:hover {
+  background: color-mix(in srgb, var(--raised) 55%, transparent);
+  border-color: var(--key-border);
 }
-.cap-video-choice:active {
-  transform: translateY(2px);
-  box-shadow: var(--key-shadow-pressed);
+.cap-monitor:active {
+  transform: translateY(1px);
   transition-duration: 0s;
 }
-.cap-video-choice > svg {
-  color: var(--accent);
+/* The screen: a dark panel in a bezel, shaped like the real monitor. */
+.cap-monitor__screen {
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-self: end;
+  width: 100%;
+  max-height: 84px;
+  border: 3px solid #1c1714;
+  border-radius: 6px;
+  background: linear-gradient(160deg, #3a302a 0%, #241d19 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 236, 214, 0.06), 0 2px 6px rgba(0, 0, 0, 0.4);
+  transition: background 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
 }
-.cap-video-choice > strong {
-  font-size: var(--fs-m);
-  font-weight: 700;
+.cap-monitor:hover .cap-monitor__screen {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 38%, #3a302a) 0%, #2b231d 100%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), 0 0 14px color-mix(in srgb, var(--accent) 30%, transparent);
 }
-.cap-video-choice > span {
+.cap-monitor__num {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1;
+  color: color-mix(in srgb, var(--text) 85%, transparent);
+}
+.cap-monitor__stand {
+  width: 26px;
+  height: 7px;
+  margin-top: -1px;
+  border-radius: 0 0 4px 4px;
+  background: #1c1714;
+}
+.cap-monitor__name {
+  display: grid;
+  margin-top: 6px;
+  font-size: var(--fs-s);
+  font-weight: 600;
+  line-height: 1.2;
+}
+.cap-monitor__name small {
   color: var(--text-3);
   font-size: var(--fs-xs);
-}
-.cap-video-choice.is-primary {
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--key-border));
-}
-.cap-video-keys {
-  margin-top: 4px;
-  color: var(--text-3);
-  font-size: var(--fs-s);
   font-weight: 500;
-  line-height: 20px;
+}
+.cap-monitor__name .cap-monitor__here {
+  color: var(--accent);
+  font-weight: 600;
+}
+.cap-monitors__foot {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
 }
 
 /* --------------------------------------------------------------- text tool */
@@ -695,9 +683,8 @@
    once and keys change state without easing. */
 @media (prefers-reduced-motion: reduce) {
   .cap-bar,
-  .cap-pop,
-  .cap-hint,
-  .cap-video-card {
+.cap-pop,
+.cap-hint {
     animation-name: cap-fade;
   }
   .cap-pop.is-leaving {

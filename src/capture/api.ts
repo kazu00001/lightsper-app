@@ -12,6 +12,7 @@ export interface Begin {
   monitor: number;
   monitorName: string;
   monitorCount: number;
+  monitors: { index: number; name: string; primary: boolean; width: number; height: number }[];
   primary: boolean;
   scale: number;
   /** Physical size of the frozen image (null in video mode). */

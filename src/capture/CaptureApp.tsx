@@ -7,8 +7,6 @@
 // requestAnimationFrame while dragging; the annotation canvas is redrawn
 // only when something changed.
 
-import { Monitor, SquareDashed } from "lucide-react";
-import { CinemaCamera } from "../shared/ui";
 import { app as appApi } from "../shared/api";
 import { useSettings } from "../shared/bootstrap";
 import { ctUrl, on } from "../shared/rpc";
@@ -134,8 +132,6 @@ export function CaptureApp() {
   const [busy, setBusy] = useState(false);
   const [outsideTick, setOutsideTick] = useState(0);
   const [videoHover, setVideoHover] = useState(false);
-  /** Video: the user chose "Un área" and is about to drag one. */
-  const [areaMode, setAreaMode] = useState(false);
   const [{ canUndo, canRedo }, setUndoState] = useState({ canUndo: false, canRedo: false });
 
   const orientation = settings.uiState.captureToolbarOrientation ?? "vertical";
@@ -185,7 +181,6 @@ export function CaptureApp() {
       setBusy(false);
       setImgReady(false);
       setVideoHover(b.focused);
-      setAreaMode(false);
       const vp = viewportSize();
       setViewport(vp);
       setSession(b);
@@ -727,11 +722,6 @@ export function CaptureApp() {
         redraw();
         return;
       }
-      // Video area mode: Escape goes back to the two choices.
-      if (s.mode === "video" && areaMode) {
-        setAreaMode(false);
-        return;
-      }
       // With a drawing tool, the first Escape drops the tool.
       if (tool !== "pointer" && phase === "edit") {
         setTool("pointer");
@@ -870,39 +860,34 @@ export function CaptureApp() {
       )}
       {visible && mode === "editor" && session?.sourceName && <div className="cap-hint cap-hint--editor">{session.sourceName}</div>}
 
-      {visible && mode === "video" && session && !drag.current && phase === "idle" && !sel && !areaMode && (
-        <div className="cap-video-card">
-          <CinemaCamera size={34} />
-          <div className="cap-video-title">¿Qué querés grabar?</div>
-          {session.monitorCount > 1 && (
-            <div className="cap-video-name">
-              <span className="cap-video-name-text">
-                Pantalla {monitorIndex + 1} de {session.monitorCount} · {session.monitorName}
-                {session.primary ? " (principal)" : ""}
-              </span>
-            </div>
-          )}
-          <div className="cap-video-choices" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
-            <button type="button" className="cap-video-choice is-primary" onClick={() => void captureApi.pickVideo(session.gen, monitorIndex, null, true).catch(reportError)}>
-              <Monitor size={22} aria-hidden />
-              <strong>{session.monitorCount > 1 ? "Toda esta pantalla" : "Toda la pantalla"}</strong>
-              <span>Enter</span>
-            </button>
-            <button type="button" className="cap-video-choice" onClick={() => setAreaMode(true)}>
-              <SquareDashed size={22} aria-hidden />
-              <strong>Un área</strong>
-              <span>Arrastrá</span>
-            </button>
+      {/* Video: dragging an area is the default; this panel adds "record a whole monitor". */}
+      {visible && mode === "video" && session && !drag.current && phase === "idle" && !sel && (
+        <div className="cap-monitors" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
+          <div className="cap-monitors__title">Grabar una pantalla completa</div>
+          <div className="cap-monitors__list">
+            {(session.monitors?.length ? session.monitors : [{ index: monitorIndex, name: session.monitorName, primary: session.primary, width: 16, height: 9 }]).map((m) => (
+              <button
+                key={m.index}
+                type="button"
+                className={`cap-monitor ${m.index === monitorIndex ? "is-here" : ""}`}
+                title={m.name}
+                onClick={() => void captureApi.pickVideo(session.gen, m.index, null, true).catch(reportError)}
+              >
+                <span className="cap-monitor__screen" style={{ aspectRatio: `${Math.max(1, m.width)} / ${Math.max(1, m.height)}` }}>
+                  <span className="cap-monitor__num">{m.index + 1}</span>
+                </span>
+                <span className="cap-monitor__stand" aria-hidden />
+                <span className="cap-monitor__name">
+                  {session.monitorCount > 1 ? `Pantalla ${m.index + 1}` : "Toda la pantalla"}
+                  {m.primary && session.monitorCount > 1 && <small>principal</small>}
+                  {m.index === monitorIndex && <small className="cap-monitor__here">Estás acá</small>}
+                </span>
+              </button>
+            ))}
           </div>
-          {session.monitorCount > 1 && <div className="cap-video-sub">Cada pantalla tiene su tarjeta: elegí desde la que quieras grabar.</div>}
-          <div className="cap-video-keys">
-            <kbd>Esc</kbd> cancelar
+          <div className="cap-monitors__foot">
+            o arrastrá para marcar un área <span className="cap-hint-sep">·</span> <kbd>Esc</kbd> salir
           </div>
-        </div>
-      )}
-      {visible && mode === "video" && session && !drag.current && phase === "idle" && !sel && areaMode && (
-        <div className="cap-hint" role="status">
-          Arrastrá para marcar el área a grabar <span className="cap-hint-sep">·</span> <kbd>Esc</kbd> volver
         </div>
       )}
 
