@@ -31,10 +31,79 @@ pub fn form_fields(model: &str, language: &str, prompt: Option<&str>) -> Vec<(&'
     f
 }
 
-pub fn build_form(wav: Vec<u8>, fields: Vec<(&'static str, String)>) -> AppResult<reqwest::multipart::Form> {
-    let part = reqwest::multipart::Part::bytes(wav)
-        .file_name("audio.wav")
-        .mime_str("audio/wav")
+/// Audio ready to upload.
+#[derive(Clone)]
+pub struct Upload {
+    pub bytes: Vec<u8>,
+    pub name: &'static str,
+    pub mime: &'static str,
+}
+
+impl Upload {
+    fn wav(bytes: Vec<u8>) -> Self {
+        Self { bytes, name: "audio.wav", mime: "audio/wav" }
+    }
+}
+
+/// Opus bitrate for uploads. Speech stays clear for Whisper at this rate and
+/// the file is ~16x smaller than 16-bit WAV, which is what the request time
+/// mostly depends on (it is bound by the user's upload speed).
+const OPUS_BITRATE: &str = "32k";
+
+/// Encode for upload: Ogg/Opus through ffmpeg when it is available, WAV
+/// otherwise (or if encoding fails). Blocking, ~0.1 s.
+pub fn encode_upload(samples16k: &[f32]) -> Upload {
+    let wav = super::dsp::wav_bytes(samples16k);
+    match crate::recording::tools::get().map(|t| t.ffmpeg) {
+        Some(ffmpeg) => match to_opus(&ffmpeg, &wav) {
+            Ok(ogg) if !ogg.is_empty() => Upload { bytes: ogg, name: "audio.ogg", mime: "audio/ogg" },
+            Ok(_) => Upload::wav(wav),
+            Err(e) => {
+                log::warn!("groq: opus encoding failed, sending wav: {e}");
+                Upload::wav(wav)
+            }
+        },
+        None => Upload::wav(wav),
+    }
+}
+
+fn to_opus(ffmpeg: &std::path::Path, wav: &[u8]) -> std::io::Result<Vec<u8>> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-f", "wav", "-i", "pipe:0", "-c:a", "libopus", "-b:a", OPUS_BITRATE, "-application", "voip", "-f", "ogg", "pipe:1"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = cmd.spawn()?;
+    let mut stdin = child.stdin.take().expect("piped stdin");
+    let input = wav.to_vec();
+    // Feed stdin on its own thread so a full stdout pipe can't deadlock us.
+    let writer = std::thread::spawn(move || stdin.write_all(&input));
+    let out = child.wait_with_output()?;
+    writer.join().map_err(|_| std::io::Error::other("stdin writer panicked"))??;
+    if !out.status.success() {
+        return Err(std::io::Error::other(format!("ffmpeg exited with {}", out.status)));
+    }
+    Ok(out.stdout)
+}
+
+async fn encode_upload_async(samples16k: &[f32]) -> Upload {
+    let samples = samples16k.to_vec();
+    tokio::task::spawn_blocking(move || encode_upload(&samples))
+        .await
+        .unwrap_or_else(|_| Upload::wav(super::dsp::wav_bytes(samples16k)))
+}
+
+pub fn build_form(audio: Upload, fields: Vec<(&'static str, String)>) -> AppResult<reqwest::multipart::Form> {
+    let part = reqwest::multipart::Part::bytes(audio.bytes)
+        .file_name(audio.name)
+        .mime_str(audio.mime)
         .map_err(AppError::internal)?;
     let mut form = reqwest::multipart::Form::new().part("file", part);
     for (k, v) in fields {
@@ -117,13 +186,13 @@ pub fn parse_segments(body: &str) -> AppResult<Vec<super::Segment>> {
 pub async fn transcribe_timed(samples16k: &[f32], model: &str, language: &str, prompt: Option<&str>) -> AppResult<Vec<super::Segment>> {
     let key = crate::secrets::groq_key().ok_or_else(missing_key)?;
     let secs = samples16k.len() as f32 / super::dsp::RATE as f32;
-    let wav = super::dsp::wav_bytes(samples16k);
+    let audio = encode_upload_async(samples16k).await;
     let fields = form_fields_timed(model, language, prompt);
-    let body = match send_body(&key, wav.clone(), fields.clone(), timeout_for(secs)).await {
+    let body = match send_body(&key, audio.clone(), fields.clone(), timeout_for(secs)).await {
         Err(e) if retryable(&e) => {
             log::warn!("groq: {} — retrying once", e.code);
             tokio::time::sleep(Duration::from_millis(400)).await;
-            send_body(&key, wav, fields, timeout_for(secs)).await
+            send_body(&key, audio, fields, timeout_for(secs)).await
         }
         r => r,
     }?;
@@ -135,13 +204,13 @@ pub fn timeout_for(audio_secs: f32) -> Duration {
     Duration::from_secs_f32(15.0 + audio_secs / 3.0)
 }
 
-async fn send_once(key: &str, wav: Vec<u8>, fields: Vec<(&'static str, String)>, timeout: Duration) -> AppResult<String> {
-    parse_text(&send_body(key, wav, fields, timeout).await?)
+async fn send_once(key: &str, audio: Upload, fields: Vec<(&'static str, String)>, timeout: Duration) -> AppResult<String> {
+    parse_text(&send_body(key, audio, fields, timeout).await?)
 }
 
 /// POST one request; the raw 200 body.
-async fn send_body(key: &str, wav: Vec<u8>, fields: Vec<(&'static str, String)>, timeout: Duration) -> AppResult<String> {
-    let form = build_form(wav, fields)?;
+async fn send_body(key: &str, audio: Upload, fields: Vec<(&'static str, String)>, timeout: Duration) -> AppResult<String> {
+    let form = build_form(audio, fields)?;
     let resp = crate::net::client()
         .post(ENDPOINT)
         .bearer_auth(key)
@@ -162,19 +231,20 @@ async fn send_body(key: &str, wav: Vec<u8>, fields: Vec<(&'static str, String)>,
 pub async fn transcribe(samples16k: &[f32], model: &str, language: &str, prompt: Option<&str>) -> AppResult<String> {
     let key = crate::secrets::groq_key().ok_or_else(missing_key)?;
     let secs = samples16k.len() as f32 / super::dsp::RATE as f32;
-    let wav = super::dsp::wav_bytes(samples16k);
-    let fields = form_fields(model, language, prompt);
     let t0 = std::time::Instant::now();
-    let res = match send_once(&key, wav.clone(), fields.clone(), timeout_for(secs)).await {
+    let audio = encode_upload_async(samples16k).await;
+    let (kind, kb, encoded_ms) = (audio.name, audio.bytes.len() / 1024, t0.elapsed().as_millis());
+    let fields = form_fields(model, language, prompt);
+    let res = match send_once(&key, audio.clone(), fields.clone(), timeout_for(secs)).await {
         Err(e) if retryable(&e) => {
             log::warn!("groq: {} — retrying once", e.code);
             tokio::time::sleep(Duration::from_millis(400)).await;
-            send_once(&key, wav, fields, timeout_for(secs)).await
+            send_once(&key, audio, fields, timeout_for(secs)).await
         }
         r => r,
     };
     log::info!(
-        "groq: {:.1}s audio -> {} in {} ms",
+        "groq: {:.1}s audio ({kind}, {kb} KB, encoded in {encoded_ms} ms) -> {} in {} ms",
         secs,
         if res.is_ok() { "ok" } else { "error" },
         t0.elapsed().as_millis()
@@ -265,7 +335,7 @@ mod tests {
 
     #[test]
     fn form_builds() {
-        assert!(build_form(vec![0u8; 10], form_fields("whisper-large-v3-turbo", "es", None)).is_ok());
+        assert!(build_form(Upload::wav(vec![0u8; 10]), form_fields("whisper-large-v3-turbo", "es", None)).is_ok());
     }
 
     #[test]
@@ -285,6 +355,43 @@ mod tests {
         assert_eq!(parse_text(r#"{"text":" hola mundo ","x_groq":{}}"#).unwrap(), "hola mundo");
         assert_eq!(parse_text("nope").unwrap_err().code, "groq_bad_response");
         assert_eq!(parse_text("{}").unwrap_err().code, "groq_bad_response");
+    }
+
+    #[test]
+    fn opus_upload_is_much_smaller_than_wav() {
+        // Uses a local ffmpeg when one is present (dev machines); skipped otherwise.
+        let Some(ffmpeg) = std::env::var_os("LIGHTSPER_TEST_FFMPEG") else { return };
+        let samples: Vec<f32> = (0..16_000 * 10).map(|i| (i as f32 * 0.05).sin() * 0.3).collect();
+        let wav = super::super::dsp::wav_bytes(&samples);
+        let ogg = to_opus(std::path::Path::new(&ffmpeg), &wav).unwrap();
+        assert_eq!(&ogg[..4], b"OggS");
+        assert!(ogg.len() * 4 < wav.len(), "ogg {} vs wav {}", ogg.len(), wav.len());
+    }
+
+    /// Real request against Groq: WAV vs Opus. Manual only:
+    /// LIGHTSPER_TEST_FFMPEG=<ffmpeg> LIGHTSPER_TEST_AUDIO=<file> cargo test --lib groq_live -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn groq_live_wav_vs_opus() {
+        let ffmpeg = std::env::var_os("LIGHTSPER_TEST_FFMPEG").expect("ffmpeg");
+        let audio = std::env::var_os("LIGHTSPER_TEST_AUDIO").expect("audio");
+        let samples = super::super::decode::decode_file(std::path::Path::new(&audio)).unwrap();
+        let key = crate::secrets::groq_key().expect("groq key");
+        let wav = super::super::dsp::wav_bytes(&samples);
+        let ogg = to_opus(std::path::Path::new(&ffmpeg), &wav).unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let fields = form_fields("whisper-large-v3-turbo", "es", None);
+        for round in 0..3 {
+            for (label, up) in [
+                ("wav", Upload::wav(wav.clone())),
+                ("ogg", Upload { bytes: ogg.clone(), name: "audio.ogg", mime: "audio/ogg" }),
+            ] {
+                let kb = up.bytes.len() / 1024;
+                let t0 = std::time::Instant::now();
+                let text = rt.block_on(send_once(&key, up, fields.clone(), Duration::from_secs(30))).unwrap();
+                println!("round {round} {label} {kb} KB: {} ms | {text}", t0.elapsed().as_millis());
+            }
+        }
     }
 
     #[test]
