@@ -5,7 +5,7 @@ import { emit } from "@tauri-apps/api/event";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { recording } from "../shared/api";
 import { on } from "../shared/rpc";
-import { formatDuration, IconButton, Spinner } from "../shared/ui";
+import { formatDuration, IconButton } from "../shared/ui";
 import { IconClose, IconEraser, IconPause, IconPen, IconPhoto, IconPlay, IconStop } from "./icons";
 import { elapsedNow, EVENT_PEN, EVENT_STATE, recInternal, type RecState } from "./recApi";
 
@@ -93,23 +93,36 @@ export function RecBar() {
   const starting = s.phase === "starting" || (s.phase === "recording" && s.ticking === false);
   const live = s.phase === "recording" || paused || s.phase === "starting";
 
-  let status: string | null = null;
-  if (finishing) status = "Guardando…";
-  else if (s.escArmed) status = "Escape otra vez para terminar";
-  else if (starting) status = "Iniciando…";
+  // Every state is shown inside the lamp, which is as wide as its longest
+  // label, so the bar never changes width and stays centered under the area.
+  const LAMP = ["Grabando", "En pausa", "Iniciando", "Esc otra vez", "Guardando"] as const;
+  const lamp: (typeof LAMP)[number] = finishing
+    ? "Guardando"
+    : s.escArmed
+      ? "Esc otra vez"
+      : starting
+        ? "Iniciando"
+        : paused
+          ? "En pausa"
+          : "Grabando";
 
   return (
     <div className="rb" ref={root} data-phase={s.phase}>
       <div className="rb__time" aria-live="polite">
-        <span className={`rb__onair ${s.phase === "recording" && !starting ? "is-on" : ""}`}>{paused ? "En pausa" : "Grabando"}</span>
+        <span
+          className={`rb__onair ${s.phase === "recording" && !starting && !s.escArmed ? "is-on" : ""} ${s.escArmed ? "is-esc" : ""}`}
+          title={s.escArmed ? "Apretá Escape otra vez para terminar" : undefined}
+        >
+          {LAMP.map((l) => (
+            <span key={l} className={`rb__lamp ${l === lamp ? "is-shown" : ""}`} aria-hidden={l !== lamp}>
+              {l}
+            </span>
+          ))}
+        </span>
         <span className={`rb__clock ${paused ? "is-paused" : ""}`}>{formatDuration(elapsed)}</span>
       </div>
 
-      {status && <span className={`rb__status ${s.escArmed ? "is-esc" : ""}`}>{status}</span>}
-
-      {finishing ? (
-        <Spinner size={16} />
-      ) : (
+      {/* Controls stay while saving (disabled), so the bar keeps its width. */}
         <>
           <span className="rb__sep" />
           <IconButton
@@ -162,7 +175,6 @@ export function RecBar() {
             </IconButton>
           )}
         </>
-      )}
     </div>
   );
 }
