@@ -65,3 +65,12 @@ export function preview(text: string | null, max = 80): string {
   const t = (text ?? "").replace(/\s+/g, " ").trim();
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 }
+
+/** What the timer pill shows. While it fades out after a session (done,
+ *  error, idle) it keeps the face it last had, so a finished transcription
+ *  doesn't flash the recorded seconds again on its way out. */
+export function timerFace(phase: DictationPhase, lastVisible: DictationPhase): "clock" | "transcribing" {
+  if (phase === "transcribing") return "transcribing";
+  if (phase === "recording" || phase === "paused") return "clock";
+  return lastVisible === "transcribing" ? "transcribing" : "clock";
+}

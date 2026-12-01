@@ -14,7 +14,7 @@ import type { DictationPhase, DictationState, FolderModel } from "../shared/type
 import { formatDuration } from "../shared/ui";
 import { dictInternal, EV, type DeliveryEvent } from "./api";
 import { Folder } from "./Folder";
-import { deliveryNote, elapsedNow, errorActions, preview, showDoneBubble, showErrorBubble, soundFor, toVisual, type DeliveryOutcome } from "./logic";
+import { deliveryNote, timerFace, elapsedNow, errorActions, preview, showDoneBubble, showErrorBubble, soundFor, toVisual, type DeliveryOutcome } from "./logic";
 import "./dictation.css";
 
 const IDLE: DictationState = { phase: "idle", elapsedMs: 0, muted: false, text: null, error: null, sessionId: null };
@@ -136,6 +136,10 @@ export function App() {
 
   const phase = st.phase;
   const capturing = phase === "recording" || phase === "paused";
+  // Last phase the timer was visible in, read during render (no extra render).
+  const lastVisible = useRef<DictationPhase>("idle");
+  const face = timerFace(phase, lastVisible.current);
+  if (capturing || phase === "transcribing") lastVisible.current = phase;
   const fallback = useLongTaskFallback(phase === "recording", ap.folderModel);
   const model: FolderModel = fallback ? "pill" : ap.folderModel;
   const now = useNow(phase === "recording");
@@ -252,7 +256,7 @@ export function App() {
         </div>
 
         <div className="dw-timer" data-phase={phase}>
-          {phase === "transcribing" ? (
+          {face === "transcribing" ? (
             <span>Transcribiendo…</span>
           ) : (
             <>

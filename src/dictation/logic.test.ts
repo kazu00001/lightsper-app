@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deliveryNote, elapsedNow, errorActions, folderColor, MODEL_COLORS, preview, showDoneBubble, showErrorBubble, soundFor, toVisual } from "./logic";
+import { deliveryNote, timerFace, elapsedNow, errorActions, folderColor, MODEL_COLORS, preview, showDoneBubble, showErrorBubble, soundFor, toVisual } from "./logic";
 
 describe("folderColor", () => {
   it("uses the model's original color when none is set or it is invalid", () => {
@@ -82,5 +82,21 @@ describe("showErrorBubble", () => {
     expect(showErrorBubble("offline")).toBe(true);
     expect(showErrorBubble("groq_key_missing")).toBe(true);
     expect(showErrorBubble(undefined)).toBe(true);
+  });
+});
+
+describe("timerFace", () => {
+  it("keeps saying transcribing while the timer fades out after a transcription", () => {
+    expect(timerFace("transcribing", "recording")).toBe("transcribing");
+    expect(timerFace("done", "transcribing")).toBe("transcribing");
+    expect(timerFace("error", "transcribing")).toBe("transcribing");
+    expect(timerFace("idle", "transcribing")).toBe("transcribing");
+  });
+
+  it("shows the clock while capturing, or when the session ended without transcribing", () => {
+    expect(timerFace("recording", "transcribing")).toBe("clock");
+    expect(timerFace("paused", "recording")).toBe("clock");
+    expect(timerFace("error", "recording")).toBe("clock");
+    expect(timerFace("idle", "idle")).toBe("clock");
   });
 });
