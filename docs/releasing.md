@@ -1,6 +1,6 @@
 # Releasing an update
 
-Installed copies of CaptionTool check for updates when they open and every 5 minutes. They read `latest.json` from the latest release of the public repo [kazu00001/captiontool-releases](https://github.com/kazu00001/captiontool-releases). The code stays in the private repo `kazu00001/captiontool`.
+Installed copies of CaptionTool check for updates when they open and every 5 minutes. They read `latest.json` from the latest release of the public repo [kazu00001/lightsper](https://github.com/kazu00001/lightsper). The code stays in the private repo `kazu00001/captiontool`.
 
 ## Publish a version
 
