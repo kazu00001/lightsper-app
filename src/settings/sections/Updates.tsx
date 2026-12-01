@@ -27,7 +27,6 @@ export function UpdatesSection() {
   const sv = useSectionSave();
   const st = useUpdateState();
   const [error, setError] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState(false);
 
   const check = () => {
     setError(null);
@@ -35,7 +34,6 @@ export function UpdatesSection() {
   };
   const install = () => {
     setError(null);
-    setConfirm(false);
     updates.install().catch((e) => setError(errorText(e, "No se pudo instalar la actualización.")));
   };
 
@@ -64,20 +62,9 @@ export function UpdatesSection() {
           {phase === "downloading" && <ProgressBar value={st?.progress ?? null} label="Descarga de la actualización" />}
           <div className="update-card__actions">
             {phase === "available" ? (
-              confirm ? (
-                <>
-                  <Button variant="primary" icon={<Download size={16} />} onClick={install}>
-                    Sí, actualizar y reiniciar
-                  </Button>
-                  <Button variant="ghost" onClick={() => setConfirm(false)}>
-                    Ahora no
-                  </Button>
-                </>
-              ) : (
-                <Button variant="primary" icon={<Download size={16} />} onClick={() => setConfirm(true)}>
-                  Actualizar y reiniciar
-                </Button>
-              )
+              <Button variant="primary" icon={<Download size={16} />} onClick={install}>
+                Instalar la versión {st?.version}
+              </Button>
             ) : (
               <Button icon={<RefreshCw size={16} />} loading={phase === "checking"} disabled={working || phase === "unconfigured"} onClick={check}>
                 Buscar actualizaciones
@@ -85,8 +72,11 @@ export function UpdatesSection() {
             )}
             {st?.checkedAt && phase !== "checking" && <span className="muted small">Última búsqueda: {formatWhen(st.checkedAt)}</span>}
           </div>
-          {confirm && (
-            <p className="muted small">La app se cierra y vuelve a abrirse sola. No perdés la configuración ni el historial.</p>
+          {phase === "available" && (
+            <p className="muted small">
+              Se descarga mientras seguís usando la app. Al final, Lightsper se cierra y vuelve a abrirse sola en unos segundos. No
+              perdés la configuración ni el historial.
+            </p>
           )}
         </div>
         {error && (

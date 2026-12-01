@@ -1,6 +1,6 @@
 # Releasing an update
 
-Installed copies of Lightsper check for updates when they open and every 30 minutes. The user chooses when to install, and the installer runs silently. They read `latest.json` from the latest release of the public repo [kazu00001/lightsper](https://github.com/kazu00001/lightsper). The code stays in the private repo `kazu00001/lightsper-app`.
+Installed copies of Lightsper check for updates when they open and every 5 minutes. The user chooses when to install, and the installer runs silently. They read `latest.json` from the latest release of the public repo [kazu00001/lightsper](https://github.com/kazu00001/lightsper). The code stays in the private repo `kazu00001/lightsper-app`.
 
 ## Publish a version
 

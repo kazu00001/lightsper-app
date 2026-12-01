@@ -1,4 +1,4 @@
-//! Updates (S12): check at startup and every 30 minutes, the user decides when
+//! Updates (S12): check at startup and every 5 minutes, the user decides when
 //! to install. Visible phases: checking → upToDate | available → downloading
 //! (progress, app stays usable) → verifying (signature) → installing → restart.
 
