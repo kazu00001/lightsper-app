@@ -138,7 +138,7 @@ struct PathArg {
 async fn app_rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value) -> AppResult<Value> {
     match method {
         "info" => ok(json!({
-            "name": "CaptionTool",
+            "name": "Lightsper",
             "version": app.package_info().version.to_string(),
             "platform": std::env::consts::OS,
             "debug": cfg!(debug_assertions),

@@ -96,7 +96,7 @@ export function ClipboardSection() {
             ]}
           />
         </Field>
-        <Field label="Limpiar al reiniciar" hint="Al iniciar CaptionTool queda solo lo fijado.">
+        <Field label="Limpiar al reiniciar" hint="Al iniciar Lightsper queda solo lo fijado.">
           <Toggle label="Limpiar al reiniciar" checked={c.clearOnRestart} onChange={(clearOnRestart) => set({ clearOnRestart })} />
         </Field>
         <Field label="Capacidad máxima" hint="Cuántos elementos guarda como máximo, sin contar lo fijado.">

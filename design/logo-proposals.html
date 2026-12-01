@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lightsper logo</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Schibsted+Grotesk:wght@400;500;600&display=swap">
+<style>
+:root { --bg: #16120f; --card: #241e1a; --line: #3d332b; --text: #f1e6d6; --text-2: #c2b09b; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 "Schibsted Grotesk", "Segoe UI", sans-serif; padding: 36px max(16px, env(safe-area-inset-left, 0px)) 64px; }
+h1 { font: 900 34px "Big Shoulders Display", sans-serif; letter-spacing: 0.02em; margin: 0 auto 6px; max-width: 980px; }
+.lead { color: var(--text-2); margin: 0 auto 32px; max-width: 980px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 18px; max-width: 980px; margin: 0 auto; }
+.opt { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 18px; }
+.opt h2 { font: 800 24px "Big Shoulders Display", sans-serif; letter-spacing: 0.02em; margin: 0; }
+.opt p { margin: 0; color: var(--text-2); }
+.hero { display: grid; place-items: center; height: 190px; border-radius: 12px; background: radial-gradient(ellipse at 50% 35%, #3a3029, #1d1814); }
+.sizes { display: flex; align-items: flex-end; gap: 18px; flex-wrap: wrap; }
+.sizes figure { margin: 0; display: grid; justify-items: center; gap: 6px; color: var(--text-2); font-size: 12px; }
+.lockup { display: flex; align-items: center; gap: 10px; font: 800 26px "Big Shoulders Display", sans-serif; letter-spacing: 0.02em; }
+.light { background: #f3e9dc; color: #1f1813; border-radius: 10px; padding: 10px 14px; }
+.taskbar { display: flex; gap: 10px; align-items: center; background: #202020; border-radius: 8px; padding: 6px 10px; }
+</style>
+</head>
+<body>
+<h1>Lightsper, la L que se apaga</h1>
+<p class="lead">El palo de la L encendido y el pie que sale de él y se va desvaneciendo hasta desaparecer. Dos versiones: con fondo de baldosa y sin fondo.</p>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3029"/><stop offset="1" stop-color="#241d18"/></linearGradient>
+    <linearGradient id="stem" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd08a"/><stop offset="1" stop-color="#ffb547"/></linearGradient>
+    <linearGradient id="foot" gradientUnits="userSpaceOnUse" x1="19" y1="0" x2="54" y2="0">
+      <stop offset="0" stop-color="#ffb547"/>
+      <stop offset="0.25" stop-color="#ffb547" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#ffb547" stop-opacity="0"/>
+    </linearGradient>
+    <symbol id="L" viewBox="0 0 64 64">
+      <path d="M15 15h8v28h31v8H19a4 4 0 0 1-4-4z" fill="url(#foot)"/>
+      <path d="M15 15a4 4 0 0 1 8 0v32h-8z" fill="url(#stem)"/>
+    </symbol>
+    <symbol id="logo-tile" viewBox="0 0 64 64">
+      <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#tile)" stroke="#5a4d41" stroke-width="1.5"/>
+      <use href="#L" x="4" y="2" width="56" height="56"/>
+    </symbol>
+    <symbol id="logo-bare" viewBox="0 0 64 64">
+      <use href="#L" width="64" height="64"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="grid">
+  <section class="opt">
+    <h2>Con baldosa</h2>
+    <div class="hero"><svg width="140" height="140"><use href="#logo-tile"/></svg></div>
+    <p>Para el ícono de la app, la barra de tareas y el instalador: la baldosa de nogal lo separa de cualquier fondo.</p>
+    <div class="sizes"><figure><svg width="48" height="48"><use href="#logo-tile"/></svg>48</figure><figure><svg width="32" height="32"><use href="#logo-tile"/></svg>32</figure><figure><svg width="16" height="16"><use href="#logo-tile"/></svg>16</figure>
+      <div class="taskbar"><svg width="24" height="24"><use href="#logo-tile"/></svg></div></div>
+    <div class="lockup light"><svg width="34" height="34"><use href="#logo-tile"/></svg>Lightsper</div>
+  </section>
+  <section class="opt">
+    <h2>Sin fondo</h2>
+    <div class="hero"><svg width="140" height="140"><use href="#logo-bare"/></svg></div>
+    <p>Para adentro de la app (barra de título, guía, menú de la bandeja), donde ya hay fondo oscuro.</p>
+    <div class="sizes"><figure><svg width="48" height="48"><use href="#logo-bare"/></svg>48</figure><figure><svg width="32" height="32"><use href="#logo-bare"/></svg>32</figure><figure><svg width="16" height="16"><use href="#logo-bare"/></svg>16</figure></div>
+    <div class="lockup"><svg width="34" height="34"><use href="#logo-bare"/></svg>Lightsper</div>
+  </section>
+</div>
+</body>
+</html>

@@ -47,11 +47,11 @@ export function HotkeysSection() {
 
       <Group title="Tecla Imprimir Pantalla">
         <Field
-          label="Impr Pant para CaptionTool"
-          hint="La tecla Imprimir Pantalla abre la captura de CaptionTool. La captura de Windows sigue disponible con Win + Shift + S."
+          label="Impr Pant para Lightsper"
+          hint="La tecla Imprimir Pantalla abre la captura de Lightsper. La captura de Windows sigue disponible con Win + Shift + S."
         >
           <Toggle
-            label="Impr Pant para CaptionTool"
+            label="Impr Pant para Lightsper"
             checked={hk.printScreenTakeover}
             disabled={locked}
             onChange={(on) => void sv.track(hotkeys.setPrintScreen(on))}
@@ -60,7 +60,7 @@ export function HotkeysSection() {
       </Group>
 
       <Notice tone="info">
-        Hacé clic en un campo y presioná la combinación. Mientras editás, CaptionTool suelta sus atajos para que puedas escribirlos. Cada atajo
+        Hacé clic en un campo y presioná la combinación. Mientras editás, Lightsper suelta sus atajos para que puedas escribirlos. Cada atajo
         tiene que ser distinto, y Escape queda reservado para salir.
       </Notice>
     </>

@@ -47,10 +47,11 @@ export function UpdatesSection() {
     <>
       <SectionHeader id="updates" save={sv} />
 
-      <Group title={st ? `CaptionTool v${st.currentVersion}` : "CaptionTool"}>
+      <Group title={st ? `Lightsper v${st.currentVersion}` : "Lightsper"}>
         <div className="update-card">
           <UpdateBody st={st} />
-          {stepIndex >= 0 && (
+          {/* Only while installing: a quick check just says it is looking. */}
+          {(phase === "downloading" || phase === "verifying" || phase === "installing") && (
             <ol className="stepper" aria-label="Pasos de la actualización">
               {STEPS.map((s, i) => (
                 <li key={s.phase} className={i < stepIndex ? "is-done" : i === stepIndex ? "is-current" : ""}>
@@ -160,7 +161,7 @@ function UpdateBody({ st }: { st: UpdateState | null }) {
     case "installing":
       return (
         <p className="row-gap">
-          <Spinner size={16} /> Instalando… CaptionTool se va a reiniciar sola.
+          <Spinner size={16} /> Instalando… Lightsper se va a reiniciar sola.
         </p>
       );
     case "error":

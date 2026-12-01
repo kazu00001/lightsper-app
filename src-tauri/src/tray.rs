@@ -59,7 +59,7 @@ fn icon_with_dot(color: Option<[u8; 3]>) -> Image<'static> {
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
     let tray = TrayIconBuilder::with_id("main")
         .icon(icon_with_dot(None))
-        .tooltip("CaptionTool")
+        .tooltip("Lightsper")
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button, button_state: MouseButtonState::Up, .. } = event {
@@ -131,11 +131,11 @@ pub fn set_menu_height(app: &AppHandle, height: f64, dpr: Option<f64>) {
 pub fn on_status(_app: &AppHandle, s: &Status) {
     let Some(tray) = TRAY.get() else { return };
     let (dot, tip) = match s.label {
-        "recording" => (Some([255, 77, 61]), "CaptionTool — Grabando"),
-        "paused" => (Some([242, 193, 78]), "CaptionTool — En pausa"),
-        "transcribing" => (Some([127, 198, 230]), "CaptionTool — Transcribiendo"),
-        "video" => (Some([255, 122, 69]), "CaptionTool — Video en curso"),
-        _ => (None, "CaptionTool — Listo"),
+        "recording" => (Some([255, 77, 61]), "Lightsper — Grabando"),
+        "paused" => (Some([242, 193, 78]), "Lightsper — En pausa"),
+        "transcribing" => (Some([127, 198, 230]), "Lightsper — Transcribiendo"),
+        "video" => (Some([255, 122, 69]), "Lightsper — Video en curso"),
+        _ => (None, "Lightsper — Listo"),
     };
     let _ = tray.set_icon(Some(icon_with_dot(dot)));
     let _ = tray.set_tooltip(Some(tip));

@@ -185,7 +185,7 @@ pub fn friendly_app_name(exe: &str) -> String {
         "slack" => Some("Slack"),
         "teams" | "ms-teams" => Some("Teams"),
         "acrobat" | "acrord32" => Some("Acrobat"),
-        "captiontool" => Some("CaptionTool"),
+        "captiontool" | "lightsper" => Some("Lightsper"),
         _ => None,
     };
     if let Some(k) = known {

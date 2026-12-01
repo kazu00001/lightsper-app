@@ -129,7 +129,7 @@ pub fn save_position(app: &AppHandle, x: i32, y: i32) {
 
 fn recorder_opts() -> WinOpts {
     let mut o = WinOpts::new(RECORDER, "recorder.html");
-    o.title = "Grabadora — CaptionTool".into();
+    o.title = "Grabadora — Lightsper".into();
     o.size = (860.0, 620.0);
     o.min_size = Some((660.0, 500.0));
     o.resizable = true;

@@ -127,7 +127,7 @@ export function TrayMenu() {
     try {
       const s = await updates.check();
       setUpdate(s);
-      if (s.phase === "upToDate") flash({ tone: "ok", text: "CaptionTool está al día" });
+      if (s.phase === "upToDate") flash({ tone: "ok", text: "Lightsper está al día" });
       else if (s.phase === "unconfigured") flash({ tone: "info", text: "Las actualizaciones todavía no están configuradas" });
       else if (s.phase === "error") flash({ tone: "error", text: "No se pudo buscar. Revisá tu conexión" });
     } catch {
@@ -194,7 +194,7 @@ export function TrayMenu() {
       ref={rootRef}
       className="tray"
       role="menu"
-      aria-label="Menú de CaptionTool"
+      aria-label="Menú de Lightsper"
       tabIndex={-1}
       aria-activedescendant={active >= 0 ? `tray-${items[active].id}` : undefined}
       onKeyDown={onKeyDown}
@@ -203,7 +203,7 @@ export function TrayMenu() {
       <header className="tray__head">
         <Logo size={30} />
         <div className="tray__brand">
-          <strong>CaptionTool</strong>
+          <strong>Lightsper</strong>
           <span>{version ? `v${version}` : " "}</span>
         </div>
         <StatusPill label={status.label} />
@@ -234,7 +234,7 @@ export function TrayMenu() {
         <Row {...bind("settings")} icon={<SettingsIcon size={17} />} label="Configuración" />
         <UpdateRow bind={bind("update")} update={update} checking={checking} note={note} />
         <div className="tray__sep" role="separator" />
-        <Row {...bind("quit")} icon={<Power size={17} />} label="Salir de CaptionTool" danger />
+        <Row {...bind("quit")} icon={<Power size={17} />} label="Salir de Lightsper" danger />
       </div>
     </div>
   );
@@ -287,7 +287,7 @@ function UpdateRow({ bind, update, checking, note }: { bind: Bound; update: Upda
         {...bind}
         className={`${bind.className} tray-row--update`}
         icon={<Download size={17} />}
-        label={`Actualizar CaptionTool${update?.version ? ` v${update.version}` : ""}`}
+        label={`Actualizar Lightsper${update?.version ? ` v${update.version}` : ""}`}
         aside={<span className="tray-badge">Nueva</span>}
       />
     );

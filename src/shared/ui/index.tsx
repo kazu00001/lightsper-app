@@ -2,7 +2,7 @@
 // (class prefix `ct-`). Use these instead of re-styling native controls.
 
 import "./ui.css";
-import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
 import { accelKeys } from "../hotkeyFormat";
 import type { StatusLabel } from "../types";
 
@@ -352,13 +352,33 @@ export function StatusPill({ label }: { label: StatusLabel }) {
   );
 }
 
-/** The "Estudio" mark: a lit amber lamp in a walnut bezel. */
+/** The Lightsper mark: a lit L on a walnut tile whose foot fades out, like
+ *  something said softly. Same drawing as design/lightsper-logo.svg. */
 export function Logo({ size = 28 }: { size?: number }) {
+  // Gradient ids must be unique per instance: several logos can share a page.
+  const id = useId().replace(/:/g, "");
   return (
-    <svg width={size} height={size} viewBox="0 0 40 40" aria-label="CaptionTool" role="img">
-      <circle cx="20" cy="20" r="19" fill="#2A231E" stroke="#5A4D41" />
-      <circle cx="20" cy="20" r="12" fill="none" stroke="#FFB547" strokeWidth="2.5" />
-      <circle cx="20" cy="20" r="5" fill="#FFB547" />
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-label="Lightsper" role="img">
+      <defs>
+        <linearGradient id={`${id}t`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#3a3029" />
+          <stop offset="1" stopColor="#241d18" />
+        </linearGradient>
+        <linearGradient id={`${id}s`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffd08a" />
+          <stop offset="1" stopColor="#ffb547" />
+        </linearGradient>
+        <linearGradient id={`${id}f`} gradientUnits="userSpaceOnUse" x1="19" y1="0" x2="54" y2="0">
+          <stop offset="0" stopColor="#ffb547" />
+          <stop offset="0.25" stopColor="#ffb547" stopOpacity="0.9" />
+          <stop offset="1" stopColor="#ffb547" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <rect x="2" y="2" width="60" height="60" rx="16" fill={`url(#${id}t)`} stroke="#5a4d41" strokeWidth="1.5" />
+      <g transform="translate(4 2) scale(0.875)">
+        <path d="M15 15h8v28h31v8H19a4 4 0 0 1-4-4z" fill={`url(#${id}f)`} />
+        <path d="M15 15a4 4 0 0 1 8 0v32h-8z" fill={`url(#${id}s)`} />
+      </g>
     </svg>
   );
 }

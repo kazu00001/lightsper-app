@@ -16,7 +16,7 @@ describe("hotkey error messages", () => {
       "Ya lo usa el atajo de captura de imagen. Elegí otra combinación.",
     );
     expect(hotkeyErrorText({ code: "duplicate", message: "" })).toBe(
-      "Ese atajo ya lo usa otra función de CaptionTool. Elegí otra combinación.",
+      "Ese atajo ya lo usa otra función de Lightsper. Elegí otra combinación.",
     );
   });
 
@@ -31,7 +31,7 @@ describe("hotkey error messages", () => {
       "Another app already uses that shortcut. Pick another combination.",
     );
     expect(hotkeyErrorText({ code: "duplicate", message: "Ya lo usa el atajo de captura de imagen." }, "en")).toBe(
-      "Another CaptionTool shortcut already uses it. Pick another combination.",
+      "Another Lightsper shortcut already uses it. Pick another combination.",
     );
     expect(hotkeyErrorText({ code: "weird", message: "x" }, "en")).toBe("Couldn't save the shortcut. Try again.");
   });

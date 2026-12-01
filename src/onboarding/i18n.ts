@@ -2,7 +2,7 @@
 
 const es = {
   close: "Cerrar",
-  welcomeTitle: "Te damos la bienvenida a CaptionTool",
+  welcomeTitle: "Te damos la bienvenida a Lightsper",
   welcomeText: "Dictado por voz, capturas, video y portapapeles, todo desde la bandeja. Lo dejamos listo en un minuto.",
   guideLanguage: "Idioma de la guía",
   start: "Empezar",
@@ -14,7 +14,7 @@ const es = {
   stepOf: (n: number, m: number) => `Paso ${n} de ${m}`,
 
   permissionsTitle: "Permisos de macOS",
-  permissionsText: "macOS pide tu permiso para que CaptionTool pueda escucharte, capturar la pantalla y pegar el texto.",
+  permissionsText: "macOS pide tu permiso para que Lightsper pueda escucharte, capturar la pantalla y pegar el texto.",
   permMic: "Micrófono",
   permMicHint: "Para dictar y grabar tu voz en los videos.",
   permScreen: "Grabación de pantalla",
@@ -26,12 +26,12 @@ const es = {
   permOpenError: "No se pudieron abrir los ajustes. Abrilos desde Ajustes del Sistema › Privacidad y seguridad.",
 
   groqTitle: "Conectá Groq",
-  groqText: "CaptionTool usa Groq para transcribir tu voz en segundos. La clave es gratis y se valida antes de guardarla.",
+  groqText: "Lightsper usa Groq para transcribir tu voz en segundos. La clave es gratis y se valida antes de guardarla.",
   groqGuideTitle: "Cómo sacar tu clave",
   guide: [
     "Entrá a la consola de Groq e iniciá sesión. Podés usar tu cuenta de Google.",
     "En el menú, abrí «API Keys».",
-    "Tocá «Create API Key» y ponele un nombre, por ejemplo CaptionTool.",
+    "Tocá «Create API Key» y ponele un nombre, por ejemplo Lightsper.",
     "Copiá la clave (empieza con gsk_) y pegala acá arriba.",
   ],
   openConsole: "Abrir la consola de Groq",
@@ -83,19 +83,19 @@ const es = {
   hkClipboard: "Portapapeles",
 
   pasteTitle: "Pegado en la ventana original",
-  pasteText: "Al terminar de dictar, CaptionTool vuelve al campo exacto donde estabas escribiendo, incluso en el navegador, y pega el texto una sola vez.",
+  pasteText: "Al terminar de dictar, Lightsper vuelve al campo exacto donde estabas escribiendo, incluso en el navegador, y pega el texto una sola vez.",
   autoPaste: "Pegar en el campo donde estabas",
   autoCopy: "Además, copiar el texto al portapapeles",
 
   autostartTitle: "Arranque con la computadora",
-  autostartText: "CaptionTool arranca oculta en la bandeja, así el atajo funciona desde que prendés la PC.",
+  autostartText: "Lightsper arranca oculta en la bandeja, así el atajo funciona desde que prendés la PC.",
   autostart: "Iniciar con la computadora",
   autostartError: "No se pudo cambiar el inicio automático. Probalo después desde Configuración.",
 
   privacyTitle: "Tu privacidad",
   privacyText: "Así se manejan tus datos:",
   privacy: [
-    "No hace falta una cuenta de CaptionTool.",
+    "No hace falta una cuenta de Lightsper.",
     "Las capturas y los videos se procesan en tu PC.",
     "Si usás Groq, a la nube solo va el audio.",
     "Con el motor local, nada sale de tu computadora.",
@@ -111,7 +111,7 @@ export type Strings = typeof es;
 
 const en: Strings = {
   close: "Close",
-  welcomeTitle: "Welcome to CaptionTool",
+  welcomeTitle: "Welcome to Lightsper",
   welcomeText: "Voice dictation, screenshots, video and clipboard, all from the tray. We'll get it ready in a minute.",
   guideLanguage: "Guide language",
   start: "Get started",
@@ -123,7 +123,7 @@ const en: Strings = {
   stepOf: (n, m) => `Step ${n} of ${m}`,
 
   permissionsTitle: "macOS permissions",
-  permissionsText: "macOS asks for your permission so CaptionTool can hear you, capture the screen and paste text.",
+  permissionsText: "macOS asks for your permission so Lightsper can hear you, capture the screen and paste text.",
   permMic: "Microphone",
   permMicHint: "To dictate and record your voice in videos.",
   permScreen: "Screen recording",
@@ -135,12 +135,12 @@ const en: Strings = {
   permOpenError: "Couldn't open the settings. Open System Settings › Privacy & Security.",
 
   groqTitle: "Connect Groq",
-  groqText: "CaptionTool uses Groq to transcribe your voice in seconds. The key is free and it's validated before it's saved.",
+  groqText: "Lightsper uses Groq to transcribe your voice in seconds. The key is free and it's validated before it's saved.",
   groqGuideTitle: "How to get your key",
   guide: [
     "Go to the Groq console and sign in. You can use your Google account.",
     "In the menu, open “API Keys”.",
-    "Click “Create API Key” and give it a name, for example CaptionTool.",
+    "Click “Create API Key” and give it a name, for example Lightsper.",
     "Copy the key (it starts with gsk_) and paste it above.",
   ],
   openConsole: "Open the Groq console",
@@ -192,19 +192,19 @@ const en: Strings = {
   hkClipboard: "Clipboard",
 
   pasteTitle: "Paste in the original window",
-  pasteText: "When you finish dictating, CaptionTool returns to the exact field you were typing in, even in the browser, and pastes the text once.",
+  pasteText: "When you finish dictating, Lightsper returns to the exact field you were typing in, even in the browser, and pastes the text once.",
   autoPaste: "Paste in the field you were in",
   autoCopy: "Also copy the text to the clipboard",
 
   autostartTitle: "Start with your computer",
-  autostartText: "CaptionTool starts hidden in the tray, so the shortcut works as soon as you turn on your PC.",
+  autostartText: "Lightsper starts hidden in the tray, so the shortcut works as soon as you turn on your PC.",
   autostart: "Start with the computer",
   autostartError: "Couldn't change auto start. Try again later from Settings.",
 
   privacyTitle: "Your privacy",
   privacyText: "This is how your data is handled:",
   privacy: [
-    "You don't need a CaptionTool account.",
+    "You don't need a Lightsper account.",
     "Screenshots and videos are processed on your PC.",
     "If you use Groq, only the audio goes to the cloud.",
     "With the local engine, nothing leaves your computer.",

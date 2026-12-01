@@ -84,9 +84,9 @@ export function DictionarySection() {
             void add();
           }}
         >
-          <TextField id="dict-from" aria-label="Palabra detectada" placeholder="Palabra detectada, por ejemplo «caption tul»" value={from} onChange={(e) => (setFrom(e.target.value), setAddError(null))} />
+          <TextField id="dict-from" aria-label="Palabra detectada" placeholder="Palabra detectada, por ejemplo «lait esper»" value={from} onChange={(e) => (setFrom(e.target.value), setAddError(null))} />
           <ArrowRight size={16} className="dict-arrow" aria-hidden />
-          <TextField aria-label="Corrección" placeholder="Corrección, por ejemplo «CaptionTool»" value={to} onChange={(e) => (setTo(e.target.value), setAddError(null))} />
+          <TextField aria-label="Corrección" placeholder="Corrección, por ejemplo «Lightsper»" value={to} onChange={(e) => (setTo(e.target.value), setAddError(null))} />
           <Button type="submit" variant="primary" icon={<Plus size={16} />}>
             Agregar
           </Button>
@@ -111,7 +111,7 @@ export function DictionarySection() {
         ) : !shown ? (
           <LoadingRow>Cargando…</LoadingRow>
         ) : !rules!.length ? (
-          <EmptyState icon={<BookA size={22} />} title="Todavía no hay reglas" hint="Agregá una arriba: por ejemplo «caption tul» → «CaptionTool»." />
+          <EmptyState icon={<BookA size={22} />} title="Todavía no hay reglas" hint="Agregá una arriba: por ejemplo «lait esper» → «Lightsper»." />
         ) : !shown.length ? (
           <EmptyState icon={<Search size={22} />} title={`Ninguna regla coincide con «${query}»`} action={<Button size="s" onClick={() => setQuery("")}>Limpiar búsqueda</Button>} />
         ) : (
