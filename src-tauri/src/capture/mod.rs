@@ -247,12 +247,25 @@ pub fn is_active(_app: &AppHandle) -> bool {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct MonitorChoice<'a> {
+    index: usize,
+    name: &'a str,
+    primary: bool,
+    /// Physical size, so the picker can draw each screen's shape.
+    width: i32,
+    height: i32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Begin<'a> {
     gen: u64,
     mode: Kind,
     monitor: usize,
     monitor_name: &'a str,
     monitor_count: usize,
+    /// Every monitor of the session, so any overlay can offer each one.
+    monitors: Vec<MonitorChoice<'a>>,
     primary: bool,
     scale: f64,
     /// Physical size of this view's image (none in video mode).
@@ -274,6 +287,7 @@ fn begin_payload(s: &Session, v: &View, cursor: (i32, i32)) -> Value {
         monitor: v.monitor.index,
         monitor_name: &v.monitor.name,
         monitor_count: s.views.len(),
+        monitors: s.views.iter().map(|w| MonitorChoice { index: w.monitor.index, name: &w.monitor.name, primary: w.monitor.primary, width: w.monitor.rect.w, height: w.monitor.rect.h }).collect(),
         primary: v.monitor.primary,
         scale: v.monitor.scale,
         image: has_image.then_some((v.src.w as u32, v.src.h as u32)),
