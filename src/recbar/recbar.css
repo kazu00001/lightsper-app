@@ -35,8 +35,10 @@
 .rb__onair {
   position: relative;
   isolation: isolate;
-  display: inline-flex;
+  /* All labels share one cell; the widest sets the size, only one shows. */
+  display: inline-grid;
   align-items: center;
+  justify-items: center;
   height: 40px;
   padding: 0 13px;
   border-radius: 10px;
@@ -66,6 +68,18 @@
 }
 .rb__onair::after {
   box-shadow: 0 0 10px rgba(255, 77, 61, 0.55);
+}
+.rb__lamp {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+.rb__lamp.is-shown {
+  visibility: visible;
+  animation: rb-fade 140ms var(--ease-out) backwards;
+}
+.rb__onair.is-esc {
+  color: #fff4ef;
+  background: var(--danger);
 }
 .rb__onair.is-on {
   color: #fff4ef;
@@ -99,14 +113,6 @@
   color: var(--st-paused);
 }
 
-.rb__status {
-  font-size: var(--fs-s);
-  font-weight: 500;
-  color: var(--text-2);
-  padding: 0 2px;
-  transition: color var(--dur-fast) var(--ease-out);
-  animation: rb-fade 140ms var(--ease-out) backwards;
-}
 @keyframes rb-fade {
   from {
     opacity: 0;
@@ -121,10 +127,6 @@
   }
 }
 
-.rb__status.is-esc {
-  color: var(--danger);
-  font-weight: 600;
-}
 
 .rb__sep {
   width: 1px;
