@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.1.3-f3a63c?style=flat-square&labelColor=2b211b">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.1.4-f3a63c?style=flat-square&labelColor=2b211b">
   <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-f3a63c?style=flat-square&labelColor=2b211b">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-backend-f3a63c?style=flat-square&labelColor=2b211b">
   <img alt="React 19" src="https://img.shields.io/badge/React-19-f3a63c?style=flat-square&labelColor=2b211b">
