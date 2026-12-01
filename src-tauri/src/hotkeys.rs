@@ -173,6 +173,7 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             }
             // Right away, while the modifier is still held.
             crate::platform::mask_menu_key();
+            crate::platform::arm_menu_mask_on_release();
             let action = REGISTERED.lock().as_ref().and_then(|m| m.get(&shortcut.id()).copied());
             if let Some(action) = action {
                 let app = app.clone();

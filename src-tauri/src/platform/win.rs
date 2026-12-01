@@ -599,6 +599,43 @@ pub fn mask_menu_key() {
     }
 }
 
+/// Whether a released key is Alt or Win (left/right as the hook reports them).
+pub(crate) fn is_menu_modifier(vk: u16) -> bool {
+    matches!(vk, 0x12 | 0xA4 | 0xA5 | 0x5B | 0x5C)
+}
+
+static MASK_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Also mask the modifier's release. Holding Alt after the hotkey lets key
+/// repeat send more lone Alt presses, so the release still opens the app's
+/// menu and the paste that follows is lost. Like AutoHotkey's menu mask key,
+/// the real Alt/Win release is held back and replayed right after a harmless
+/// key, then the keyboard hook is removed again.
+pub fn arm_menu_mask_on_release() {
+    use std::sync::atomic::Ordering;
+    let down = |vk: VIRTUAL_KEY| unsafe { (GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000) != 0 };
+    if ![VK_MENU, VK_LWIN, VK_RWIN].into_iter().any(down) {
+        return;
+    }
+    MASK_ARMED.store(true, Ordering::SeqCst);
+    super::kbhook::set_handler(
+        "menu-mask",
+        Some(std::sync::Arc::new(|ev: super::kbhook::KeyEvent| {
+            if ev.down || !is_menu_modifier(ev.vk) || !MASK_ARMED.swap(false, Ordering::SeqCst) {
+                return false;
+            }
+            let mut up = key_input(VIRTUAL_KEY(ev.vk), true);
+            if matches!(ev.vk, 0xA5 | 0x5B | 0x5C) {
+                unsafe { up.Anonymous.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY };
+            }
+            send(&[key_input(VK_MASK, false), key_input(VK_MASK, true), up]);
+            // Not from inside the hook: removing a handler takes the lock the hook holds.
+            std::thread::spawn(|| super::kbhook::set_handler("menu-mask", None));
+            true
+        })),
+    );
+}
+
 /// Whether the foreground window's thread is in menu mode (keys go to a menu).
 fn foreground_in_menu() -> bool {
     unsafe {
@@ -968,4 +1005,19 @@ pub fn reveal_path(path: &Path) -> Result<()> {
 /// Send an image/document to the default print dialog.
 pub fn print_file(path: &Path) -> Result<()> {
     shell_execute("print", path)
+}
+
+#[cfg(test)]
+mod menu_mask_tests {
+    use super::is_menu_modifier;
+
+    #[test]
+    fn only_alt_and_win_releases_are_masked() {
+        for vk in [0x12, 0xA4, 0xA5, 0x5B, 0x5C] {
+            assert!(is_menu_modifier(vk));
+        }
+        for vk in [0x10, 0x11, 0xA0, 0xA2, 0x5A, 0x56] {
+            assert!(!is_menu_modifier(vk));
+        }
+    }
 }
