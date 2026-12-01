@@ -125,6 +125,30 @@ pub async fn check(app: &AppHandle) -> UpdateState {
     state(app)
 }
 
+fn marker_path(app: &AppHandle) -> std::path::PathBuf {
+    crate::paths::data_dir(app).join("updated-to")
+}
+
+/// Whether to announce a finished update: the marker names this version.
+pub(crate) fn just_updated(marker: Option<&str>, current: &str) -> bool {
+    marker.map(str::trim) == Some(current)
+}
+
+/// After the silent installer reopens the app, say the update is done.
+pub fn announce_if_updated(app: &AppHandle) {
+    let path = marker_path(app);
+    let Ok(marker) = std::fs::read_to_string(&path) else { return };
+    let _ = std::fs::remove_file(&path);
+    let current = app.package_info().version.to_string();
+    if just_updated(Some(&marker), &current) {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            crate::toast::success(&app, &format!("Lightsper se actualizó a la versión {current}."));
+        });
+    }
+}
+
 /// Download (with progress), verify the signature, install and restart.
 /// Settings and history live in the app-data folder, which updates never touch.
 pub async fn install(app: &AppHandle) -> AppResult<()> {
@@ -168,6 +192,15 @@ pub async fn install(app: &AppHandle) -> AppResult<()> {
             .map_err(|e| e.to_string())?;
         set(app, |s| s.phase = "installing");
         crate::settings::flush(app);
+        // The installer runs silently (installMode "quiet") and reopens the
+        // app, so our own toasts frame the restart instead of a Windows window.
+        let _ = std::fs::write(marker_path(app), &update.version);
+        crate::toast::show(
+            app,
+            &format!("Actualizando a la versión {}. Lightsper se vuelve a abrir solo en unos segundos.", update.version),
+            crate::toast::Kind::Info,
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(1800)).await;
         update.install(bytes).map_err(|e| e.to_string())?;
         Ok(())
     }
@@ -206,7 +239,7 @@ pub fn schedule(app: &AppHandle) {
                     let mut announced = ANNOUNCED.lock();
                     if should_announce(announced.as_deref(), v) {
                         *announced = Some(v.to_string());
-                        crate::toast::show(&app, &format!("CaptionTool {v} está lista para instalar"), crate::toast::Kind::Info);
+                        crate::toast::show(&app, &format!("Lightsper {v} está lista para instalar"), crate::toast::Kind::Info);
                     }
                 }
             }
@@ -243,5 +276,19 @@ mod tests {
         assert_eq!(failed_phase("available"), "available");
         assert_eq!(failed_phase("upToDate"), "error");
         assert_eq!(failed_phase("idle"), "error");
+    }
+}
+
+#[cfg(test)]
+mod announce_tests {
+    use super::just_updated;
+
+    #[test]
+    fn announces_only_the_version_we_updated_to() {
+        assert!(just_updated(Some("0.1.3"), "0.1.3"));
+        assert!(just_updated(Some("0.1.3
+"), "0.1.3"));
+        assert!(!just_updated(Some("0.1.3"), "0.1.2"));
+        assert!(!just_updated(None, "0.1.3"));
     }
 }

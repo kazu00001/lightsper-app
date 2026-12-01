@@ -1,20 +1,21 @@
-// Publish a CaptionTool version to the public update feed.
+// Publish a Lightsper version to the public update feed.
 //
 //   npm run release -- 0.2.0 "What changed, in one or two lines"
 //
 // 1. Sets the version in package.json, src-tauri/Cargo.toml and tauri.conf.json.
 // 2. Builds the signed NSIS installer (key: ~/.tauri/captiontool.key).
 // 3. Writes latest.json and uploads installer, signature and latest.json as a
-//    GitHub release in the public releases repo. Installed apps find it on
+//    GitHub release in the public releases repo, plus a copy of the installer
+//    under a fixed name so the README's download button always works. Installed apps find it on
 //    their next check (when opened and every 5 minutes).
 // 4. Commits the version bump and tags it in the code repo (not pushed).
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-const RELEASES_REPO = "kazu00001/captiontool-releases";
+const RELEASES_REPO = "kazu00001/lightsper";
 const KEY_FILE = join(homedir(), ".tauri", "captiontool.key");
 const TARGET_DIR = process.env.CARGO_TARGET_DIR || "src-tauri/target";
 
@@ -72,7 +73,11 @@ const latest = {
 };
 const latestPath = join(nsisDir, "latest.json");
 writeFileSync(latestPath, JSON.stringify(latest, null, 2) + "\n");
-run("gh", ["release", "create", tag, exe, sig, latestPath, "--repo", RELEASES_REPO, "--title", `CaptionTool ${version}`, "--notes", notes || `CaptionTool ${version}`]);
+// Fixed-name copy: releases/latest/download/<productName>-setup.exe.
+const stable = join(nsisDir, `${conf.productName}-setup.exe`);
+copyFileSync(exe, stable);
+const title = `${conf.productName} ${version}`;
+run("gh", ["release", "create", tag, exe, sig, stable, latestPath, "--repo", RELEASES_REPO, "--title", title, "--notes", notes || title]);
 
 // 4. Record the bump in the code repo.
 run("git", ["add", "package.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock", "src-tauri/tauri.conf.json"]);

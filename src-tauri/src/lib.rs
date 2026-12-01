@@ -9,6 +9,7 @@ pub mod busy;
 pub mod db;
 pub mod error;
 pub mod hotkeys;
+pub mod legacy;
 pub mod logbuf;
 pub mod media_history;
 pub mod net;
@@ -68,7 +69,7 @@ fn setup(app: &AppHandle) {
     let t0 = std::time::Instant::now();
     winmgr::mark_main_thread();
     logbuf::attach_file(&paths::logs_dir(app));
-    log::info!("CaptionTool {} starting", app.package_info().version);
+    log::info!("Lightsper {} starting", app.package_info().version);
 
     let s = settings::init(app);
     // Asset-scope grants are not persisted: re-allow the custom background folder.
@@ -115,6 +116,13 @@ fn setup(app: &AppHandle) {
     if let Err(e) = apply_autostart(app, s.app.autostart) {
         log::warn!("{e}");
     }
+    updater::announce_if_updated(app);
+    // After an update from the CaptionTool-named build, drop the old copy.
+    // Delayed so the installer that just updated us has fully exited.
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        legacy::remove_old_install();
+    });
 
     // The tray and toasts are ready before setup returns. The other hidden
     // windows are built right after, one per main-loop turn in order of likely
@@ -147,7 +155,7 @@ fn setup(app: &AppHandle) {
     if !s.onboarding_done {
         winmgr::open_onboarding(app);
     } else if !hidden_launch {
-        toast::show(app, "CaptionTool está listo en la bandeja", toast::Kind::Info);
+        toast::show(app, "Lightsper está listo en la bandeja", toast::Kind::Info);
     }
 
     watch_settings(app);
@@ -210,7 +218,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while building CaptionTool");
+        .expect("error while building Lightsper");
 
     app.run(|_app, event| {
         // Tray app: closing every window must not quit. Only app.exit() does.
