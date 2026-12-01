@@ -78,6 +78,7 @@ pub fn wait_modifiers_released(_t: Duration) -> bool {
     true
 }
 pub fn send_paste() {}
+pub fn mask_menu_key() {}
 pub fn vk_for_code(_code: &str) -> Option<u16> {
     None
 }

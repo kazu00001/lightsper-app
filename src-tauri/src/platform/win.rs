@@ -585,19 +585,54 @@ pub fn wait_modifiers_released(timeout: Duration) -> bool {
     true
 }
 
+/// An unassigned virtual key: apps ignore it.
+const VK_MASK: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
+
+/// Call when a global hotkey fires. The hotkey's letter is swallowed, so the
+/// foreground app sees Alt (or Win) pressed and released alone, which opens
+/// its menu (or the Start menu) and then eats the next keystrokes, our Ctrl+V
+/// included. A harmless key while the modifier is still down prevents that.
+pub fn mask_menu_key() {
+    let down = |vk: VIRTUAL_KEY| unsafe { (GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000) != 0 };
+    if [VK_MENU, VK_LWIN, VK_RWIN].into_iter().any(down) {
+        send(&[key_input(VK_MASK, false), key_input(VK_MASK, true)]);
+    }
+}
+
+/// Whether the foreground window's thread is in menu mode (keys go to a menu).
+fn foreground_in_menu() -> bool {
+    unsafe {
+        let fg = GetForegroundWindow();
+        let thread = GetWindowThreadProcessId(fg, None);
+        let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        GetGUIThreadInfo(thread, &mut info).is_ok() && (info.flags.0 & GUI_INMENUMODE.0) != 0
+    }
+}
+
 /// Send exactly one Ctrl+V to the focused control.
 pub fn send_paste() {
+    if foreground_in_menu() {
+        log::warn!("paste: the target window is in menu mode");
+    }
+    let held = modifier_down();
     if !wait_modifiers_released(Duration::from_millis(1200)) {
         // Still held: lift them logically so the paste is a clean Ctrl+V.
         let ups: Vec<INPUT> = MODIFIERS.iter().map(|vk| key_input(*vk, true)).collect();
         send(&ups);
     }
-    send(&[
+    let keys = [
         key_input(VK_CONTROL, false),
         key_input(VK_V, false),
         key_input(VK_V, true),
         key_input(VK_CONTROL, true),
-    ]);
+    ];
+    let sent = unsafe { SendInput(&keys, std::mem::size_of::<INPUT>() as i32) };
+    if sent as usize != keys.len() {
+        // Blocked: an elevated window in front, or the secure desktop.
+        log::warn!("paste: SendInput sent {sent} of {} keys ({:?})", keys.len(), windows::core::Error::from_thread());
+    } else {
+        log::info!("paste: Ctrl+V sent (held at start: {:?})", held.map(|v| v.0));
+    }
 }
 
 /// Virtual key for a KeyboardEvent.code name (the same table global-hotkey uses).

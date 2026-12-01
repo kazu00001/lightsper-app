@@ -8,8 +8,15 @@
 //!   are skipped: querying UIA switches their accessibility tree on (slower
 //!   pages), and they restore the focused field themselves when their window
 //!   is reactivated.
-//! - If the remembered control no longer exists, the paste goes to whatever
-//!   has the focus in the same window.
+//! - If the remembered control is gone or is not a text field (nothing was
+//!   clicked, so the focus sits on a button, a list or the page), the paste
+//!   goes to a visible text field of the same window, the lowest one (where
+//!   chat apps keep their message box). In browsers and web-based apps only
+//!   the page is searched, never the browser's own address or search bar.
+//! - The paste is checked: if the focused field reads the same before and
+//!   after Ctrl+V (the app dropped the keystroke), it is sent once more.
+//! - When the focus had to move, the paste waits a moment: Chromium-based
+//!   apps apply a focus change asynchronously, and an early Ctrl+V is lost.
 
 use std::time::Duration;
 
@@ -106,14 +113,61 @@ fn focus_target(t: &Target) -> bool {
     if !platform::focus_window(t.hwnd) {
         return false;
     }
-    // Back to the exact control (no-op when it is gone: the window keeps
-    // its own focused control).
-    let _ = uia::focus(t.key, Duration::from_millis(300));
+    // Back to the exact control, or to a text field of the window when the
+    // focus is not on one. Best effort: on timeout the paste still goes out.
+    let t0 = std::time::Instant::now();
+    let got = uia::focus_field(t.key, t.hwnd, Duration::from_millis(700));
+    log::info!(
+        "paste: target {} ({}), field {} in {} ms",
+        platform::window_process_name(t.hwnd).unwrap_or_default(),
+        if was_foreground { "already active" } else { "activated" },
+        if got { "ready" } else { "not confirmed" },
+        t0.elapsed().as_millis()
+    );
     if !was_foreground {
         // Let the target process its activation before the keystrokes.
         std::thread::sleep(Duration::from_millis(60));
     }
     true
+}
+
+/// Kind of a UI Automation element, as far as pasting cares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Edit,
+    Document,
+    Other,
+}
+
+/// Whether a paste can land in an element. `read_only` is its Value pattern's
+/// flag, `None` when it has none. A browser page reports itself as a
+/// read-only document (its value is the URL), so only that is excluded;
+/// editors such as Word or Notepad are documents without a Value pattern.
+pub(crate) fn accepts_text(kind: Kind, read_only: Option<bool>) -> bool {
+    match kind {
+        Kind::Edit | Kind::Document => read_only != Some(true),
+        Kind::Other => false,
+    }
+}
+
+/// Which of the window's text fields gets the paste: the lowest one on
+/// screen (chat apps keep the message box at the bottom, search boxes at the
+/// top), then the biggest. Rects are (left, top, right, bottom); empty ones
+/// are skipped.
+pub(crate) fn pick_field(rects: &[(i32, i32, i32, i32)]) -> Option<usize> {
+    rects
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.2 > r.0 && r.3 > r.1)
+        .max_by_key(|(_, r)| (r.3, (r.2 - r.0) as i64 * (r.3 - r.1) as i64))
+        .map(|(i, _)| i)
+}
+
+/// Whether a Ctrl+V was dropped: the field's text is readable before and
+/// after it and did not change. Unreadable fields are never retried, so a
+/// paste can't land twice.
+pub(crate) fn paste_dropped(before: Option<&str>, after: Option<&str>) -> bool {
+    matches!((before, after), (Some(b), Some(a)) if a == b)
 }
 
 /// Put the old clipboard back only if nothing was copied since our write.
@@ -137,7 +191,27 @@ pub fn deliver(text: &str, target: Option<&Target>, auto_copy: bool, auto_paste:
             // pasting also counts as "someone copied meanwhile".
             let ours = platform::clipboard_sequence();
             if focus_target(t) {
+                let before = uia::focused_value(Duration::from_millis(150));
+                let now = platform::clipboard_sequence();
+                if now != ours {
+                    log::warn!("paste: the clipboard changed after our write ({ours} -> {now})");
+                }
                 platform::send_paste();
+                // Give the app a moment to insert, then check it did.
+                std::thread::sleep(Duration::from_millis(160));
+                let after = uia::focused_value(Duration::from_millis(150));
+                if paste_dropped(before.as_deref(), after.as_deref()) {
+                    log::warn!("paste: the field did not change after Ctrl+V, sending it once more");
+                    platform::send_paste();
+                    std::thread::sleep(Duration::from_millis(160));
+                    let again = uia::focused_value(Duration::from_millis(150));
+                    log::info!("paste: retry {}", if paste_dropped(before.as_deref(), again.as_deref()) { "also dropped" } else { "landed" });
+                } else {
+                    log::info!(
+                        "paste: {}",
+                        if before.is_some() && after.is_some() { "landed (field changed)" } else { "sent (field not readable)" }
+                    );
+                }
                 if let Some(snap) = snapshot {
                     // The target reads the clipboard asynchronously after Ctrl+V,
                     // so the old clipboard comes back a moment later, off this
@@ -174,11 +248,21 @@ mod uia {
     use parking_lot::Mutex;
     use windows::core::Interface;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
-    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomation2, IUIAutomationElement};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomation2, IUIAutomationElement, IUIAutomationValuePattern, TreeScope_Descendants,
+        TreeScope_Subtree,
+        UIA_ControlTypePropertyId, UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_IsEnabledPropertyId,
+        UIA_IsKeyboardFocusablePropertyId, UIA_ValuePatternId,
+    };
+
+    use super::{accepts_text, pick_field, Kind};
 
     pub enum Req {
         Capture(u64),
-        Focus(u64, mpsc::Sender<bool>),
+        Focus(u64, isize, mpsc::Sender<bool>),
+        Value(mpsc::Sender<Option<String>>),
         Drop(u64),
     }
 
@@ -192,10 +276,144 @@ mod uia {
         let _ = TX.lock().send(r);
     }
 
-    pub fn focus(key: u64, timeout: Duration) -> bool {
+    pub fn focus_field(key: u64, hwnd: isize, timeout: Duration) -> bool {
         let (tx, rx) = mpsc::channel();
-        request(Req::Focus(key, tx));
+        request(Req::Focus(key, hwnd, tx));
         rx.recv_timeout(timeout).unwrap_or(false)
+    }
+
+    /// The text of the focused field, when it exposes one.
+    pub fn focused_value(timeout: Duration) -> Option<String> {
+        let (tx, rx) = mpsc::channel();
+        request(Req::Value(tx));
+        rx.recv_timeout(timeout).ok().flatten()
+    }
+
+    /// "Edit 'Mensaje' read_only=Some(false)" — for the paste log.
+    fn describe(el: &IUIAutomationElement) -> String {
+        unsafe {
+            let ct = el.CurrentControlType().map(|t| t.0).unwrap_or(0);
+            let name = el.CurrentName().map(|n| n.to_string()).unwrap_or_default();
+            let name: String = name.chars().take(40).collect();
+            let ro = el
+                .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                .ok()
+                .and_then(|p| p.CurrentIsReadOnly().ok())
+                .map(|b| b.as_bool());
+            format!("type {ct} '{name}' read_only={ro:?}")
+        }
+    }
+
+    fn takes_text(el: &IUIAutomationElement) -> bool {
+        unsafe {
+            let kind = match el.CurrentControlType() {
+                Ok(t) if t == UIA_EditControlTypeId => Kind::Edit,
+                Ok(t) if t == UIA_DocumentControlTypeId => Kind::Document,
+                _ => Kind::Other,
+            };
+            if kind == Kind::Other {
+                return false;
+            }
+            let read_only = el
+                .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                .ok()
+                .and_then(|p| p.CurrentIsReadOnly().ok())
+                .map(|b| b.as_bool());
+            accepts_text(kind, read_only)
+        }
+    }
+
+    /// How long a moved focus gets to land before the Ctrl+V goes out.
+    const SETTLE: Duration = Duration::from_millis(60);
+
+    /// The web pages of a window (browser tabs, or the several webviews of a
+    /// web-based app like Claude or Discord): read-only documents.
+    fn web_pages(a: &IUIAutomation, root: &IUIAutomationElement) -> Vec<IUIAutomationElement> {
+        unsafe {
+            let Ok(cond) = a.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_DocumentControlTypeId.0)) else {
+                return Vec::new();
+            };
+            let Ok(docs) = root.FindAll(TreeScope_Subtree, &cond) else { return Vec::new() };
+            (0..docs.Length().unwrap_or(0))
+                .filter_map(|i| docs.GetElement(i).ok())
+                .filter(|d| {
+                    d.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                        .ok()
+                        .and_then(|p| p.CurrentIsReadOnly().ok())
+                        .is_some_and(|b| b.as_bool())
+                })
+                .collect()
+        }
+    }
+
+    /// Focus the remembered control if it takes text; else leave a focused
+    /// text field alone; else focus the window's best visible text field.
+    fn focus_field_now(a: &IUIAutomation, remembered: Option<&IUIAutomationElement>, hwnd: isize) -> bool {
+        unsafe {
+            if let Some(el) = remembered.filter(|el| takes_text(el)) {
+                if el.CurrentHasKeyboardFocus().is_ok_and(|b| b.as_bool()) {
+                    log::info!("paste: still in the remembered field");
+                    return true;
+                }
+                if el.SetFocus().is_ok() {
+                    std::thread::sleep(SETTLE);
+                    log::info!("paste: back to the remembered field");
+                    return true;
+                }
+            }
+            match a.GetFocusedElement() {
+                Ok(el) if takes_text(&el) => {
+                    log::info!("paste: focus already in a field ({})", describe(&el));
+                    return true;
+                }
+                Ok(el) => log::info!("paste: focus is not a field ({}), looking for one", describe(&el)),
+                Err(e) => log::info!("paste: no focused element ({e}), looking for a field"),
+            }
+            let Ok(root) = a.ElementFromHandle(HWND(hwnd as *mut _)) else { return false };
+            let cond = (|| {
+                let edit = a.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_EditControlTypeId.0))?;
+                let doc = a.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_DocumentControlTypeId.0))?;
+                let kind = a.CreateOrCondition(&edit, &doc)?;
+                let enabled = a.CreatePropertyCondition(UIA_IsEnabledPropertyId, &VARIANT::from(true))?;
+                let focusable = a.CreatePropertyCondition(UIA_IsKeyboardFocusablePropertyId, &VARIANT::from(true))?;
+                a.CreateAndCondition(&a.CreateAndCondition(&kind, &enabled)?, &focusable)
+            })();
+            let Ok(cond) = cond else { return false };
+            // In a browser or web-based app, only its pages: never the address
+            // bar. Every page counts, since apps like Claude have several.
+            let pages = web_pages(a, &root);
+            let scopes = if pages.is_empty() { vec![root.clone()] } else { pages.clone() };
+            let mut fields = Vec::new();
+            let mut seen = 0;
+            for scope in &scopes {
+                let Ok(found) = scope.FindAll(TreeScope_Descendants, &cond) else { continue };
+                seen += found.Length().unwrap_or(0);
+                for i in 0..found.Length().unwrap_or(0) {
+                    let Ok(el) = found.GetElement(i) else { continue };
+                    if el.CurrentIsOffscreen().is_ok_and(|b| b.as_bool()) || !takes_text(&el) {
+                        continue;
+                    }
+                    if let Ok(r) = el.CurrentBoundingRectangle() {
+                        fields.push((el, (r.left, r.top, r.right, r.bottom)));
+                    }
+                }
+            }
+            let rects: Vec<_> = fields.iter().map(|(_, r)| *r).collect();
+            let picked = pick_field(&rects);
+            let ok = picked.is_some_and(|i| fields[i].0.SetFocus().is_ok());
+            if ok {
+                std::thread::sleep(SETTLE);
+            }
+            log::info!(
+                "paste: {} candidate field(s) of {} found in {}, picked {:?}, focus {}",
+                fields.len(),
+                seen,
+                if pages.is_empty() { "the window".to_string() } else { format!("{} page(s)", pages.len()) },
+                picked.map(|i| describe(&fields[i].0)),
+                if ok { "set" } else { "failed" }
+            );
+            ok
+        }
     }
 
     fn worker(rx: mpsc::Receiver<Req>) {
@@ -223,9 +441,17 @@ mod uia {
                         }
                     }
                 }
-                Req::Focus(key, reply) => {
-                    let ok = elements.get(&key).map(|el| unsafe { el.SetFocus().is_ok() }).unwrap_or(false);
+                Req::Focus(key, hwnd, reply) => {
+                    let ok = auto.as_ref().is_some_and(|a| focus_field_now(a, elements.get(&key), hwnd));
                     let _ = reply.send(ok);
+                }
+                Req::Value(reply) => {
+                    let v = auto.as_ref().and_then(|a| unsafe {
+                        let el = a.GetFocusedElement().ok()?;
+                        let p = el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok()?;
+                        p.CurrentValue().ok().map(|b| b.to_string())
+                    });
+                    let _ = reply.send(v);
                 }
                 Req::Drop(key) => {
                     elements.remove(&key);
@@ -243,14 +469,18 @@ mod uia {
     pub enum Req {
         Capture(u64),
         #[allow(dead_code)]
-        Focus(u64, mpsc::Sender<bool>),
+        Focus(u64, isize, mpsc::Sender<bool>),
         Drop(u64),
     }
 
     pub fn request(_r: Req) {}
 
-    pub fn focus(_key: u64, _timeout: Duration) -> bool {
+    pub fn focus_field(_key: u64, _hwnd: isize, _timeout: Duration) -> bool {
         false
+    }
+
+    pub fn focused_value(_timeout: Duration) -> Option<String> {
+        None
     }
 }
 
@@ -278,6 +508,35 @@ mod restore_tests {
         assert_eq!(pick_window(win(1, false, true, 10), win(2, true, false, 10), || 9), Some(2));
         assert_eq!(pick_window(win(1, false, true, 10), win(3, false, false, 10), || 9), Some(9));
         assert_eq!(pick_window(None, None, || 0), None);
+    }
+
+    #[test]
+    fn text_fields_take_the_paste_but_a_browser_page_does_not() {
+        assert!(accepts_text(Kind::Edit, None));
+        assert!(accepts_text(Kind::Edit, Some(false)));
+        assert!(!accepts_text(Kind::Edit, Some(true)));
+        assert!(accepts_text(Kind::Document, None)); // Word, Notepad
+        assert!(!accepts_text(Kind::Document, Some(true))); // a web page
+        assert!(!accepts_text(Kind::Other, None)); // a button, a list
+    }
+
+    #[test]
+    fn the_lowest_visible_field_wins_like_a_chat_box() {
+        let search = (100, 40, 400, 70);
+        let message = (100, 900, 1200, 960);
+        assert_eq!(pick_field(&[search, message]), Some(1));
+        assert_eq!(pick_field(&[(0, 0, 0, 0), search]), Some(1));
+        assert_eq!(pick_field(&[(10, 10, 100, 500), (10, 400, 900, 500)]), Some(1)); // same bottom: bigger
+        assert_eq!(pick_field(&[]), None);
+    }
+
+    #[test]
+    fn retries_only_when_a_readable_field_did_not_change() {
+        assert!(paste_dropped(Some("hola"), Some("hola")));
+        assert!(!paste_dropped(Some("hola"), Some("hola mundo")));
+        assert!(!paste_dropped(None, Some("hola")));
+        assert!(!paste_dropped(Some("hola"), None));
+        assert!(!paste_dropped(None, None));
     }
 
     #[test]
