@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="440" viewBox="0 0 1280 440" role="img" aria-label="Lightsper: dictá, capturá y grabá en Windows">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b211b"/>
+      <stop offset="1" stop-color="#1c1612"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.22" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#f6b04a" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#f6b04a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a2e26"/>
+      <stop offset="1" stop-color="#271e18"/>
+    </linearGradient>
+    <linearGradient id="stem" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffc35e"/>
+      <stop offset="1" stop-color="#f3a63c"/>
+    </linearGradient>
+    <linearGradient id="foot" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#f3a63c"/>
+      <stop offset="0.55" stop-color="#e8962f" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#e8962f" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="440" rx="28" fill="url(#bg)"/>
+  <rect width="1280" height="440" rx="28" fill="url(#glow)"/>
+
+  <!-- sound bars, a quiet nod to dictation -->
+  <g fill="#f6b04a" opacity="0.10">
+    <rect x="1010" y="196" width="10" height="48" rx="5"/>
+    <rect x="1034" y="168" width="10" height="104" rx="5"/>
+    <rect x="1058" y="138" width="10" height="164" rx="5"/>
+    <rect x="1082" y="176" width="10" height="88" rx="5"/>
+    <rect x="1106" y="152" width="10" height="136" rx="5"/>
+    <rect x="1130" y="186" width="10" height="68" rx="5"/>
+    <rect x="1154" y="204" width="10" height="32" rx="5"/>
+  </g>
+
+  <!-- app tile -->
+  <g transform="translate(150 110)">
+    <rect width="220" height="220" rx="52" fill="url(#tile)" stroke="#4a3b30" stroke-width="3"/>
+    <rect x="62" y="40" width="34" height="140" rx="17" fill="url(#stem)"/>
+    <rect x="62" y="146" width="118" height="34" rx="17" fill="url(#foot)"/>
+  </g>
+
+  <!-- wordmark -->
+  <text x="430" y="212" font-family="Segoe UI Variable Display, Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="96" font-weight="700" fill="#fbefe0" letter-spacing="-2">Lightsper</text>
+  <text x="434" y="270" font-family="Segoe UI Variable Text, Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="32" fill="#d9c4ad">Dictá, capturá y grabá en Windows.</text>
+  <text x="434" y="314" font-family="Segoe UI Variable Text, Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="32" fill="#a8927d">Todo con un atajo de teclado.</text>
+</svg>
