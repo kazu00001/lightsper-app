@@ -1,5 +1,5 @@
 // Settings sidebar: grouped sections, search, the "Tu espacio" dock, update
-// notice and the "Abrir grabadora" button. Collapse/expand runs a FLIP
+// notice and the collapse button. Collapse/expand runs a FLIP
 // "liquid" animation in App (transform only). The active plate slides to a
 // nearby item and fades in place for far jumps (see marker.ts).
 
@@ -23,7 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { forwardRef, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { dictation } from "../shared/api";
+import { createPortal } from "react-dom";
 import type { UpdateState } from "../shared/types";
 import { markerMove } from "./marker";
 import { GROUPS, LIST_GROUPS, SECTIONS, searchSections, type SectionId } from "./sections";
@@ -62,7 +62,6 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ 
   const visible = new Set(results);
   const navRef = useRef<HTMLElement>(null);
   const markerRef = useRef<HTMLSpanElement>(null);
-  const [recorderError, setRecorderError] = useState(false);
   const available = update?.phase === "available";
   const searching = !collapsed && query.trim() !== "";
   const groups = searching ? GROUPS : LIST_GROUPS;
@@ -118,10 +117,18 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ 
     setTip(side === "right" ? { text: el.dataset.tip, x: r.right + 8, y: r.top + r.height / 2, side } : { text: el.dataset.tip, x: r.left + r.width / 2, y: r.top - 8, side });
   };
 
-  const openRecorder = () => {
-    setRecorderError(false);
-    dictation.openRecorder().catch(() => setRecorderError(true));
-  };
+  // Keep the tooltip inside the window: near an edge it shifts inward.
+  const tipRef = useRef<HTMLDivElement>(null);
+  const [tipShift, setTipShift] = useState(0);
+  useLayoutEffect(() => {
+    const el = tipRef.current;
+    if (!el) return setTipShift(0);
+    const r = el.getBoundingClientRect();
+    const left = r.left - tipShift;
+    const right = r.right - tipShift;
+    const margin = 8;
+    setTipShift(left < margin ? margin - left : right > window.innerWidth - margin ? window.innerWidth - margin - right : 0);
+  }, [tip]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <aside
@@ -236,21 +243,19 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ 
             </span>
           </button>
         )}
-        <button type="button" className={`recorder-btn ${recorderError ? "is-error" : ""}`} data-tip={collapsed ? "Abrir grabadora" : recorderError ? "No se pudo abrir. Probá de nuevo." : undefined}
-          data-tip-side={collapsed ? "right" : undefined} onClick={openRecorder}>
-          <Mic size={16} />
-          <span className="nav-item__label">{recorderError ? "No se pudo abrir" : "Abrir grabadora"}</span>
-        </button>
         <button type="button" className="collapse-btn" aria-label={collapsed ? "Expandir la barra lateral" : "Contraer la barra lateral"} data-tip={collapsed ? "Expandir (Ctrl+B)" : "Contraer (Ctrl+B)"}
           data-tip-side={collapsed ? "right" : undefined} onClick={onToggle}>
           {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
         </button>
       </div>
-      {tip && (
-        <div className={`side-tip side-tip--${tip.side}`} role="tooltip" style={{ left: tip.x, top: tip.y }}>
-          {tip.text}
-        </div>
-      )}
+      {/* Portaled: inside the sidebar its layout rules would pull it into the flow. */}
+      {tip &&
+        createPortal(
+          <div ref={tipRef} className={`side-tip side-tip--${tip.side}`} role="tooltip" style={{ left: tip.x + tipShift, top: tip.y }}>
+            {tip.text}
+          </div>,
+          document.body,
+        )}
     </aside>
   );
 });
