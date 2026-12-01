@@ -24,7 +24,7 @@ mod replay;
 mod ring;
 mod segment;
 mod session;
-mod tools;
+pub(crate) mod tools;
 mod transcript;
 mod trim;
 mod trim_plan;
