@@ -1,6 +1,6 @@
 [package]
 name = "captiontool"
-version = "0.1.4"
+version = "0.1.5"
 description = "CaptionTool — dictation, captures, screen recording and clipboard history"
 edition = "2021"
 rust-version = "1.85"
