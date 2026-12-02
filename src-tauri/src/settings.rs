@@ -71,6 +71,9 @@ pub struct Transcription {
     pub language: String,
     /// `None` = system default input device. Otherwise the device name.
     pub mic_device: Option<String>,
+    /// Keep the microphone stream open while the app runs so dictation
+    /// starts instantly (wireless headsets otherwise wake up mid-word).
+    pub keep_mic_ready: bool,
     pub auto_copy: bool,
     pub auto_paste: bool,
     /// Transcribe in background chunks while recording.
@@ -88,6 +91,7 @@ impl Default for Transcription {
             groq_model: "whisper-large-v3-turbo".into(),
             language: "es".into(),
             mic_device: None,
+            keep_mic_ready: true,
             auto_copy: true,
             auto_paste: true,
             stream_chunks: true,

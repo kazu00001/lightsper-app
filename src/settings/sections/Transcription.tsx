@@ -93,6 +93,12 @@ export function TranscriptionSection() {
         <Field label="Micrófono" hint="El predeterminado del sistema o uno específico.">
           <DeviceSelect kind="input" label="Micrófono" value={t.micDevice} onChange={(micDevice) => set({ micDevice })} />
         </Field>
+        <Field
+          label="Micrófono siempre listo"
+          hint="Empieza a escuchar en el instante en que tocás el atajo, incluso con auriculares inalámbricos. Windows muestra el micrófono en uso; nada se guarda fuera del dictado."
+        >
+          <Toggle label="Micrófono siempre listo" checked={t.keepMicReady} onChange={(keepMicReady) => set({ keepMicReady })} />
+        </Field>
         <Field label="Probar el micrófono" hint="Graba 5 segundos sin transcribir y los borra.">
           <MicTest />
         </Field>
