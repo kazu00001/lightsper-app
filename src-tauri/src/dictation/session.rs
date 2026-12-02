@@ -375,6 +375,7 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
     let mut cut = 0usize;
     let mut uploader = cfg.stream_chunks.then(|| Uploader::spawn(app.clone(), cfg.clone()));
     let mut logged = false;
+    let mut logged_signal = false;
     let mut auto_stopped = false;
     let mut last_plan = Instant::now();
     let mut last_level = -1.0f32;
@@ -414,6 +415,12 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
             if let Some(t) = capture::first_sample_at() {
                 log::info!("latency: dictation hotkey->listening {}ms", t.saturating_duration_since(t0).as_millis());
                 logged = true;
+            }
+        }
+        if !logged_signal {
+            if let Some(t) = capture::first_signal_at() {
+                log::info!("latency: dictation hotkey->first non-zero audio {}ms", t.saturating_duration_since(t0).as_millis());
+                logged_signal = true;
             }
         }
         let lvl = dsp::level_from_peak(capture::take_peak());

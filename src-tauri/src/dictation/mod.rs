@@ -37,9 +37,20 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
         store::create_tables(&c)?;
         store::mark_interrupted(&c)?;
     }
-    // Warm the audio stack (device + WASAPI) off the main thread.
-    capture::prewarm(crate::settings::get(app).transcription.mic_device);
+    // Warm the audio stack (device + WASAPI) off the main thread, and keep
+    // the microphone ready when the setting is on.
+    {
+        let t = crate::settings::get(app).transcription;
+        capture::prewarm(t.mic_device.clone());
+        capture::set_keep_ready(t.keep_mic_ready, t.mic_device);
+    }
     paste::warm();
+    // Ready mode: reopen the stream if it died (sleep, default device change).
+    let a = app.clone();
+    std::thread::Builder::new().name("ct-mic-ready".into()).spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        capture::keep_alive(crate::settings::get(&a).transcription.mic_device);
+    })?;
     // 48 h retention: shortly after startup, then every hour.
     let a = app.clone();
     std::thread::Builder::new().name("ct-dictation-cleanup".into()).spawn(move || {
@@ -53,16 +64,21 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
             std::thread::sleep(std::time::Duration::from_secs(3600));
         }
     })?;
-    // Microphone changed in settings: drop the cached device/stream.
+    // Microphone or "siempre listo" changed in settings: drop the cached
+    // device/stream and apply the new mode.
     let mut rx = crate::settings::subscribe(app);
     tauri::async_runtime::spawn(async move {
-        let mut mic = rx.borrow().transcription.mic_device.clone();
+        let pick = |t: &crate::settings::Transcription| (t.mic_device.clone(), t.keep_mic_ready);
+        let mut cur = pick(&rx.borrow().transcription);
         while rx.changed().await.is_ok() {
-            let next = rx.borrow().transcription.mic_device.clone();
-            if next != mic {
-                mic = next.clone();
-                capture::reset();
-                capture::prewarm(next);
+            let next = pick(&rx.borrow().transcription);
+            if next != cur {
+                if next.0 != cur.0 {
+                    capture::reset();
+                    capture::prewarm(next.0.clone());
+                }
+                capture::set_keep_ready(next.1, next.0.clone());
+                cur = next;
             }
         }
     });

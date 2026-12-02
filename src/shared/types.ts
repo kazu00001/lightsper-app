@@ -15,6 +15,7 @@ export interface Settings {
     groqModel: "whisper-large-v3-turbo" | "whisper-large-v3";
     language: "es" | "en" | "pt" | "auto";
     micDevice: string | null;
+    keepMicReady: boolean;
     autoCopy: boolean;
     autoPaste: boolean;
     streamChunks: boolean;
