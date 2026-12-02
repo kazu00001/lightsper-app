@@ -11,6 +11,9 @@ body {
   cursor: crosshair;
 }
 
+/* Clicks reach the layer through the window region (Rust), not its pixels.
+   Never give it a background: changing it re-creates the canvas layer and
+   WebView2 flashes it white once. */
 .rf-draw.is-on {
   pointer-events: auto;
 }

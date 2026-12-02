@@ -2,12 +2,34 @@
 // focus and is excluded from the video (Rust side).
 
 import { emit } from "@tauri-apps/api/event";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { recording } from "../shared/api";
 import { on } from "../shared/rpc";
 import { formatDuration, IconButton } from "../shared/ui";
-import { IconClose, IconEraser, IconPause, IconPen, IconPhoto, IconPlay, IconStop } from "./icons";
-import { elapsedNow, EVENT_PEN, EVENT_STATE, recInternal, type RecState } from "./recApi";
+import type { Tool } from "../recframe/draw";
+import {
+  IconArrow,
+  IconClose,
+  IconEllipse,
+  IconEraser,
+  IconHighlighter,
+  IconPause,
+  IconPen,
+  IconPhoto,
+  IconPlay,
+  IconRect,
+  IconStop,
+  IconUndo,
+} from "./icons";
+import { elapsedNow, EVENT_PEN, EVENT_STATE, recInternal, type PenEvent, type RecState } from "./recApi";
+
+const TOOLBOX: { tool: Tool; label: string; Icon: () => ReactElement }[] = [
+  { tool: "pen", label: "Lápiz", Icon: IconPen },
+  { tool: "highlighter", label: "Resaltador", Icon: IconHighlighter },
+  { tool: "arrow", label: "Flecha", Icon: IconArrow },
+  { tool: "rect", label: "Recuadro", Icon: IconRect },
+  { tool: "ellipse", label: "Círculo", Icon: IconEllipse },
+];
 
 
 
@@ -27,6 +49,7 @@ export function RecBar() {
   const [now, setNow] = useState(() => performance.now());
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [pen, setPen] = useState(0);
+  const [tool, setTool] = useState<Tool>("pen");
   const [busy, setBusy] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
 
@@ -74,10 +97,13 @@ export function RecBar() {
     return () => window.clearTimeout(t);
   }, [confirmCancel]);
 
-  const sendPen = (index: number, clear = false) => void emit(EVENT_PEN, { color: cssVar(PEN_VARS[index]), clear }).catch(() => {});
+  const sendPen = (next: { index?: number; tool?: Tool; action?: PenEvent["action"] } = {}) => {
+    const ev: PenEvent = { tool: next.tool ?? tool, color: cssVar(PEN_VARS[next.index ?? pen]), action: next.action };
+    void emit(EVENT_PEN, ev).catch(() => {});
+  };
 
   useEffect(() => {
-    if (s.drawMode) sendPen(pen);
+    if (s.drawMode) sendPen();
   }, [s.drawMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const act = (name: string, fn: () => Promise<unknown>) => {
@@ -139,7 +165,28 @@ export function RecBar() {
             <IconPen />
           </IconButton>
           {s.drawMode && (
-            <div className="rb__pens" role="radiogroup" aria-label="Color del lápiz">
+            <div className="rb__tools" role="radiogroup" aria-label="Herramienta de dibujo">
+              {TOOLBOX.map(({ tool: t, label, Icon }) => (
+                <button
+                  key={t}
+                  type="button"
+                  role="radio"
+                  aria-checked={tool === t}
+                  aria-label={label}
+                  title={label}
+                  className={`rb__tool ${tool === t ? "is-on" : ""}`}
+                  onClick={() => {
+                    setTool(t);
+                    sendPen({ tool: t });
+                  }}
+                >
+                  <Icon />
+                </button>
+              ))}
+            </div>
+          )}
+          {s.drawMode && (
+            <div className="rb__pens" role="radiogroup" aria-label="Color">
               {PEN_VARS.map((v, i) => (
                 <button
                   key={v}
@@ -151,11 +198,14 @@ export function RecBar() {
                   style={{ background: `var(${v})` }}
                   onClick={() => {
                     setPen(i);
-                    sendPen(i);
+                    sendPen({ index: i });
                   }}
                 />
               ))}
-              <IconButton label="Borrar dibujos" size="s" onClick={() => sendPen(pen, true)}>
+              <IconButton label="Deshacer" size="s" onClick={() => sendPen({ action: "undo" })}>
+                <IconUndo />
+              </IconButton>
+              <IconButton label="Borrar dibujos" size="s" onClick={() => sendPen({ action: "clear" })}>
                 <IconEraser />
               </IconButton>
             </div>

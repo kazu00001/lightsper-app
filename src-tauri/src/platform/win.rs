@@ -511,8 +511,16 @@ pub fn set_window_region<R: Runtime>(w: &WebviewWindow<R>, r: super::Region) {
                 Some(o)
             }
         };
-        // On success the system owns the region.
-        let _ = SetWindowRgn(h(hwnd), rgn, true);
+        // On success the system owns the region; on failure we still do.
+        // No redraw: it erases WebView2's child window to white, which stays
+        // visible until the page paints a new frame (a white flash). The
+        // content is composited, so nothing needs repainting.
+        if SetWindowRgn(h(hwnd), rgn, false) == 0 {
+            log::warn!("SetWindowRgn({r:?}) failed: {:?}", GetLastError());
+            if let Some(g) = rgn {
+                let _ = DeleteObject(g.into());
+            }
+        }
     }
 }
 

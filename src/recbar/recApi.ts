@@ -4,6 +4,7 @@
 
 import { call } from "../shared/rpc";
 import type { RecordingState, Rect } from "../shared/types";
+import type { Tool } from "../recframe/draw";
 
 /** `RecordingState` plus the fields the Rust module adds for its own windows. */
 export interface RecState extends RecordingState {
@@ -33,8 +34,14 @@ export const recInternal = {
 
 export const EVENT_STATE = "recording:state";
 export const EVENT_FRAME = "recording:frame";
-/** recbar → recframe: pen color / clear drawings. */
+/** recbar → recframe: selected tool and color, plus one-shot actions. */
 export const EVENT_PEN = "recording:pen";
+
+export interface PenEvent {
+  tool: Tool;
+  color: string;
+  action?: "clear" | "undo";
+}
 
 /** Elapsed ms to show now, from a state received at `receivedAt`. */
 export function elapsedNow(s: Pick<RecState, "phase" | "elapsedMs" | "ticking">, receivedAt: number, now: number): number {

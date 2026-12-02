@@ -24,6 +24,9 @@ pub const EVENT_FRAME: &str = "recording:frame";
 
 /// Bar content size in CSS px, reported by the page (`barSize`).
 static BAR_SIZE: Mutex<(f64, f64)> = Mutex::new((372.0, 52.0));
+/// Where the bar window is (physical virtual-desktop px), for the hole the
+/// interactive frame leaves over it.
+static BAR_RECT: Mutex<Option<Rect>> = Mutex::new(None);
 static DRAW: AtomicBool = AtomicBool::new(false);
 static DRAGGING: AtomicBool = AtomicBool::new(false);
 /// Border band around the area, CSS px (matches the grips in frame.css).
@@ -99,9 +102,17 @@ pub fn show(app: &AppHandle, monitor: &MonitorInfo, area: Rect, full_screen: boo
 
 /// Clickable/visible part of the frame window, relative to the monitor it
 /// covers. `px` is device px per CSS px (monitor scale × text size).
-pub fn frame_region(area: Rect, monitor: Rect, px: f64, full_screen: bool, interactive: bool) -> Region {
+pub fn frame_region(area: Rect, monitor: Rect, px: f64, full_screen: bool, interactive: bool, bar: Option<Rect>) -> Region {
     if interactive {
-        return Region::Full;
+        // The whole window, minus a hole over the bar: overlapping topmost
+        // windows do not reliably keep the bar on top, a hole always works.
+        return match bar {
+            Some(b) if b.w > 0 && b.h > 0 => Region::Ring {
+                outer: Rect::new(0, 0, monitor.w, monitor.h),
+                inner: Rect::new(b.x - monitor.x, b.y - monitor.y, b.w, b.h),
+            },
+            _ => Region::Full,
+        };
     }
     if full_screen {
         return Region::Empty;
@@ -115,16 +126,28 @@ pub fn frame_region(area: Rect, monitor: Rect, px: f64, full_screen: bool, inter
     }
 }
 
-fn apply_region(w: &WebviewWindow) {
-    let region = match frame_info().filter(|i| i.visible) {
+fn current_region() -> Region {
+    match frame_info().filter(|i| i.visible) {
         Some(i) => {
             let px = i.scale * platform::text_scale();
             let interactive = DRAW.load(Ordering::Relaxed) || DRAGGING.load(Ordering::Relaxed);
-            frame_region(i.rect, i.monitor, px, i.full_screen, interactive)
+            frame_region(i.rect, i.monitor, px, i.full_screen, interactive, *BAR_RECT.lock())
         }
         None => Region::Empty,
-    };
-    platform::set_window_region(w, region);
+    }
+}
+
+/// Set the frame's region on the window's own (main) thread. Callers run on
+/// RPC and session threads; calling `SetWindowRgn` from there left the old
+/// ring in place (the pen then clicked through to the desktop). The region is
+/// computed when the closure runs, so queued updates always end on the latest
+/// state.
+fn apply_region(w: &WebviewWindow) {
+    let w2 = w.clone();
+    let queued = w.run_on_main_thread(move || platform::set_window_region(&w2, current_region()));
+    if queued.is_err() {
+        platform::set_window_region(w, current_region());
+    }
 }
 
 fn place_bar(app: &AppHandle, monitor: &MonitorInfo, area: Rect) {
@@ -132,7 +155,13 @@ fn place_bar(app: &AppHandle, monitor: &MonitorInfo, area: Rect) {
     let (lw, lh) = *BAR_SIZE.lock();
     let size = (platform::web_px(lw, monitor.scale), platform::web_px(lh, monitor.scale));
     let (x, y) = super::logic::place_bar(area, monitor.work, size, (10.0 * monitor.scale) as i32);
-    platform::set_window_rect(&w, Rect::new(x, y, size.0, size.1));
+    let r = Rect::new(x, y, size.0, size.1);
+    platform::set_window_rect(&w, r);
+    *BAR_RECT.lock() = Some(r);
+    // The bar grows when the tools show: move the frame's hole with it.
+    if let Some(f) = win(app, FRAME) {
+        apply_region(&f);
+    }
 }
 
 /// The bar's content changed size (logical px).
@@ -157,7 +186,9 @@ pub fn hide(app: &AppHandle) {
     }
     for l in [BAR, FRAME] {
         if let Some(w) = win(app, l) {
+            let t = std::time::Instant::now();
             crate::platform::hide_window(&w);
+            log::info!("latency: recording hide {l} in {} ms", t.elapsed().as_millis());
         }
     }
     if let Some(w) = win(app, FRAME) {
@@ -198,7 +229,7 @@ mod tests {
     #[test]
     fn idle_frame_is_a_ring_around_the_area_in_window_coordinates() {
         let area = Rect::new(-1820, 1110, 400, 300);
-        let r = frame_region(area, MON, 1.0, false, false);
+        let r = frame_region(area, MON, 1.0, false, false, None);
         assert_eq!(
             r,
             Region::Ring {
@@ -211,7 +242,7 @@ mod tests {
     #[test]
     fn ring_band_follows_the_web_scale() {
         let area = Rect::new(-1820, 1110, 400, 300);
-        let Region::Ring { outer, inner } = frame_region(area, MON, 1.1, false, false) else {
+        let Region::Ring { outer, inner } = frame_region(area, MON, 1.1, false, false, None) else {
             panic!("expected a ring");
         };
         assert_eq!(outer.x, 100 - 18); // ceil(16 × 1.1)
@@ -221,12 +252,24 @@ mod tests {
     #[test]
     fn drawing_or_dragging_takes_the_whole_window() {
         let area = Rect::new(-1820, 1110, 400, 300);
-        assert_eq!(frame_region(area, MON, 1.0, false, true), Region::Full);
-        assert_eq!(frame_region(area, MON, 1.0, true, true), Region::Full);
+        assert_eq!(frame_region(area, MON, 1.0, false, true, None), Region::Full);
+        assert_eq!(frame_region(area, MON, 1.0, true, true, None), Region::Full);
+    }
+
+    #[test]
+    fn drawing_leaves_a_hole_over_the_bar() {
+        // MON starts at (-1920, 1010); the bar sits at (-1500, 1900).
+        let area = Rect::new(-1820, 1110, 400, 300);
+        let bar = Rect::new(-1500, 1900, 300, 50);
+        assert_eq!(
+            frame_region(area, MON, 1.0, false, true, Some(bar)),
+            Region::Ring { outer: Rect::new(0, 0, 1920, 1080), inner: Rect::new(420, 890, 300, 50) }
+        );
+        assert_eq!(frame_region(area, MON, 1.0, true, true, Some(bar)), frame_region(area, MON, 1.0, false, true, Some(bar)));
     }
 
     #[test]
     fn full_screen_frame_lets_every_click_through() {
-        assert_eq!(frame_region(MON, MON, 1.0, true, false), Region::Empty);
+        assert_eq!(frame_region(MON, MON, 1.0, true, false, Some(Rect::new(-1500, 1900, 300, 50))), Region::Empty);
     }
 }

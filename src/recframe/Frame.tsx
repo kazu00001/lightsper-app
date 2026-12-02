@@ -7,7 +7,8 @@ import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 
 import { recording } from "../shared/api";
 import { on } from "../shared/rpc";
 import type { Rect } from "../shared/types";
-import { EVENT_FRAME, EVENT_PEN, recInternal, type FrameInfo } from "../recbar/recApi";
+import { EVENT_FRAME, EVENT_PEN, recInternal, type FrameInfo, type PenEvent } from "../recbar/recApi";
+import { addPoint, paint, startShape, undo, type Shape, type Tool } from "./draw";
 import { dragRect, MIN_AREA, toCss, toPhysical, type Handle } from "./geometry";
 
 const HANDLES: Exclude<Handle, "move">[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
@@ -24,8 +25,9 @@ export function Frame() {
   const [local, setLocal] = useState<Rect | null>(null);
   const drag = useRef<Drag | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const penColor = useRef<string>("currentColor");
-  const drawing = useRef<{ x: number; y: number } | null>(null);
+  const pen = useRef<{ tool: Tool; color: string }>({ tool: "pen", color: "#ff4d3d" });
+  const shapes = useRef<Shape[]>([]);
+  const drawing = useRef<Shape | null>(null);
 
   useEffect(() => {
     void recInternal
@@ -36,9 +38,11 @@ export function Frame() {
       setInfo(i);
       if (!drag.current) setLocal(null);
     });
-    const offPen = on<{ color: string; clear: boolean }>(EVENT_PEN, (p) => {
-      penColor.current = p.color;
-      if (p.clear) clearCanvas();
+    const offPen = on<PenEvent>(EVENT_PEN, (p) => {
+      pen.current = { tool: p.tool, color: p.color };
+      if (p.action === "clear") shapes.current = [];
+      if (p.action === "undo") shapes.current = undo(shapes.current);
+      if (p.action) redraw();
     });
     return () => {
       offFrame();
@@ -46,15 +50,23 @@ export function Frame() {
     };
   }, []);
 
-  const clearCanvas = () => {
+  const redraw = () => {
     const c = canvas.current;
-    c?.getContext("2d")?.clearRect(0, 0, c.width, c.height);
+    const ctx = c?.getContext("2d");
+    if (!c || !ctx) return;
+    ctx.clearRect(0, 0, c.width, c.height);
+    const dpr = window.devicePixelRatio || 1;
+    for (const shape of shapes.current) paint(ctx, shape, dpr);
+    if (drawing.current) paint(ctx, drawing.current, dpr);
   };
 
   // Leaving draw mode wipes the drawings.
   useEffect(() => {
-    if (!info?.drawMode) clearCanvas();
-  }, [info?.drawMode]);
+    if (info?.drawMode) return;
+    shapes.current = [];
+    drawing.current = null;
+    redraw();
+  }, [info?.drawMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const area = info ? (local ?? toCss(info.rect, info.monitor, window.devicePixelRatio || info.scale)) : null;
 
@@ -68,6 +80,7 @@ export function Frame() {
     if (c.width !== w || c.height !== h) {
       c.width = w;
       c.height = h;
+      redraw();
     }
   }, [area?.w, area?.h]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -115,28 +128,21 @@ export function Frame() {
     return { x: (e.clientX - r.left) * dpr, y: (e.clientY - r.top) * dpr };
   };
   const onDrawDown = (e: RPointerEvent) => {
-    if (!info.drawMode) return;
+    if (!info.drawMode || e.button !== 0) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    drawing.current = point(e);
+    drawing.current = startShape(pen.current.tool, pen.current.color, point(e));
+    redraw();
   };
   const onDrawMove = (e: RPointerEvent) => {
-    const from = drawing.current;
-    const ctx = canvas.current?.getContext("2d");
-    if (!from || !ctx) return;
-    const to = point(e);
-    const dpr = window.devicePixelRatio || 1;
-    ctx.strokeStyle = penColor.current;
-    ctx.lineWidth = 4 * dpr;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(from.x, from.y);
-    ctx.lineTo(to.x, to.y);
-    ctx.stroke();
-    drawing.current = to;
+    if (!drawing.current) return;
+    drawing.current = addPoint(drawing.current, point(e));
+    redraw();
   };
   const onDrawUp = () => {
+    if (!drawing.current) return;
+    shapes.current = [...shapes.current, drawing.current];
     drawing.current = null;
+    redraw();
   };
 
   const style = { left: area.x, top: area.y, width: area.w, height: area.h };
