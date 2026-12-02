@@ -46,6 +46,38 @@ export const IconEraser = () => (
   </svg>
 );
 
+export const IconHighlighter = () => (
+  <svg {...base} aria-hidden>
+    <path d="M7 13.5l-1.6 1.6h-2l1.9-1.9M6.6 11.9l2.5 2.5M6.6 11.9l6.9-7.6a1.7 1.7 0 0 1 2.4 0l.2.2a1.7 1.7 0 0 1 0 2.4l-7 7.5" />
+    <path d="M10 17h6.5" />
+  </svg>
+);
+
+export const IconArrow = () => (
+  <svg {...base} aria-hidden>
+    <path d="M4.5 15.5l11-11M8.5 4.5h7v7" />
+  </svg>
+);
+
+export const IconRect = () => (
+  <svg {...base} aria-hidden>
+    <rect x="3.5" y="5" width="13" height="10" rx="1.5" />
+  </svg>
+);
+
+export const IconEllipse = () => (
+  <svg {...base} aria-hidden>
+    <ellipse cx="10" cy="10" rx="6.8" ry="5.5" />
+  </svg>
+);
+
+export const IconUndo = () => (
+  <svg {...base} aria-hidden>
+    <path d="M7.5 5L4 8.5 7.5 12" />
+    <path d="M4 8.5h7.5a4.3 4.3 0 0 1 0 8.6H9" />
+  </svg>
+);
+
 export const IconFolder = () => (
   <svg {...base} aria-hidden>
     <path d="M3 6.2c0-.9.7-1.7 1.7-1.7h3.2l1.6 1.8h5.8c.9 0 1.7.8 1.7 1.7v6.3c0 .9-.8 1.7-1.7 1.7H4.7c-1 0-1.7-.8-1.7-1.7z" />

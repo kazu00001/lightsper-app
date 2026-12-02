@@ -242,6 +242,46 @@
   transition-duration: 60ms;
 }
 
+.rb__tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--key-bg, rgba(127, 127, 127, 0.12));
+}
+.rb__tool {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted, var(--text));
+  cursor: pointer;
+  animation: rb-in 140ms var(--ease-out) backwards;
+  transition: background 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+.rb__tool svg {
+  width: 16px;
+  height: 16px;
+}
+.rb__tool:hover:not(.is-on) {
+  background: var(--key-border);
+  color: var(--text);
+}
+.rb__tool.is-on {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--key-border);
+}
+.rb__tool:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .rb__pens {
   display: inline-flex;
   align-items: center;
