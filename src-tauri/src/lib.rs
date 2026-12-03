@@ -5,6 +5,7 @@
 //! through the signatures defined in `src/stubs/*.rs`; each can be swapped for
 //! its stub with `--no-default-features --features <others>`.
 
+pub mod autostart;
 pub mod busy;
 pub mod db;
 pub mod error;
@@ -55,12 +56,18 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 /// Windows whose close button hides them (they stay prewarmed).
 const HIDE_ON_CLOSE: [&str; 2] = ["settings", "recorder"];
 
+/// Arguments of the Windows Run entry: start in the tray.
+const AUTOSTART_ARGS: [&str; 1] = ["--hidden"];
+
 pub fn apply_autostart(app: &AppHandle, enabled: bool) -> error::AppResult<()> {
     let al = app.autolaunch();
     let current = al.is_enabled().unwrap_or(false);
     if current != enabled {
         let r = if enabled { al.enable() } else { al.disable() };
         r.map_err(|e| error::AppError::new("autostart", "No se pudo cambiar el inicio automático").with_detail(e.to_string()))?;
+    }
+    if enabled {
+        autostart::repair(&app.package_info().name, &AUTOSTART_ARGS);
     }
     Ok(())
 }
@@ -194,7 +201,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             winmgr::open_settings(app, None);
         }))
-        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(AUTOSTART_ARGS.to_vec())))
         .plugin(hotkeys::plugin())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())

@@ -54,6 +54,12 @@ pub fn set_tool_window<R: Runtime>(_w: &WebviewWindow<R>) {}
 pub fn text_scale() -> f64 {
     1.0
 }
+pub fn run_entry(_name: &str) -> Option<String> {
+    None
+}
+pub fn set_run_entry(_name: &str, _command: &str) -> anyhow::Result<()> {
+    Ok(())
+}
 pub fn set_window_region<R: Runtime>(w: &WebviewWindow<R>, r: super::Region) {
     let _ = w.set_ignore_cursor_events(!matches!(r, super::Region::Full));
 }

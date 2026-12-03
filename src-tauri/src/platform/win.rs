@@ -491,6 +491,55 @@ pub fn text_scale() -> f64 {
     super::text_scale_from_percent(value)
 }
 
+const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+
+/// Command of the HKCU Run entry `name` (start with Windows), if any.
+pub fn run_entry(name: &str) -> Option<String> {
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+    let key = wide(RUN_KEY);
+    let name = wide(name);
+    let mut buf = vec![0u16; 2048];
+    let mut size = (buf.len() * 2) as u32;
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(key.as_ptr()),
+            PCWSTR(name.as_ptr()),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as *mut c_void),
+            Some(&mut size),
+        )
+    };
+    if r != ERROR_SUCCESS {
+        return None;
+    }
+    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Some(String::from_utf16_lossy(&buf[..len]))
+}
+
+/// Set the HKCU Run entry `name` to `command`.
+pub fn set_run_entry(name: &str, command: &str) -> Result<()> {
+    use windows::Win32::System::Registry::{RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
+    let key = wide(RUN_KEY);
+    let name = wide(name);
+    let data = wide(command);
+    let r = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(key.as_ptr()),
+            PCWSTR(name.as_ptr()),
+            REG_SZ.0,
+            Some(data.as_ptr() as *const c_void),
+            (data.len() * 2) as u32,
+        )
+    };
+    if r != ERROR_SUCCESS {
+        bail!("RegSetKeyValueW failed: {}", r.0);
+    }
+    Ok(())
+}
+
 /// Clip a window to `r`: outside it the window is neither drawn nor clickable.
 /// Unlike `set_ignore_cursor_events`, this never touches tao's window flags,
 /// so it cannot hide a window shown with `show_no_activate`.
