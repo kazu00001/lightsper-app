@@ -3,6 +3,7 @@ name = "captiontool"
 version = "0.1.6"
 description = "CaptionTool — dictation, captures, screen recording and clipboard history"
 edition = "2021"
+license = "MIT"
 rust-version = "1.85"
 
 [lib]
