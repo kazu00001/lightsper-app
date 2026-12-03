@@ -77,7 +77,11 @@ writeFileSync(latestPath, JSON.stringify(latest, null, 2) + "\n");
 const stable = join(nsisDir, `${conf.productName}-setup.exe`);
 copyFileSync(exe, stable);
 const title = `${conf.productName} ${version}`;
-run("gh", ["release", "create", tag, exe, sig, stable, latestPath, "--repo", RELEASES_REPO, "--title", title, "--notes", notes || title]);
+// SignPath Foundation requires this credit on the download page.
+const signingCredit =
+  "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).";
+const releaseNotes = `${notes || title}\n\n---\n${signingCredit}`;
+run("gh", ["release", "create", tag, exe, sig, stable, latestPath, "--repo", RELEASES_REPO, "--title", title, "--notes", releaseNotes]);
 
 // 4. Record the bump in the code repo.
 run("git", ["add", "package.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock", "src-tauri/tauri.conf.json"]);
