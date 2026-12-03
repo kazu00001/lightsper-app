@@ -105,3 +105,12 @@ The app identifier keeps its original name (`com.captiontool.app`) so existing i
 <p align="center">
   <img src="docs/assets/logo.png" alt="" width="48">
 </p>
+
+## Code signing
+
+Windows builds come from [`.github/workflows/build.yml`](.github/workflows/build.yml).
+See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for who approves signing and what data the app sends.
+
+## License
+
+[MIT](LICENSE)
