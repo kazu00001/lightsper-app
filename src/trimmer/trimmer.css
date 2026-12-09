@@ -77,7 +77,7 @@
   animation: tr-rise var(--dur-slow) var(--ease-out) both;
 }
 
-/* Loading and error states in the well: a lamp or spinner, a title, a hint. */
+/* Loading and error states in the well: a spinner or an error, then a hint. */
 .tr__state {
   display: grid;
   justify-items: center;
@@ -91,6 +91,10 @@
   color: var(--text);
   font-size: var(--fs-m);
   font-weight: 600;
+}
+/* "Could not open" reads as an error, in the same red as the row errors. */
+.tr__state .tr__error {
+  color: var(--danger);
 }
 .tr__state-hint {
   margin: 0;
@@ -170,6 +174,16 @@
   min-width: 0;
 }
 
+/* With the optional GIF button the last row may not fit a narrow window: the
+   two actions then wrap to a line of their own, still on the right. */
+.tr__row--gif {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.tr__row--gif > .tr__gif {
+  margin-left: auto;
+}
+
 /* Timer readout. */
 .tr__time {
   flex: none;
@@ -183,7 +197,9 @@
   white-space: nowrap;
 }
 
-.tr__time span {
+/* The total; a direct child only, so the digit cells inside keep the
+   current time's color and size. */
+.tr__time > span {
   color: var(--text-3);
   font-size: 17px;
   font-weight: 600;
@@ -376,13 +392,6 @@
   from {
     opacity: 0;
     transform: scale(0.8);
-  }
-}
-/* A small lamp lighting: its glow eases up from dark. */
-@keyframes tr-lamp-on {
-  from {
-    opacity: 0.35;
-    box-shadow: none;
   }
 }
 

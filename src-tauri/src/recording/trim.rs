@@ -28,7 +28,7 @@ pub fn probe_path(ffprobe: &Path, path: &Path) -> Option<ProbeInfo> {
     trim_plan::parse_probe(&out)
 }
 
-fn not_ready() -> AppError {
+pub(super) fn not_ready() -> AppError {
     AppError::new(
         "tools_missing",
         "El grabador de video todavía se está preparando. Probá en unos segundos.",
@@ -126,22 +126,25 @@ pub async fn trim(app: &AppHandle, path: PathBuf, start: f64, end: f64) -> AppRe
             Plan::CopyHead { end } => (0.0, end),
             Plan::Reencode { start, end } => (start, end),
         };
-        let item = finish::add_to_history(
-            &app,
-            &tools.ffmpeg,
-            &out,
-            (info.width, info.height),
-            ((e - s) * 1000.0) as u64,
-            info.has_audio,
-        );
-        // "Guardar: guarda solo ese tramo, con su transcripción si tiene audio".
-        // Only when "Voz de los videos" is on: it sends the audio to Groq.
-        if info.has_audio && crate::settings::get(&app).clipboard.transcribe_video_voice {
-            let (app2, ffmpeg, out2) = (app.clone(), tools.ffmpeg.clone(), out.clone());
-            std::thread::spawn(move || {
-                finish::transcript(&app2, &ffmpeg, &out2, &item.id, &out2, seq)
-            });
-        }
+        // The history entry renders a thumbnail (an ffmpeg run): do it, and the
+        // transcript that needs its id, in the background, so the page shows
+        // the result as the "Video copiado" toast appears.
+        let (ffmpeg, out2) = (tools.ffmpeg.clone(), out.clone());
+        std::thread::spawn(move || {
+            let item = finish::add_to_history(
+                &app,
+                &ffmpeg,
+                &out2,
+                (info.width, info.height),
+                ((e - s) * 1000.0) as u64,
+                info.has_audio,
+            );
+            // "Guardar: guarda solo ese tramo, con su transcripción si tiene audio".
+            // Only when "Voz de los videos" is on: it sends the audio to Groq.
+            if info.has_audio && crate::settings::get(&app).clipboard.transcribe_video_voice {
+                finish::transcript(&app, &ffmpeg, &out2, &item.id, &out2, seq);
+            }
+        });
         Ok(out)
     })
     .await

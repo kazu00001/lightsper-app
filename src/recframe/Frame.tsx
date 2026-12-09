@@ -12,6 +12,8 @@ import { addPoint, paint, startShape, undo, type Shape, type Tool } from "./draw
 import { dragRect, MIN_AREA, toCss, toPhysical, type Handle } from "./geometry";
 
 const HANDLES: Exclude<Handle, "move">[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
+/** CSS px the size readout needs above the area (20 px gap + its height). */
+const SIZE_ROOM = 46;
 
 interface Drag {
   handle: Handle;
@@ -70,10 +72,13 @@ export function Frame() {
 
   const area = info ? (local ?? toCss(info.rect, info.monitor, window.devicePixelRatio || info.scale)) : null;
 
-  // Keep the canvas backing store in device pixels.
+  // Keep the canvas backing store in device pixels. The canvas unmounts while
+  // the frame is hidden, so every show sizes the fresh one, even when the area
+  // is the same as last time. A grip drag only changes the CSS size; the store
+  // is sized once when the drag settles (no drawing happens while dragging).
   useEffect(() => {
     const c = canvas.current;
-    if (!c || !area) return;
+    if (!c || !area || local) return;
     const dpr = window.devicePixelRatio || 1;
     const w = Math.round(area.w * dpr);
     const h = Math.round(area.h * dpr);
@@ -82,7 +87,7 @@ export function Frame() {
       c.height = h;
       redraw();
     }
-  }, [area?.w, area?.h]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [area?.w, area?.h, info?.visible, local === null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!info || !info.visible || !area) return null;
 
@@ -167,8 +172,10 @@ export function Frame() {
           {HANDLES.map((h) => (
             <span key={h} className={`rf-grip rf-grip--${h}`} {...grip(h)} />
           ))}
+          {/* Above the area: the recording bar sits below it, where the frame
+              leaves a hole. Below only at the top of the screen. */}
           {local && (
-            <span className="rf-size">
+            <span className={`rf-size ${area.y < SIZE_ROOM ? "rf-size--below" : ""}`}>
               {Math.round(local.w * px)} × {Math.round(local.h * px)}
             </span>
           )}

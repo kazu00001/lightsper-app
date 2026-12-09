@@ -474,6 +474,11 @@ pub fn move_area(app: &AppHandle, rect: Rect) {
     }
     let next = clamp_area(rect, s.monitor.rect);
     if next == s.rect {
+        // A grip drag that ends on the same area (jitter, back to the start,
+        // clamped at the edge): the page still waits for a frame event to
+        // leave its dragging state.
+        drop(g);
+        ui::refresh_frame(app);
         return;
     }
     s.rect = next;

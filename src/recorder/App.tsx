@@ -14,6 +14,7 @@ import { playSound, warmUpSounds } from "../shared/sounds";
 import type { DictationPhase, DictationState, PendingAudio } from "../shared/types";
 import { Button, ConfirmButton, formatDuration, formatWhen, IconButton, SaveIndicator, Spinner, type SaveState } from "../shared/ui";
 import { dictInternal, EV, type RecorderTab } from "../dictation/api";
+import { Digits } from "../recbar/Digits";
 import { elapsedNow, soundFor } from "../dictation/logic";
 import { canSave, fileName, isMediaPath, MEDIA_EXTS } from "./logic";
 import "./recorder.css";
@@ -167,7 +168,10 @@ function RecordTab({ st, receivedAt, level, onRecordingStart }: { st: DictationS
       <section className="rec-live" data-phase={st.phase}>
         <div className="rec-live__time">
           <i className="rec-live__dot" />
-          {formatDuration(elapsed)}
+          {/* One flex item: the row's gap would split the digit cells. */}
+          <span className="rec-live__clock">
+            <Digits text={formatDuration(elapsed)} />
+          </span>
           {/* Always mounted: they slide open and closed instead of popping in. */}
           <span className="rec-tag" data-on={st.phase === "paused"}>
             En pausa
@@ -258,7 +262,7 @@ function FileTab() {
   const run = useCallback(async (path: string) => {
     if (workingRef.current) return;
     if (!isMediaPath(path)) {
-      setError("Ese archivo no es un audio o video compatible. Probá con wav, mp3, ogg, flac, webm o m4a.");
+      setError("Ese archivo no es un audio o video compatible. Probá con mp3, wav, m4a, mp4 o mov.");
       return;
     }
     workingRef.current = true;
@@ -315,8 +319,8 @@ function FileTab() {
         ) : (
           <>
             <FileAudio size={34} strokeWidth={1.6} />
-            <p>Arrastrá un audio acá o elegí uno</p>
-            <span className="rec-hint">wav, mp3, ogg, flac, webm, m4a y otros</span>
+            <p>Arrastrá un audio o un video acá, o elegí uno</p>
+            <span className="rec-hint">mp3, wav, m4a, mp4, mov y otros</span>
             <Button variant="primary" icon={<Upload size={15} />} onClick={() => void pick()}>
               Elegir archivo
             </Button>

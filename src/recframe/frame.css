@@ -172,10 +172,12 @@ body {
   opacity: 0.7;
 }
 
+/* Size readout while resizing: above the area, clear of the move pill
+   (the recording bar sits below the area and hides anything there). */
 .rf-size {
   position: absolute;
   left: 0;
-  top: calc(100% + 8px);
+  bottom: calc(100% + 20px);
   padding: 1px 8px;
   border-radius: var(--r-xs);
   background: var(--well);
@@ -189,10 +191,49 @@ body {
   white-space: nowrap;
   animation: rf-size-in 120ms var(--ease-out) backwards;
 }
+/* No room above (area at the top of the screen): below, as before. */
+.rf-size--below {
+  bottom: auto;
+  top: calc(100% + 8px);
+}
 @keyframes rf-size-in {
   from {
     opacity: 0;
     transform: translateY(-3px);
+  }
+}
+
+/* Optional click rings (`recframe.html?clicks`): a press inside the recorded
+   area grows a ring that fades. This overlay is recorded and lets every click
+   through. Transform and opacity only; 560 ms matches RING_MS in rings.ts. */
+.rf-click {
+  position: fixed;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border: 3px solid var(--accent);
+  border-radius: 50%;
+  background: var(--accent-soft);
+  /* A dark hairline on both sides keeps the amber readable on white pages. */
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.28),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+  animation: rf-click 560ms var(--ease-out) forwards;
+}
+@keyframes rf-click {
+  from {
+    opacity: 1;
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+@keyframes rf-click-fade {
+  to {
+    opacity: 0;
   }
 }
 
@@ -203,5 +244,8 @@ body {
   }
   .rf-size {
     animation-name: rf-fade;
+  }
+  .rf-click {
+    animation-name: rf-click-fade;
   }
 }
