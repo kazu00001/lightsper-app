@@ -1,0 +1,574 @@
+/* "What's new" card. One feature at a time: a lit drawing of the screen it
+   changes, then the words. Only theme tokens, so every theme works. */
+
+.wn-card {
+  position: relative;
+  width: min(420px, 100%);
+  padding: 10px 10px 16px;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--r-xl);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.07), 0 6px 18px rgba(12, 7, 3, 0.45);
+}
+
+/* Top-left, over the drawing. */
+.wn-close {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  z-index: 2;
+  background: color-mix(in srgb, var(--panel) 72%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+/* ------------------------------------------------------------ drawing ---- */
+
+.wn-art {
+  position: relative;
+  height: 212px;
+  overflow: hidden;
+  border-radius: var(--r-l);
+  background:
+    radial-gradient(120% 90% at 18% 10%, color-mix(in srgb, var(--accent) 42%, transparent), transparent 62%),
+    radial-gradient(90% 80% at 92% 100%, color-mix(in srgb, var(--accent-2) 30%, transparent), transparent 60%),
+    linear-gradient(165deg, var(--surface-2), var(--well));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line-strong) 60%, transparent);
+}
+.wn-art__inner {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 18px 24px;
+}
+
+.wn-mock {
+  display: grid;
+  gap: 9px;
+  width: 252px;
+  padding: 13px 14px;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--r-m);
+  background: var(--panel);
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  box-shadow: 0 10px 24px rgba(12, 7, 3, 0.35);
+}
+.wn-mock--center {
+  justify-items: center;
+  text-align: center;
+}
+.wn-mock--screen,
+.wn-mock--doc {
+  width: 268px;
+  min-height: 96px;
+  align-content: start;
+}
+.wn-framed {
+  outline: 2px dashed color-mix(in srgb, var(--st-recording) 70%, transparent);
+  outline-offset: 4px;
+}
+
+.wn-stack {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+.wn-stack--end {
+  align-self: end;
+}
+
+.wn-line {
+  display: block;
+  height: 7px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--text-3) 32%, transparent);
+}
+.wn-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+.wn-row > span:not(.wn-line):not(.wn-switch):not(.wn-chip) {
+  flex: 1;
+}
+.wn-list .wn-row {
+  justify-content: flex-start;
+  padding: 6px 8px;
+  border-radius: var(--r-s);
+  background: var(--well);
+}
+.wn-list .wn-row .wn-line {
+  flex: none;
+}
+.wn-list .wn-row:has(.wn-switch, .wn-chip) {
+  justify-content: space-between;
+}
+.wn-hidden {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+.wn-strong {
+  color: var(--text);
+  font-weight: 700;
+}
+.wn-dim {
+  color: var(--text-3);
+}
+.wn-accent {
+  color: var(--accent);
+}
+.wn-ok {
+  color: var(--st-ready);
+}
+.wn-big {
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1;
+}
+
+.wn-typed {
+  margin: 4px 0 0;
+  color: var(--text);
+  font-size: var(--fs-m);
+}
+.wn-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--accent);
+  animation: wn-blink 1s steps(1) infinite;
+}
+
+.wn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--panel-border);
+  border-radius: 99px;
+  background: var(--panel);
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  box-shadow: 0 8px 18px rgba(12, 7, 3, 0.4);
+}
+.wn-pill b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.wn-pill--rec {
+  border-color: color-mix(in srgb, var(--st-recording) 45%, var(--panel-border));
+}
+.wn-rec-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--st-recording);
+  box-shadow: 0 0 10px var(--st-recording);
+}
+
+.wn-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+}
+.wn-bars span {
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.wn-bars span[data-on="false"] {
+  background: color-mix(in srgb, var(--text-3) 30%, transparent);
+}
+.wn-meter .wn-bars {
+  width: 100%;
+  justify-content: space-between;
+  height: 26px;
+}
+.wn-meter .wn-bars span {
+  width: 8px;
+}
+
+.wn-progress {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--well);
+  overflow: hidden;
+}
+.wn-progress::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--p);
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent-2), var(--accent));
+}
+
+.wn-ink {
+  position: absolute;
+  inset: 16px 14px auto;
+  width: calc(100% - 28px);
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.wn-mock--screen {
+  position: relative;
+}
+
+.wn-tools {
+  display: inline-flex;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--panel-border);
+  border-radius: 99px;
+  background: var(--panel);
+  color: var(--text-2);
+  box-shadow: 0 8px 18px rgba(12, 7, 3, 0.4);
+}
+.wn-tools span {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+.wn-tools span[data-on="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.wn-select {
+  position: relative;
+  width: 230px;
+  height: 104px;
+  border: 2px dashed var(--accent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.wn-select i {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.wn-select i:nth-child(1) { top: -5px; left: -5px; }
+.wn-select i:nth-child(2) { top: -5px; right: -5px; }
+.wn-select i:nth-child(3) { bottom: -5px; left: -5px; }
+.wn-select i:nth-child(4) { bottom: -5px; right: -5px; }
+.wn-select .wn-chip {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+
+.wn-chip {
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--well);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.wn-switch {
+  position: relative;
+  width: 30px;
+  height: 17px;
+  border-radius: 99px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.wn-switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.wn-switch[data-on="true"] {
+  background: var(--accent);
+  box-shadow: none;
+}
+.wn-switch[data-on="true"]::after {
+  left: 16px;
+  background: var(--accent-ink);
+}
+
+.wn-shelf {
+  width: 220px;
+}
+.wn-tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.wn-tiles span {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border-radius: var(--r-s);
+  background: var(--well);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.wn-tiles .wn-drop {
+  place-content: center;
+  border: 1px dashed var(--accent);
+  background: transparent;
+  color: var(--accent);
+}
+
+.wn-deck {
+  display: grid;
+}
+.wn-deck > * {
+  grid-area: 1 / 1;
+}
+.wn-deck > span {
+  justify-self: center;
+  width: 232px;
+  height: 120px;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--r-m);
+  background: var(--panel);
+}
+.wn-deck > span:nth-child(1) {
+  transform: translateY(-20px) scale(0.86);
+  opacity: 0.45;
+}
+.wn-deck > span:nth-child(2) {
+  transform: translateY(-10px) scale(0.93);
+  opacity: 0.7;
+}
+/* Transformed siblings paint above plain ones: lift the front card. */
+.wn-deck .wn-mock {
+  position: relative;
+  z-index: 1;
+  width: 232px;
+}
+.wn-mini-dots {
+  display: inline-flex;
+  gap: 4px;
+}
+.wn-mini-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--line-strong);
+}
+.wn-mini-dots i[data-on="true"] {
+  width: 14px;
+  background: var(--accent);
+}
+
+.wn-taskbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  width: 300px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--r-s);
+  background: color-mix(in srgb, var(--well) 88%, black);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.wn-tray-logo {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-xs);
+  background: var(--accent-soft);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.wn-logo {
+  display: grid;
+  place-items: center;
+  width: 128px;
+  height: 128px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 28%, transparent), transparent 70%);
+}
+
+/* --------------------------------------------------------------- text ---- */
+
+.wn-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 10px 6px;
+}
+.wn-label {
+  color: var(--text-3);
+  font-size: var(--fs-s);
+}
+.wn-dots {
+  display: flex;
+  gap: 2px;
+}
+.wn-dot {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.wn-dot::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--line-strong);
+  transition: width var(--dur) var(--ease-out), background var(--dur) var(--ease-out);
+}
+.wn-dot[aria-current="step"] {
+  width: 24px;
+}
+.wn-dot[aria-current="step"]::before {
+  width: 18px;
+  background: var(--accent);
+}
+.wn-dot:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+  border-radius: 99px;
+}
+
+.wn-text {
+  margin: 0 10px;
+  /* Same height for every item, so the buttons never move. */
+  min-height: calc(30px + 1.5em * 4);
+}
+.wn-title {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: 0.005em;
+  color: var(--text);
+}
+.wn-body {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-m);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.wn-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 14px 10px 0;
+}
+.wn-actions .ct-btn {
+  justify-content: center;
+  height: 40px;
+  border-radius: 99px;
+}
+
+/* ------------------------------------------------------------- motion ---- */
+
+.wn-text,
+.wn-art__inner {
+  animation: wn-in 240ms var(--ease-out) backwards;
+}
+.wn-art__inner {
+  animation-duration: 320ms;
+}
+[data-dir="-1"].wn-text,
+[data-dir="-1"].wn-art__inner {
+  animation-name: wn-in-back;
+}
+
+@keyframes wn-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+@keyframes wn-in-back {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+@keyframes wn-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* Floating window: the card sits in the bottom-right corner of its window. */
+.wn-stage {
+  display: grid;
+  align-items: end;
+  justify-items: end;
+  height: 100vh;
+  padding: 8px;
+}
+.wn-stage .wn-card {
+  animation: wn-pop 280ms var(--ease-out) backwards;
+}
+@keyframes wn-pop {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+}
+
+/* Settings: the same card over the window. */
+.wn-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(12, 7, 3, 0.5);
+  animation: wn-fade 160ms var(--ease-out) backwards;
+}
+.wn-overlay .wn-card {
+  animation: wn-pop 240ms var(--ease-out) backwards;
+}
+@keyframes wn-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wn-text,
+  .wn-art__inner,
+  .wn-stage .wn-card,
+  .wn-overlay,
+  .wn-overlay .wn-card,
+  .wn-caret {
+    animation: none;
+  }
+}

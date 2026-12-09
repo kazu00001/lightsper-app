@@ -2,7 +2,7 @@ import react from "@vitejs/plugin-react";
 import { resolve } from "node:path";
 import { defineConfig } from "vitest/config";
 
-const pages = ["tray", "settings", "onboarding", "toast", "capture", "dictation", "recorder", "clipboard", "shelf", "recbar", "recframe", "trimmer"];
+const pages = ["tray", "settings", "onboarding", "toast", "capture", "dictation", "recorder", "clipboard", "shelf", "recbar", "recframe", "trimmer", "whatsnew"];
 
 export default defineConfig({
   plugins: [react()],
