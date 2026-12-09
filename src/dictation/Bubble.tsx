@@ -22,8 +22,10 @@ interface Props {
  *  what went wrong. */
 export function Bubble({ phase, text, delivery, error, details, onToggleDetails, onHold, onCopy, onRetry, onSettings, onDismiss }: Props) {
   const actions = errorActions(error?.code);
+  // A discard on purpose reads as a notice (no red), with "Deshacer".
+  const tone = isUndoDiscard(error?.code) ? "notice" : phase;
   return (
-    <div className={`dw-bubble dw-bubble--${phase}`} onPointerEnter={() => onHold(true)} onPointerLeave={() => onHold(false)}>
+    <div className={`dw-bubble dw-bubble--${tone}`} onPointerEnter={() => onHold(true)} onPointerLeave={() => onHold(false)}>
       {phase === "done" ? (
         <>
           <div className="dw-bubble__text">

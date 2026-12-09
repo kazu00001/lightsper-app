@@ -46,6 +46,12 @@ export function isUndoDiscard(code: string | undefined): boolean {
   return code === "discarded";
 }
 
+/** What the folder shows. Discarding a long recording on purpose is not a
+ *  failure: no red lamp, no shake (the bubble just offers "Deshacer"). */
+export function folderVisual(phase: DictationPhase, code: string | undefined): FolderVisualState {
+  return isUndoDiscard(code) ? "idle" : toVisual(phase);
+}
+
 export function retryLabel(code: string | undefined): string {
   return isUndoDiscard(code) ? "Deshacer" : "Reintentar";
 }

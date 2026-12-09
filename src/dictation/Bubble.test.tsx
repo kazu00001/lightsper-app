@@ -37,6 +37,13 @@ describe("Bubble", () => {
     expect(html).not.toContain("Sin más detalles");
   });
 
+  it("offers to undo a discard in the calm style, not as an error", () => {
+    const html = render({ error: { code: "discarded", message: "Descartaste la grabación de 0:12." } });
+    expect(html).toContain("dw-bubble--notice");
+    expect(html).not.toContain("dw-bubble--error");
+    expect(html).toContain("Deshacer");
+  });
+
   it("offers the details of an error behind a button", () => {
     const error = { code: "offline", message: "Sin conexión.", detail: "dns error" };
     const closed = render({ error });
