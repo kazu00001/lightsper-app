@@ -24,6 +24,7 @@ pub mod toast;
 pub mod tray;
 pub mod updater;
 pub mod watchdog;
+pub mod whatsnew;
 pub mod winmgr;
 
 #[cfg(feature = "capture")]
@@ -134,7 +135,7 @@ fn setup(app: &AppHandle) {
     } else if let Err(e) = apply_autostart(app, s.app.autostart) {
         log::warn!("{e}");
     }
-    updater::announce_if_updated(app);
+    whatsnew::on_startup(app, updater::take_update_marker(app));
     // After an update from the CaptionTool-named build, drop the old copy.
     // Delayed so the installer that just updated us has fully exited.
     std::thread::spawn(|| {
