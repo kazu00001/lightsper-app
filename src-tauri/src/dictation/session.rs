@@ -149,6 +149,12 @@ pub fn is_busy() -> bool {
 }
 
 fn publish(app: &AppHandle) {
+    emit_state(app);
+    sync_status(app);
+}
+
+/// Send the session state to its window.
+fn emit_state(app: &AppHandle) {
     let (st, kind) = {
         let s = S.lock();
         (snapshot(&s), s.kind)
@@ -161,9 +167,16 @@ fn publish(app: &AppHandle) {
             let _ = app.emit_to(window::RECORDER, "dictation:recorder-state", &st);
         }
     }
+}
+
+/// Bring the app status (tray icon and tooltip) in line with the current
+/// phase. The tray update blocks on a main-thread round trip, so the hot
+/// paths run it after showing the folder or delivering the text.
+fn sync_status(app: &AppHandle) {
+    let phase = S.lock().phase;
     status::set_dictation(
         app,
-        match st.phase {
+        match phase {
             Phase::Recording => status::Dictation::Recording,
             Phase::Paused => status::Dictation::Paused,
             Phase::Transcribing => status::Dictation::Transcribing,
@@ -359,11 +372,12 @@ pub fn start(app: &AppHandle, kind: Kind) -> AppResult<()> {
     // The recorder can record without an engine ("Guardar sin transcribir").
     let preflight = if kind == Kind::Folder { engine_ready(app, &cfg) } else { Ok(()) };
     let open = preflight.is_ok().then(|| capture::begin(cfg.mic_device.clone()));
-    publish(app);
+    emit_state(app);
     if kind == Kind::Folder {
         window::show_folder(app);
         log::info!("latency: dictation hotkey->folder visible {}ms", t0.elapsed().as_millis());
     }
+    sync_status(app);
     if let Err(e) = preflight {
         fail(app, gen, e);
         return Ok(());
@@ -665,8 +679,9 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
     if let Err(e) = &result {
         log_failure("transcription", e);
     }
-    publish(app);
+    emit_state(app);
     if kind != Kind::Folder {
+        sync_status(app);
         return;
     }
     let mut hide_after = 12_000;
@@ -694,11 +709,13 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
             .unwrap_or(paste::Outcome::None);
         log::info!("dictation: delivery {:?} in {} ms", outcome, t0.elapsed().as_millis());
         if sent.load(Ordering::SeqCst) {
-            return; // already closed when the paste was sent
+            return; // already closed (state and status) when the paste was sent
         }
         emit_delivery(app, outcome);
         hide_after = done_hide_after(outcome);
     }
+    // After the delivery: the text doesn't wait for the tray to redraw.
+    sync_status(app);
     if hide_after == 0 {
         to_idle(app, gen);
     } else {
