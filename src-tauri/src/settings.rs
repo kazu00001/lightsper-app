@@ -176,6 +176,12 @@ pub struct CaptureSettings {
     pub video_show_cursor: bool,
     /// Last folder used by "Guardar".
     pub last_save_dir: Option<String>,
+    /// Keep a PNG of every copied capture in the history (C2).
+    pub keep_copied_captures: bool,
+    /// Copied captures older than this many days are deleted (0 = never).
+    pub copied_captures_days: u32,
+    /// Keep at most this many copied captures (0 = unlimited).
+    pub copied_captures_max: u32,
 }
 
 impl Default for CaptureSettings {
@@ -189,6 +195,9 @@ impl Default for CaptureSettings {
             video_fps: 30,
             video_show_cursor: true,
             last_save_dir: None,
+            keep_copied_captures: true,
+            copied_captures_days: 30,
+            copied_captures_max: 200,
         }
     }
 }
