@@ -16,11 +16,16 @@ vi.mock("./rpc", () => ({ on: () => () => {}, onSelf: () => () => {} }));
 vi.mock("@fontsource-variable/schibsted-grotesk", () => ({}));
 vi.mock("@fontsource-variable/big-shoulders-display", () => ({}));
 
+// The custom background's decode, as applyTheme reports it.
+const theme = vi.hoisted(() => ({ decoded: Promise.resolve() as Promise<void> }));
+vi.mock("./theme", () => ({ applyTheme: vi.fn(async () => ({ decoded: theme.decoded })) }));
+
 const settings = { appearance: { customBackground: null } };
 
 let host: HTMLDivElement;
 beforeEach(() => {
   vi.clearAllMocks();
+  theme.decoded = Promise.resolve();
   api.settingsApi.get.mockResolvedValue(settings);
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0));
   host = document.createElement("div");
@@ -54,6 +59,27 @@ describe("mount", () => {
     const { mount } = await import("./bootstrap");
     await mount(<p>hola</p>);
     await wait(400);
+    expect(api.app.windowReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders before the background image is decoded, and shows the window once it is", async () => {
+    let decodedDone!: () => void;
+    theme.decoded = new Promise<void>((r) => (decodedDone = r));
+    const { mount } = await import("./bootstrap");
+    await mount(<p>hola</p>);
+    await wait(40);
+    expect(host.textContent).toBe("hola");
+    expect(api.app.windowReady).not.toHaveBeenCalled();
+    decodedDone();
+    await wait(10);
+    expect(api.app.windowReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("never holds a window hidden for a slow image decode", async () => {
+    theme.decoded = new Promise(() => {});
+    const { mount } = await import("./bootstrap");
+    await mount(<p>hola</p>);
+    await wait(450);
     expect(api.app.windowReady).toHaveBeenCalledTimes(1);
   });
 });

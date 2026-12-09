@@ -10,8 +10,8 @@ import { Component, createContext, StrictMode, useCallback, useContext, useEffec
 import { createRoot } from "react-dom/client";
 import { app as appApi, settingsApi } from "./api";
 import { on, onSelf } from "./rpc";
-import { fontsLoaded } from "./settle";
-import { applyTheme } from "./theme";
+import { fontsLoaded, settleWithin } from "./settle";
+import { applyTheme, type AppliedTheme } from "./theme";
 import type { DeepPartial, Settings } from "./types";
 
 type Update = (patch: DeepPartial<Settings>) => Promise<Settings>;
@@ -132,9 +132,11 @@ export async function mount(node: ReactNode, opts: MountOptions = {}): Promise<v
 
   const root = createRoot(document.getElementById("root")!);
   let initial: Settings;
+  let theme: AppliedTheme;
   try {
     initial = await settingsApi.get();
-    await applyTheme(initial, { allowBackground: opts.allowBackground });
+    // A known background applies at once; its image decodes while React renders.
+    theme = await applyTheme(initial, { allowBackground: opts.allowBackground });
   } catch (e) {
     // Still show the window, with the error, instead of leaving it hidden.
     reportClientError(`initial settings load failed: ${errText(e)}`);
@@ -154,11 +156,12 @@ export async function mount(node: ReactNode, opts: MountOptions = {}): Promise<v
   );
   if (opts.autoReady !== false) {
     // Two frames: React committed and the browser painted. Then the faces
-    // that text asked for (capped), so the window never shows the fallback
-    // font and reflows. Prewarmed windows only wait here while hidden.
+    // that text asked for and the background image (both capped), so the
+    // window never shows the fallback font, reflows or paints the image late.
+    // Prewarmed windows only wait here while hidden.
     requestAnimationFrame(() =>
       requestAnimationFrame(async () => {
-        await fontsLoaded(250);
+        await Promise.all([fontsLoaded(250), settleWithin(theme.decoded, 300)]);
         void appApi.windowReady().catch(() => {});
       }),
     );
