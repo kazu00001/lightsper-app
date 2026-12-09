@@ -53,6 +53,8 @@ type Drag =
   | { kind: "bar"; which: "tools" | "actions"; offset: Point; size: Size };
 
 const MIN_SEL = 4;
+/** Video picker screen height (the 84px row and max-height in capture.css). */
+const MONITOR_SCREEN_H = 84;
 const HANDLE_HIT = 10;
 const DEFAULT_COLOR = COLORS[0];
 const DEFAULT_STROKE = 4;
@@ -914,7 +916,15 @@ export function CaptureApp() {
                 title={m.name}
                 onClick={() => void captureApi.pickVideo(session.gen, m.index, null, true).catch(reportError)}
               >
-                <span className="cap-monitor__screen" style={{ aspectRatio: `${Math.max(1, m.width)} / ${Math.max(1, m.height)}` }}>
+                <span
+                  className="cap-monitor__screen"
+                  style={{
+                    aspectRatio: `${Math.max(1, m.width)} / ${Math.max(1, m.height)}`,
+                    // max-height alone does not narrow a full-width box: a portrait
+                    // screen would stay wide. Cap the width so the height fits the row.
+                    maxWidth: (MONITOR_SCREEN_H * Math.max(1, m.width)) / Math.max(1, m.height),
+                  }}
+                >
                   <span className="cap-monitor__num">{m.index + 1}</span>
                 </span>
                 <span className="cap-monitor__stand" aria-hidden />
