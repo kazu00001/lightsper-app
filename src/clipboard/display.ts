@@ -28,7 +28,8 @@ export function inkFor(hex: string): "light" | "dark" | null {
     return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   });
   const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return lum > 0.36 ? "dark" : "light";
+  // Above ~0.18, black text has more contrast than white text.
+  return lum > 0.18 ? "dark" : "light";
 }
 
 export function kindLabel(item: ClipRow): string {

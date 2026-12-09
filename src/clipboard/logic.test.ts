@@ -82,6 +82,16 @@ describe("display helpers", () => {
     expect(inkFor("nope")).toBeNull();
   });
 
+  it("uses dark ink on mid-tone panel colors, where it reads better than white", () => {
+    expect(inkFor("#8a8a8a")).toBe("dark");
+    expect(inkFor("#6a6a6a")).toBe("light");
+  });
+
+  it("keeps the ink of every panel color preset", () => {
+    for (const c of ["#1d141f", "#0e1627", "#121e18", "#191a1d", "#2a1f12"]) expect(inkFor(c)).toBe("light");
+    for (const c of ["#f7f2ea", "#f3f5f8"]) expect(inkFor(c)).toBe("dark");
+  });
+
   it("labels kinds in Spanish", () => {
     expect(kindLabel(row({}))).toBe("Texto");
     expect(kindLabel(row({ textKind: "code" }))).toBe("Código");
