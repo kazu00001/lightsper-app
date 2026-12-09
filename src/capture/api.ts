@@ -41,6 +41,8 @@ export const captureApi = {
   cancel: (gen: number) => call<boolean>("capture", "cancel", { gen }),
   /** Take every overlay off screen at once (state kept). */
   dismiss: (gen: number, keyMs: number, restoreFocus: boolean) => call<boolean>("capture", "dismiss", { gen, keyMs, restoreFocus }),
+  /** Page-side failure, written to the Rust log. */
+  pageError: (context: string, message: string) => call<boolean>("capture", "pageError", { context, message }),
   restore: (gen: number) => call<boolean>("capture", "restore", { gen }),
   /** Rect-only fast path: Rust crops the frozen frame. `rect` in image px. */
   output: (gen: number, monitor: number, action: OutputAction, rect: Rect, keyMs: number) =>
