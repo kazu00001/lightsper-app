@@ -1,13 +1,16 @@
 // "Recortar video": mark the start and end, save only that part.
 // Keys: Espacio reproduce/pausa · I marca el inicio · O marca el fin ·
 // ←/→ mueven 0,1 s (Shift: 1 s) · Enter guarda · Escape cierra.
+// With the optional "Copiar como GIF" on, a button copies the span as a GIF.
 
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { app as appApi, recording } from "../shared/api";
+import { useSettings } from "../shared/bootstrap";
 import { RpcError } from "../shared/rpc";
 import { Button, IconButton, Keycaps, Spinner } from "../shared/ui";
+import { Digits } from "../recbar/Digits";
 import { IconClose, IconFolder, IconPause, IconPlay, IconScissors } from "../recbar/icons";
 import { formatTime, MIN_CLIP, setHandle, xToTime, type Range } from "./timeline";
 
@@ -18,13 +21,22 @@ interface Probe {
   hasAudio: boolean;
 }
 
-type Phase = { kind: "loading" } | { kind: "ready" } | { kind: "saving" } | { kind: "saved"; path: string } | { kind: "error"; message: string };
+type Phase =
+  | { kind: "loading" }
+  | { kind: "ready" }
+  | { kind: "saving" }
+  | { kind: "saved"; path: string }
+  | { kind: "gif" }
+  | { kind: "gifCopied"; path: string }
+  | { kind: "error"; message: string };
 
 function fileName(p: string): string {
   return p.split(/[\\/]/).pop() ?? p;
 }
 
 export function Trimmer({ path }: { path: string }) {
+  const [settings] = useSettings();
+  const gifOn = settings.capture.videoGifExport;
   const video = useRef<HTMLVideoElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const [probe, setProbe] = useState<Probe | null>(null);
@@ -71,7 +83,7 @@ export function Trimmer({ path }: { path: string }) {
   }, [range]);
 
   const save = useCallback(async () => {
-    if (phase.kind === "saving" || !probe) return;
+    if (phase.kind === "saving" || phase.kind === "gif" || !probe) return;
     videoPause();
     setPhase({ kind: "saving" });
     try {
@@ -79,6 +91,18 @@ export function Trimmer({ path }: { path: string }) {
       setPhase({ kind: "saved", path: r.path });
     } catch (e) {
       setPhase({ kind: "error", message: e instanceof RpcError ? e.message : "No se pudo recortar el video." });
+    }
+  }, [phase.kind, probe, path, range]);
+
+  const copyGif = useCallback(async () => {
+    if (phase.kind === "saving" || phase.kind === "gif" || !probe) return;
+    videoPause();
+    setPhase({ kind: "gif" });
+    try {
+      const r = await recording.gifCopy(path, range.start, range.end);
+      setPhase({ kind: "gifCopied", path: r.path });
+    } catch (e) {
+      setPhase({ kind: "error", message: e instanceof RpcError ? e.message : "No se pudo crear el GIF." });
     }
   }, [phase.kind, probe, path, range]);
 
@@ -156,6 +180,7 @@ export function Trimmer({ path }: { path: string }) {
   const pct = (t: number) => (duration > 0 ? (t / duration) * 100 : 0);
   const clipLen = range.end - range.start;
   const busy = phase.kind === "saving";
+  const makingGif = phase.kind === "gif";
 
   return (
     <div className="tr">
@@ -207,10 +232,15 @@ export function Trimmer({ path }: { path: string }) {
               {playing ? <IconPause /> : <IconPlay />}
             </IconButton>
             <span className="tr__time">
-              {formatTime(time)} <span>/ {formatTime(duration)}</span>
+              <Digits text={formatTime(time)} />{" "}
+              <span>
+                / <Digits text={formatTime(duration)} />
+              </span>
             </span>
             <div className="tr__spacer" />
-            <span className="tr__len">Tramo: {formatTime(clipLen)}</span>
+            <span className="tr__len">
+              Tramo: <Digits text={formatTime(clipLen)} />
+            </span>
           </div>
 
           <div className={`tr__track ${playing ? "is-playing" : ""}`} ref={track} onPointerDown={onTrackDown("seek")} onPointerMove={onTrackMove} onPointerUp={onTrackUp} onPointerCancel={onTrackUp}>
@@ -239,15 +269,24 @@ export function Trimmer({ path }: { path: string }) {
             />
           </div>
 
-          <div className="tr__row">
+          <div className={gifOn ? "tr__row tr__row--gif" : "tr__row"}>
             <Button size="s" variant="ghost" onClick={() => setRange((r) => setHandle(r, "start", time, duration))}>
               Marcar inicio <Keycaps accel="KeyI" size="s" muted />
             </Button>
-            <span className="tr__mark">{formatTime(range.start)}</span>
+            {/* One grid item: the mark is an inline grid. */}
+            <span className="tr__mark">
+              <span>
+                <Digits text={formatTime(range.start)} />
+              </span>
+            </span>
             <Button size="s" variant="ghost" onClick={() => setRange((r) => setHandle(r, "end", time, duration))}>
               Marcar fin <Keycaps accel="KeyO" size="s" muted />
             </Button>
-            <span className="tr__mark">{formatTime(range.end)}</span>
+            <span className="tr__mark">
+              <span>
+                <Digits text={formatTime(range.end)} />
+              </span>
+            </span>
             <div className="tr__spacer" />
             {phase.kind === "saved" && (
               <span className="tr__ok" role="status">
@@ -259,12 +298,27 @@ export function Trimmer({ path }: { path: string }) {
                 </IconButton>
               </span>
             )}
+            {phase.kind === "gifCopied" && (
+              <span className="tr__ok" role="status">
+                <span className="tr__ok-text" title={phase.path}>
+                  GIF copiado para pegar
+                </span>
+                <IconButton label="Mostrar en la carpeta" size="s" onClick={() => void appApi.revealPath(phase.path).catch(() => {})}>
+                  <IconFolder />
+                </IconButton>
+              </span>
+            )}
             {phase.kind === "error" && (
               <span className="tr__error" role="alert" title={phase.message}>
                 {phase.message}
               </span>
             )}
-            <Button variant="primary" loading={busy} disabled={clipLen < MIN_CLIP} onClick={() => void save()}>
+            {gifOn && (
+              <Button className="tr__gif" loading={makingGif} disabled={clipLen < MIN_CLIP || busy} onClick={() => void copyGif()}>
+                {makingGif ? "Creando GIF…" : "Copiar como GIF"}
+              </Button>
+            )}
+            <Button variant="primary" loading={busy} disabled={clipLen < MIN_CLIP || makingGif} onClick={() => void save()}>
               {busy ? "Guardando…" : "Guardar tramo"}
             </Button>
           </div>

@@ -21,6 +21,17 @@ pub enum Plan {
     Reencode { start: f64, end: f64 },
 }
 
+impl Plan {
+    /// The `[start, end)` seconds this plan keeps from a file of `duration`.
+    pub fn span(&self, duration: f64) -> (f64, f64) {
+        match *self {
+            Plan::Whole => (0.0, duration),
+            Plan::CopyHead { end } => (0.0, end),
+            Plan::Reencode { start, end } => (start, end),
+        }
+    }
+}
+
 /// Decide how to cut `[start, end)` from a file of `duration` seconds.
 /// Returns `None` when the range is empty or too short.
 pub fn plan(duration: f64, start: f64, end: f64) -> Option<Plan> {

@@ -52,6 +52,11 @@ pub fn frame_info() -> Option<FrameInfo> {
     FRAME_INFO.lock().clone()
 }
 
+/// Where the controls bar is (physical virtual-desktop px), once placed.
+pub(super) fn bar_rect() -> Option<Rect> {
+    *BAR_RECT.lock()
+}
+
 pub fn prewarm(app: &AppHandle) {
     let mut bar = WinOpts::overlay(BAR, "recbar.html");
     bar.size = *BAR_SIZE.lock();
@@ -98,6 +103,8 @@ pub fn show(app: &AppHandle, monitor: &MonitorInfo, area: Rect, full_screen: boo
     if let Some(w) = win(app, BAR) {
         platform::show_no_activate(&w);
     }
+    // Optional click rings: returns at once while that option is off.
+    super::clicks::show(app, monitor.rect);
 }
 
 /// Clickable/visible part of the frame window, relative to the monitor it
@@ -195,6 +202,7 @@ pub fn hide(app: &AppHandle) {
         apply_region(&w);
         let _ = w.emit_to(FRAME, EVENT_FRAME, frame_info());
     }
+    super::clicks::hide(app);
 }
 
 pub fn set_draw(app: &AppHandle, on: bool) {
@@ -209,6 +217,14 @@ pub fn set_draw(app: &AppHandle, on: bool) {
     if let Some(w) = win(app, FRAME) {
         apply_region(&w);
         let _ = w.emit_to(FRAME, EVENT_FRAME, info);
+    }
+}
+
+/// Re-send the current frame state to the frame page, without moving or
+/// showing anything.
+pub fn refresh_frame(app: &AppHandle) {
+    if let Some(w) = win(app, FRAME) {
+        let _ = w.emit_to(FRAME, EVENT_FRAME, frame_info());
     }
 }
 

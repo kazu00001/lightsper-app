@@ -9,13 +9,17 @@
 //! - `replay`   "Grabación hacia atrás" ring buffer
 //! - `trim`     trimmer window and cuts
 //! - `ui`       `recbar` / `recframe` windows
+//! - `clicks`   optional click rings in the video (off by default)
+//! - `gif`      optional "Copiar como GIF" from the trimmer (off by default)
 //! - pure, unit-tested rules: `args`, `encoder`, `dxgi`, `logic`, `manifest`, `ring`, `trim_plan`
 
 mod args;
 mod audio;
+mod clicks;
 mod dxgi;
 mod encoder;
 mod finish;
+mod gif;
 mod logic;
 mod manifest;
 mod pipe;
@@ -109,6 +113,8 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
 /// Create hidden recording bar/frame windows; start the replay buffer if enabled.
 pub fn prewarm(app: &AppHandle) {
     ui::prewarm(app);
+    // Optional click rings: their overlay exists only while the option is on.
+    clicks::sync(app);
     warm_devices(app);
     std::thread::Builder::new()
         .name("rec-dxgi-warm".into())
@@ -152,6 +158,11 @@ fn watch_settings(app: &AppHandle) {
                     || next.capture.video_system_device != prev.capture.video_system_device
                 {
                     warm_devices(&app);
+                }
+                if next.capture.video_click_highlight != prev.capture.video_click_highlight {
+                    // Building the overlay waits on the main thread: not here.
+                    let app = app.clone();
+                    std::thread::spawn(move || clicks::sync(&app));
                 }
                 replay::sync(&app);
             }
@@ -342,6 +353,18 @@ pub async fn rpc(
         "probe" => {
             let x: PathArg = parse_args(a)?;
             ok(trim::probe(x.path).await?)
+        }
+        // Optional "Copiar como GIF" (refused while that option is off).
+        "gifCopy" => {
+            #[derive(Deserialize)]
+            struct A {
+                path: PathBuf,
+                start: f64,
+                end: f64,
+            }
+            let x: A = parse_args(a)?;
+            let out = gif::copy(app, x.path, x.start, x.end).await?;
+            ok(json!({ "path": out }))
         }
         "replaySave" => {
             let app = app.clone();
