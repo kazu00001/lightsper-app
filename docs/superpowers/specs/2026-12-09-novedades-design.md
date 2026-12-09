@@ -15,7 +15,7 @@ Reference: the user's screenshots of another app's "Novedades" list and card (il
 
 - One card per feature; "Siguiente" moves on, and on the last card it reads "Listo".
 - The close button sits at the **top-left** (user's explicit request).
-- After an update: the card appears once, by itself, as a floating window in the corner of the screen.
+- After an update: the card appears once, by itself, centered over Settings, which opens on its own at the next start.
 - First install: after onboarding, the "Bienvenida" card appears instead.
 - Settings › Updates › Novedades: one row per version, with its date and "Ver"; the last row is "Bienvenida". "Ver" opens the same card.
 - One source for the notes: the changelog file that ships in the app also feeds the GitHub release text and `latest.json`.
@@ -48,11 +48,11 @@ The frontend imports it. Rust reads it with `include_str!` to know whether a ver
 - No entry for the current version: keep today's toast and set `last_seen_version`.
 - Already seen: nothing.
 
-**Floating window.**
+**Shown over Settings (revised 2026-12-09 after the user's test).**
 
-- Label `whatsnew`, page `whatsnew.html?v=<version>` or `?v=welcome`.
-- Transparent, always on top, no taskbar entry, focusable. It is built on demand and destroyed on close.
-- It sits in the bottom-right of the work area of the monitor under the cursor, sized with the same DPI helpers as the toast. It is shown with `show_when_ready`, about 2 s after startup.
+- The first version used a floating card in the bottom-right corner. The user rejected it: the card showed up before the app did, like a notification. The card now opens with the app.
+- When a card is due, at any start (Windows autostart included) or when onboarding finishes, Rust stores the target in a pending slot and opens Settings on Actualizaciones.
+- The Settings page takes the slot on mount, and again when Rust emits `whatsnew:pending` (for a window that is already open). It shows the card centered over Settings, using the same overlay as "Ver". Closing the card leaves Settings open.
 
 **Settings list.**
 
@@ -81,5 +81,5 @@ Keys: → and Enter go to the next card, ← to the previous one, Esc closes. Th
 
 - Bienvenida after onboarding on first install (taken from the reference).
 - The Settings "Ver" opens an overlay inside Settings, not the floating window.
-- The floating card sits bottom-right.
+- ~~The floating card sits bottom-right.~~ Replaced: the card opens over Settings (user's request after testing).
 - `last_seen_version` replaces the `updated-to` marker for deciding; the marker stays for the toast fallback.
