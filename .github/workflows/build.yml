@@ -15,6 +15,11 @@ jobs:
     env:
       # src-tauri/.cargo/config.toml points target-dir at a local folder.
       CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
+    # Windows runners default to pwsh, which only fails a multi-line step on its
+    # last command. bash runs with -e -o pipefail, so any failing command fails.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
