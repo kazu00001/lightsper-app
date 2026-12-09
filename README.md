@@ -84,8 +84,10 @@ npx tauri build --no-bundle
 ## Releasing
 
 ```powershell
-npm run release -- 0.1.4 "What changed, in one or two lines"
+npm run release -- 0.1.4
 ```
+
+First add the version's "what's new" cards to `src/whatsnew/changelog.json`: the release refuses to start without them, and builds its notes from them.
 
 This builds the signed installer and publishes it to [kazu00001/lightsper](https://github.com/kazu00001/lightsper). Installed copies offer it on their next check and install it silently when the user accepts. Details and the signing-key rules are in [docs/releasing.md](docs/releasing.md).
 

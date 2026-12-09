@@ -24,11 +24,13 @@ The workflow was written without being run: expect to fix small things on the fi
 ## Flow B: from this machine
 
 ```powershell
-npm run release -- 0.2.0 "What changed, in one or two lines" [--promote] [--push] [--skip-checks]
+npm run release -- 0.2.0 ["release notes"] [--promote] [--push] [--skip-checks]
 ```
 
-1. Preflight before any file changes: clean tree (only `.atl/` may be dirty), `gh` authenticated, tag and release free, version higher than the current one, key present. Then typecheck, `npm test` and `cargo test` (`--skip-checks` skips these).
-2. Sets the version in the three files and builds the installer without the key. The build folder comes from `cargo metadata`, so `CARGO_TARGET_DIR` and `src-tauri/.cargo/config.toml` are both honoured.
+Before releasing, add the version's entry to `src/whatsnew/changelog.json`: one short card per new feature (`title`, `body`, optional `art`). Installed copies show these cards once after updating, and Settings › Actualizaciones › Novedades lists them. Without notes on the command line, the tag, the GitHub release and `latest.json` use one `- Title: body` line per card.
+
+1. Preflight before any file changes: clean tree (only `.atl/` may be dirty), `gh` authenticated, tag and release free, version higher than the current one, key present, and an entry with at least one card in `src/whatsnew/changelog.json`. Then typecheck, `npm test` and `cargo test` (`--skip-checks` skips these).
+2. Sets the version in the three files, stamps today's date on the changelog entry, and builds the installer without the key. The build folder comes from `cargo metadata`, so `CARGO_TARGET_DIR` and `src-tauri/.cargo/config.toml` are both honoured.
 3. Signs the installer in a separate command. If the key has a password, set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` in the environment.
 4. Commits the bump and creates the annotated tag locally, before publishing.
 5. Creates the draft release and verifies its assets. With `--promote` it publishes; otherwise it prints the `gh release edit ... --draft=false` command.

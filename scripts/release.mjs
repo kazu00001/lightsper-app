@@ -17,19 +17,24 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { buildFeed, missingAssets, needsShell, parseArgs, preflightProblems, targetDirFromMetadata } from "./release-lib.mjs";
+import { buildFeed, changelogEntry, missingAssets, needsShell, notesFromEntry, parseArgs, preflightProblems, stampChangelogDate, targetDirFromMetadata } from "./release-lib.mjs";
 
 const RELEASES_REPO = "kazu00001/lightsper";
 const KEY_FILE = process.env.TAURI_SIGNING_PRIVATE_KEY_PATH || join(homedir(), ".tauri", "captiontool.key");
 
 const args = parseArgs(process.argv.slice(2));
 if (!args.versionOk || args.unknown.length) {
-  console.error('Usage: npm run release -- <x.y.z> "release notes" [--promote] [--push] [--skip-checks]');
+  console.error('Usage: npm run release -- <x.y.z> ["release notes"] [--promote] [--push] [--skip-checks]');
+  console.error("Notes default to the version's cards in src/whatsnew/changelog.json.");
   if (args.unknown.length) console.error(`Unknown flags: ${args.unknown.join(", ")}`);
   process.exit(1);
 }
-const { version, notes } = args;
+const { version } = args;
 const tag = `v${version}`;
+// The "what's new" cards of this version: required, and the default notes.
+const CHANGELOG = "src/whatsnew/changelog.json";
+const changelogText = readFileSync(CHANGELOG, "utf8");
+const entry = changelogEntry(changelogText, version);
 
 const run = (cmd, a, env, cwd) =>
   execFileSync(cmd, a, { stdio: "inherit", shell: needsShell(cmd, process.platform), env: { ...process.env, ...env }, cwd });
@@ -57,11 +62,13 @@ const problems = preflightProblems({
   tagExists: out("git", ["tag", "--list", tag]).trim() !== "",
   remoteTagExists: succeeds("gh", ["release", "view", tag, "--repo", RELEASES_REPO]),
   keyExists: existsSync(KEY_FILE),
+  changelogEntry: entry,
 });
 if (problems.length) {
   console.error("Release preflight failed:\n- " + problems.join("\n- "));
   process.exit(1);
 }
+const notes = args.notes || notesFromEntry(entry);
 if (!args.skipChecks) {
   run("npm", ["run", "typecheck"]);
   run("npm", ["test"]);
@@ -70,7 +77,7 @@ if (!args.skipChecks) {
 // Where cargo really builds (src-tauri/.cargo/config.toml or CARGO_TARGET_DIR).
 const targetDir = targetDirFromMetadata(out("cargo", ["metadata", "--format-version", "1", "--no-deps"], CARGO_CWD));
 
-const FILES = ["package.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock", "src-tauri/tauri.conf.json"];
+const FILES = ["package.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock", "src-tauri/tauri.conf.json", CHANGELOG];
 const originals = Object.fromEntries(FILES.filter(existsSync).map((f) => [f, readFileSync(f, "utf8")]));
 const restore = () => {
   for (const [f, c] of Object.entries(originals)) writeFileSync(f, c);
@@ -86,6 +93,10 @@ try {
   productName = conf.productName;
   writeFileSync("src-tauri/tauri.conf.json", JSON.stringify(conf, null, 2) + "\n");
   writeFileSync("src-tauri/Cargo.toml", readFileSync("src-tauri/Cargo.toml", "utf8").replace(/^version = ".*"$/m, `version = "${version}"`));
+  // The cards show the day this version shipped (local date).
+  const today = new Date();
+  const ymd = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+  writeFileSync(CHANGELOG, stampChangelogDate(changelogText, version, ymd));
 
   // 3. Build without the key (npm packages and build scripts never see it), then sign.
   const noUpdaterCfg = join(tmpdir(), `lightsper-release-${process.pid}.json`);
