@@ -262,7 +262,7 @@ function FileTab() {
   const run = useCallback(async (path: string) => {
     if (workingRef.current) return;
     if (!isMediaPath(path)) {
-      setError("Ese archivo no es un audio o video compatible. Probá con wav, mp3, ogg, flac, webm o m4a.");
+      setError("Ese archivo no es un audio o video compatible. Probá con mp3, wav, m4a, mp4 o mov.");
       return;
     }
     workingRef.current = true;
@@ -319,8 +319,8 @@ function FileTab() {
         ) : (
           <>
             <FileAudio size={34} strokeWidth={1.6} />
-            <p>Arrastrá un audio acá o elegí uno</p>
-            <span className="rec-hint">wav, mp3, ogg, flac, webm, m4a y otros</span>
+            <p>Arrastrá un audio o un video acá, o elegí uno</p>
+            <span className="rec-hint">mp3, wav, m4a, mp4, mov y otros</span>
             <Button variant="primary" icon={<Upload size={15} />} onClick={() => void pick()}>
               Elegir archivo
             </Button>
