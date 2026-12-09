@@ -384,6 +384,7 @@
   color: var(--text-2);
   font-size: var(--fs-s);
   line-height: 1.35;
+  transition: color 120ms var(--ease-out);
 }
 .dw-bubble__text--btn {
   padding: 0;
@@ -396,7 +397,8 @@
 .dw-bubble__text--btn:hover span:not(.dw-detail) {
   color: var(--text);
 }
-.dw-detail {
+/* Inside .dw-bubble__text, so it outranks the span rule's font size. */
+.dw-bubble__text .dw-detail {
   max-height: 72px;
   margin-top: 3px;
   padding: 6px 8px;

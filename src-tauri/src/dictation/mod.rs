@@ -93,7 +93,11 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
             if send != send_on {
                 // "Dictar y enviar" registers its hotkey only while it is on.
                 send_on = send;
-                crate::hotkeys::register_all(&a);
+                let errors = crate::hotkeys::register_all(&a);
+                let hk = rx.borrow().hotkeys.clone();
+                if let Some(msg) = send.then(|| crate::hotkeys::optional_notice(crate::hotkeys::Action::DictateSend, &errors, &hk)).flatten() {
+                    crate::toast::error(&a, &msg);
+                }
             }
             if next != cur {
                 if next.0 != cur.0 {
@@ -130,9 +134,10 @@ pub fn holds_to_talk() -> bool {
     session::holds_to_talk()
 }
 
-/// Dictation hotkey down or up at `at`, with hold to talk on.
-pub fn hold_key(app: &AppHandle, down: bool, at: std::time::Instant) {
-    session::hold_key(app, down, at);
+/// A dictation hotkey down or up at `at`, with hold to talk on; `send` for
+/// the "Dictar y enviar" one.
+pub fn hold_key(app: &AppHandle, down: bool, at: std::time::Instant, send: bool) {
+    session::hold_key(app, down, at, send);
 }
 
 /// Recording, paused or transcribing (blocks hotkey edits).
@@ -285,7 +290,8 @@ pub async fn rpc(app: &AppHandle, _window: &WebviewWindow, method: &str, a: Valu
         "recorderStop" => session::recorder_stop(&app, args::<A>(a)?.transcribe).await,
         "retry" => {
             let sid = args::<A>(a)?.session_id;
-            let text = session::retry_session(&app, &sid).await?;
+            // Recorder and pending list: voice commands are for one dictation.
+            let text = session::retry_session(&app, &sid, false).await?;
             ok(json!({ "text": text, "historyId": sid }))
         }
         "transcribeFile" => {

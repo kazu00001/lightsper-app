@@ -28,10 +28,14 @@ export function Bubble({ phase, leaving = false, text, delivery, error, details,
   const actions = errorActions(error?.code);
   // A discard on purpose reads as a notice (no red), with "Deshacer".
   const tone = isUndoDiscard(error?.code) ? "notice" : phase;
+  const alert = phase === "error" && tone !== "notice";
   return (
     <div
       className={`dw-bubble dw-bubble--${tone}`}
       data-leaving={leaving ? "" : undefined}
+      // The window never takes focus: the bubble is announced instead.
+      role={alert ? "alert" : "status"}
+      aria-live={alert ? "assertive" : "polite"}
       onPointerEnter={() => onHold(true)}
       onPointerLeave={() => onHold(false)}
     >
@@ -56,9 +60,15 @@ export function Bubble({ phase, leaving = false, text, delivery, error, details,
               next to it, so selecting or scrolling them doesn't close them. */}
           {error?.detail ? (
             <div className="dw-bubble__text">
-              <button type="button" className="dw-bubble__text dw-bubble__text--btn" onClick={onToggleDetails} title={details ? "Ocultar detalles" : "Ver detalles"}>
+              <button
+                type="button"
+                className="dw-bubble__text dw-bubble__text--btn"
+                onClick={onToggleDetails}
+                aria-expanded={details}
+                title={details ? "Ocultar detalles" : "Ver detalles"}
+              >
                 <strong>{error.message}</strong>
-                {!details && <span>Tocá para ver detalles</span>}
+                <span>{details ? "Tocá para ocultar detalles" : "Tocá para ver detalles"}</span>
               </button>
               {details && <span className="dw-detail">{error.detail}</span>}
             </div>
