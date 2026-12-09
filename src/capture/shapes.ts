@@ -212,13 +212,21 @@ function pixelate(ctx: CanvasRenderingContext2D, box: Rect, src: ImageSource) {
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(scratch, 0, 0, tw, th, box.x, box.y, box.w, box.h);
   // Deterministic per-block brightness noise so the block averages cannot be
-  // matched back to glyph shapes.
+  // matched back to glyph shapes. Runs on every redraw: the color is set
+  // (and parsed) only when the sign flips; the strength goes in globalAlpha.
   const bw = box.w / tw;
   const bh = box.h / th;
+  const base = ctx.globalAlpha;
+  let white: boolean | null = null;
   for (let iy = 0; iy < th; iy++) {
     for (let ix = 0; ix < tw; ix++) {
       const j = blockJitter(ix, iy);
-      ctx.fillStyle = j >= 0 ? `rgba(255,255,255,${j * 0.16})` : `rgba(0,0,0,${-j * 0.16})`;
+      const up = j >= 0;
+      if (up !== white) {
+        white = up;
+        ctx.fillStyle = up ? "#fff" : "#000";
+      }
+      ctx.globalAlpha = base * Math.abs(j) * 0.16;
       ctx.fillRect(box.x + ix * bw, box.y + iy * bh, bw + 0.5, bh + 0.5);
     }
   }
