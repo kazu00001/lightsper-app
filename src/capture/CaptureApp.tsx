@@ -11,6 +11,7 @@ import { app as appApi } from "../shared/api";
 import { useSettings } from "../shared/bootstrap";
 import { ctUrl, on } from "../shared/rpc";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { flushSync } from "react-dom";
 import { captureApi, EV_BEGIN, EV_CLAIM, EV_END, type Begin, type OutputAction } from "./api";
 import { flatten } from "./flatten";
 import { cancelPlan } from "./drag";
@@ -308,7 +309,9 @@ export function CaptureApp() {
     redraw();
   }, [viewport, redraw]);
 
-  useEffect(() => {
+  // Layout effect: the canvas repaints in the same commit as the DOM it
+  // belongs to (a drag frame commits synchronously, see apply()).
+  useLayoutEffect(() => {
     redraw();
   }, [anns, sel, selectedId, textEdit, imgReady, layout, redraw]);
 
@@ -493,6 +496,10 @@ export function CaptureApp() {
     }
   };
 
+  // Runs inside requestAnimationFrame, where React would schedule a normal
+  // update and commit it after this frame was painted: the frame would trail
+  // the cursor. flushSync commits before the paint (rAF caps it at one per
+  // frame). "draw" paints the canvas directly.
   const apply = useCallback(() => {
     raf.current = 0;
     const d = drag.current;
@@ -504,15 +511,17 @@ export function CaptureApp() {
     switch (d.kind) {
       case "new": {
         const q = shift ? squareFrom(d.start, p) : p;
-        setSel(clampRect(normRect(d.start, q), layout.bounds));
-        setPhase("selecting");
+        flushSync(() => {
+          setSel(clampRect(normRect(d.start, q), layout.bounds));
+          setPhase("selecting");
+        });
         break;
       }
       case "move":
-        setSel(moveRect(d.orig, p.x - d.start.x, p.y - d.start.y, layout.bounds));
+        flushSync(() => setSel(moveRect(d.orig, p.x - d.start.x, p.y - d.start.y, layout.bounds)));
         break;
       case "resize":
-        setSel(resizeRect(d.orig, d.handle, p, layout.bounds));
+        flushSync(() => setSel(resizeRect(d.orig, d.handle, p, layout.bounds)));
         break;
       case "draw": {
         const a = d.ann;
@@ -533,12 +542,12 @@ export function CaptureApp() {
         if (!d.moved && Math.hypot(dx, dy) < 2) break;
         d.moved = true;
         const moved = translateAnn(d.orig, dx, dy);
-        setAnns(live.current.anns.map((a) => (a.id === moved.id ? moved : a)));
+        flushSync(() => setAnns(live.current.anns.map((a) => (a.id === moved.id ? moved : a))));
         break;
       }
       case "bar": {
         const pos = clampBar({ x: p.x - d.offset.x, y: p.y - d.offset.y }, d.size, viewportSize());
-        setFree((f) => ({ ...f, [d.which]: pos }));
+        flushSync(() => setFree((f) => ({ ...f, [d.which]: pos })));
         break;
       }
     }
