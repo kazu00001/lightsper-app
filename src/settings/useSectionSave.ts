@@ -13,8 +13,8 @@ export interface SectionSave {
   settings: Settings;
   state: SaveState;
   error: string | null;
-  /** Persist a settings patch; pass debounceMs for typed values. */
-  save: (patch: DeepPartial<Settings>, debounceMs?: number) => void;
+  /** Persist a settings patch. */
+  save: (patch: DeepPartial<Settings>) => void;
   /** Show the save indicator for any other persisted operation. Resolves undefined on failure. */
   track: <T>(op: Promise<T>) => Promise<T | undefined>;
 }
@@ -46,8 +46,8 @@ export function useSectionSave(): SectionSave {
     };
   }, [update]);
 
-  const save = useCallback((patch: DeepPartial<Settings>, debounceMs?: number) => {
-    ref.current?.schedule(patch, debounceMs);
+  const save = useCallback((patch: DeepPartial<Settings>) => {
+    ref.current?.schedule(patch);
   }, []);
 
   const track = useCallback(async <T,>(p: Promise<T>): Promise<T | undefined> => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deliveryNote, timerFace, elapsedNow, errorActions, folderColor, MODEL_COLORS, preview, showDoneBubble, showErrorBubble, soundFor, toVisual } from "./logic";
+import { deliveryNote, timerFace, elapsedNow, errorActions, folderColor, MODEL_COLORS, preview, showDoneBubble, showErrorBubble, soundFor, toVisual, isUndoDiscard, retryLabel } from "./logic";
 
 describe("folderColor", () => {
   it("uses the model's original color when none is set or it is invalid", () => {
@@ -98,5 +98,18 @@ describe("timerFace", () => {
     expect(timerFace("paused", "recording")).toBe("clock");
     expect(timerFace("error", "recording")).toBe("clock");
     expect(timerFace("idle", "idle")).toBe("clock");
+  });
+});
+
+describe("discarded recordings (undo)", () => {
+  it("recognizes the kept-audio bubble and labels its button 'Deshacer'", () => {
+    expect(isUndoDiscard("discarded")).toBe(true);
+    expect(isUndoDiscard("offline")).toBe(false);
+    expect(isUndoDiscard(undefined)).toBe(false);
+    expect(retryLabel("discarded")).toBe("Deshacer");
+    expect(retryLabel("offline")).toBe("Reintentar");
+  });
+  it("keeps the old error actions unchanged", () => {
+    expect(errorActions("discarded")).toEqual({ retry: false, settings: false });
   });
 });

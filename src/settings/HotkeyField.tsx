@@ -6,7 +6,7 @@
 import { Lock, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { hotkeys } from "../shared/api";
-import { accelFromEvent, keyLabel, loadLayout } from "../shared/hotkeyFormat";
+import { accelFromEvent, accelText, keyLabel, loadLayout } from "../shared/hotkeyFormat";
 import type { RpcError } from "../shared/rpc";
 import type { HotkeyAction } from "../shared/types";
 import { IconButton, Keycaps, Spinner } from "../shared/ui";
@@ -179,7 +179,7 @@ export function HotkeyField({
         ref={fieldRef}
         role="button"
         tabIndex={locked ? -1 : 0}
-        aria-label={`${t.edit} ${label}`}
+        aria-label={value ? `${t.edit} ${label}: ${accelText(value)}` : `${t.edit} ${label}`}
         aria-disabled={locked || undefined}
         title={locked ? t.locked : undefined}
         className={`hotkey__field ${editing ? "is-editing" : ""} ${error ? "is-invalid" : ""} ${locked ? "is-locked" : ""}`}

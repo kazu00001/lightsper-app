@@ -35,15 +35,30 @@ pub fn unique(p: &Path) -> PathBuf {
 
 /// Join `segments` into `out` without re-encoding.
 pub fn concat(ffmpeg: &Path, work: &Path, segments: &[PathBuf], out: &Path) -> Result<(), String> {
+    concat_with(ffmpeg, work, segments, out, false)
+}
+
+/// [`concat`], re-encoding when the segments do not share one encoder.
+pub fn concat_with(
+    ffmpeg: &Path,
+    work: &Path,
+    segments: &[PathBuf],
+    out: &Path,
+    reencode: bool,
+) -> Result<(), String> {
     let list = work.join(format!("concat-{}.ffconcat", uuid::Uuid::new_v4().simple()));
     std::fs::write(&list, args::concat_list(segments)).map_err(|e| e.to_string())?;
     let r = proc::run(
         ffmpeg,
-        &args::concat_args(&list, out),
+        &args::concat_args_with(&list, out, reencode),
         Priority::Normal,
         Duration::from_secs(600),
     );
     let _ = std::fs::remove_file(&list);
+    if r.is_err() {
+        // A failed join can leave a truncated MP4 in the user's Videos.
+        let _ = std::fs::remove_file(out);
+    }
     r.map(|_| ())
 }
 
@@ -150,7 +165,9 @@ pub fn copy_video(app: &AppHandle, path: &Path) -> Option<u32> {
     }
 }
 
-pub fn finalize_recording(app: &AppHandle, f: Finished, t0: Instant) {
+/// `release` frees the session (hotkey, Quit and Update work again); it runs
+/// as soon as the video is on the clipboard, before thumbnail and transcript.
+pub fn finalize_recording(app: &AppHandle, f: Finished, t0: Instant, release: &mut dyn FnMut()) {
     if let Some(t) = &f.mic_tee {
         audio::close_tee(t);
     }
@@ -177,7 +194,7 @@ pub fn finalize_recording(app: &AppHandle, f: Finished, t0: Instant) {
         &crate::paths::videos_dir(app)
             .join(format!("Grabación {}.mp4", crate::paths::file_stamp())),
     );
-    if let Err(e) = concat(&tools.ffmpeg, &f.dir, &segments, &out) {
+    if let Err(e) = concat_with(&tools.ffmpeg, &f.dir, &segments, &out, f.reencode) {
         log::error!("recording concat: {e}");
         crate::toast::error(
             app,
@@ -208,6 +225,7 @@ pub fn finalize_recording(app: &AppHandle, f: Finished, t0: Instant) {
         Some((md, _)) => copy_video_with(app, &out, md),
         None => copy_video(app, &out),
     };
+    release();
     log::info!(
         "latency: recording stop (request → clipboard ready) {} ms, {} segment(s), transcript {}",
         t0.elapsed().as_millis(),

@@ -1,0 +1,97 @@
+name: Release
+
+# Push a `vX.Y.Z` tag (after bumping versions) to test, build, sign and publish
+# a DRAFT release to the public releases repo. See docs/releasing.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
+      RELEASES_REPO: kazu00001/lightsper
+    # Windows runners default to pwsh, which only fails a multi-line step on its
+    # last command. bash runs with -e -o pipefail, so any failing command fails.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      - name: Tag matches the app version
+        shell: bash
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          for f in package.json src-tauri/tauri.conf.json; do
+            [ "$(node -p "require('./$f').version")" = "$v" ] || { echo "$f version differs from tag $GITHUB_REF_NAME"; exit 1; }
+          done
+          grep -q "^version = \"$v\"" src-tauri/Cargo.toml || { echo "Cargo.toml version differs from tag"; exit 1; }
+
+      - name: Typecheck and test
+        run: |
+          npm run typecheck
+          npm test
+          cargo test --manifest-path src-tauri/Cargo.toml
+
+      # No signing key in this step: npm packages and build scripts never see it.
+      - name: Build installer (unsigned)
+        run: npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+      - name: Sign installer
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          exe=$(ls src-tauri/target/release/bundle/nsis/*_x64-setup.exe)
+          npx tauri signer sign "$exe"
+
+      - name: Draft release in the public repo
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"; version="${tag#v}"
+          # Release notes: the annotated tag's message (git tag -a vX.Y.Z -m "...").
+          # checkout recreates the tag as a lightweight one, so fetch the real tag first.
+          git fetch --force origin "refs/tags/$tag:refs/tags/$tag"
+          git tag -l --format='%(contents)' "$tag" > RELEASE_NOTES.txt
+          [ -s RELEASE_NOTES.txt ] || echo "Lightsper $version" > RELEASE_NOTES.txt
+          {
+            echo
+            echo "---"
+            echo "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)."
+          } >> RELEASE_NOTES.txt
+          dir=src-tauri/target/release/bundle/nsis
+          exe=$(ls $dir/*_x64-setup.exe); name=$(basename "$exe")
+          cp "$exe" "$dir/Lightsper-setup.exe"
+          node -e '
+            const fs = require("fs");
+            const [tag, version, name, dir, repo] = process.argv.slice(1);
+            const feed = { version, notes: fs.readFileSync("RELEASE_NOTES.txt", "utf8").trim(), pub_date: new Date().toISOString(),
+              platforms: { "windows-x86_64": { signature: fs.readFileSync(`${dir}/${name}.sig`, "utf8").trim(),
+                url: `https://github.com/${repo}/releases/download/${tag}/${name}` } } };
+            fs.writeFileSync(`${dir}/latest.json`, JSON.stringify(feed, null, 2));
+          ' "$tag" "$version" "$name" "$dir" "$RELEASES_REPO"
+          gh release create "$tag" "$exe" "$exe.sig" "$dir/Lightsper-setup.exe" "$dir/latest.json" \
+            --repo "$RELEASES_REPO" --title "Lightsper $version" --notes-file RELEASE_NOTES.txt --draft

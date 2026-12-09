@@ -53,8 +53,13 @@ pub mod clipboard;
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
-/// Windows whose close button hides them (they stay prewarmed).
-const HIDE_ON_CLOSE: [&str; 2] = ["settings", "recorder"];
+/// Whether the close button hides the window instead of destroying it.
+/// Settings and the recorder are built on demand and destroyed on close: each
+/// idle webview costs tens of MB. The recorder only hides while a recording
+/// made in it is running, so its page keeps receiving the levels.
+fn hide_on_close(label: &str, dictation_busy: bool) -> bool {
+    label == "recorder" && dictation_busy
+}
 
 /// Arguments of the Windows Run entry: start in the tray.
 const AUTOSTART_ARGS: [&str; 1] = ["--hidden"];
@@ -120,7 +125,13 @@ fn setup(app: &AppHandle) {
         });
     }
 
-    if let Err(e) = apply_autostart(app, s.app.autostart) {
+    if s.app.autostart && autostart::disabled_in_task_manager(&app.package_info().name) {
+        // The user turned it off in Task Manager: respect that, show it as off.
+        log::info!("autostart: disabled in Task Manager, turning the setting off");
+        if let Err(e) = settings::update(app, &serde_json::json!({ "app": { "autostart": false } })) {
+            log::warn!("autostart setting: {e}");
+        }
+    } else if let Err(e) = apply_autostart(app, s.app.autostart) {
         log::warn!("{e}");
     }
     updater::announce_if_updated(app);
@@ -134,7 +145,7 @@ fn setup(app: &AppHandle) {
     // The tray and toasts are ready before setup returns. The other hidden
     // windows are built right after, one per main-loop turn in order of likely
     // use, so the tray answers while they load. A hotkey that fires before its
-    // window exists builds it on demand.
+    // window exists builds it on demand. Settings is built on its first open.
     tray::prewarm(app);
     toast::prewarm(app);
     log::info!("startup core ready in {} ms", t0.elapsed().as_millis());
@@ -148,15 +159,6 @@ fn setup(app: &AppHandle) {
             }
         });
     }
-
-    let handle = app.clone();
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
-        let h = handle.clone();
-        let _ = handle.run_on_main_thread(move || {
-            let _ = winmgr::build(&h, &winmgr::settings_opts());
-        });
-    });
 
     let hidden_launch = std::env::args().any(|a| a == "--hidden");
     if !s.onboarding_done {
@@ -194,9 +196,29 @@ fn watch_settings(app: &AppHandle) {
     });
 }
 
+/// Log panics (any thread) with their location, then flush so the line
+/// survives the crash that may follow.
+fn install_panic_hook() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        log::error!("{}", panic_message(info));
+        log::logger().flush();
+        default(info);
+    }));
+}
+
+fn panic_message(info: &std::panic::PanicHookInfo<'_>) -> String {
+    let payload = info.payload();
+    let msg = payload.downcast_ref::<&str>().copied().or_else(|| payload.downcast_ref::<String>().map(|s| s.as_str())).unwrap_or("non-string payload");
+    let thread = std::thread::current();
+    let at = info.location().map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column())).unwrap_or_else(|| "unknown location".into());
+    format!("panic in thread '{}': {msg} at {at}", thread.name().unwrap_or("<unnamed>"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     logbuf::install();
+    install_panic_hook();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             winmgr::open_settings(app, None);
@@ -212,9 +234,12 @@ pub fn run() {
         .on_window_event(|window, event| match event {
             WindowEvent::Focused(focused) => winmgr::on_focus_changed(window, *focused),
             WindowEvent::CloseRequested { api, .. } => {
-                if HIDE_ON_CLOSE.contains(&window.label()) {
+                let busy = window.label() == "recorder" && dictation::is_busy(window.app_handle());
+                if hide_on_close(window.label(), busy) {
                     api.prevent_close();
                     let _ = window.hide();
+                } else if window.label() == "settings" {
+                    winmgr::remember_position(window);
                 }
             }
             WindowEvent::Destroyed => winmgr::forget_ready(window.label()),
@@ -227,12 +252,40 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Lightsper");
 
-    app.run(|_app, event| {
+    app.run(|app, event| match event {
         // Tray app: closing every window must not quit. Only app.exit() does.
-        if let RunEvent::ExitRequested { api, code, .. } = event {
+        RunEvent::ExitRequested { api, code, .. } => {
             if code.is_none() {
                 api.prevent_exit();
             }
         }
+        // Stop the replay buffer and delete its ring so no screen footage stays on disk (R3).
+        RunEvent::Exit => recording::on_exit(app),
+        _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_busy_recorder_hides_on_close() {
+        assert!(!hide_on_close("settings", true));
+        assert!(!hide_on_close("recorder", false));
+        assert!(hide_on_close("recorder", true));
+        assert!(!hide_on_close("tray", true));
+    }
+
+    #[test]
+    fn a_panic_is_logged_with_message_and_location() {
+        let logged = std::sync::Arc::new(parking_lot::Mutex::new(String::new()));
+        let sink = logged.clone();
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| *sink.lock() = panic_message(info)));
+        let _ = std::thread::Builder::new().name("worker-x".into()).spawn(|| panic!("boom {}", 7)).unwrap().join();
+        std::panic::set_hook(prev);
+        let m = logged.lock().clone();
+        assert!(m.contains("worker-x") && m.contains("boom 7") && m.contains("lib.rs"), "{m}");
+    }
 }

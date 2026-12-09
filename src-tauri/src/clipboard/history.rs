@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Listener};
 
 use super::reader::{self, Prepared, Read};
-use super::store::{self, ClipRow};
+use super::store::{self, ClipRow, OwnedFiles};
 use super::win;
 use crate::error::AppResult;
 use crate::{db, paths, settings};
@@ -60,7 +60,7 @@ fn thumbs_dir(app: &AppHandle) -> PathBuf {
 
 /// Delete files the history owns (saved images, thumbnails). Never touches
 /// files that live outside the clipboard folder (copied user files, videos).
-pub fn remove_owned_files(app: &AppHandle, rows: &[ClipRow]) {
+pub fn remove_owned_files(app: &AppHandle, rows: &[OwnedFiles]) {
     let root = paths::clipboard_dir(app);
     for r in rows {
         let mut files: Vec<&str> = Vec::new();
@@ -148,7 +148,17 @@ fn handle_change(app: &AppHandle) {
         return;
     }
     let t0 = Instant::now();
-    match win::read() {
+    let excluded = settings::get(app).clipboard.excluded_apps;
+    let mut res = win::read_filtered(&excluded);
+    if matches!(res, Read::Skip("busy")) {
+        // The copying app still holds the clipboard: one more try.
+        std::thread::sleep(Duration::from_millis(150));
+        res = win::read_filtered(&excluded);
+        if matches!(res, Read::Skip("busy")) {
+            log::info!("clipboard: still busy after a retry, copy not stored");
+        }
+    }
+    match res {
         Read::Skip(why) => log::debug!("clipboard: skipped ({why})"),
         Read::Got(snap) => {
             if snap.seq == OWN_SEQ.load(Ordering::SeqCst) {
@@ -253,10 +263,24 @@ fn ingest(app: &AppHandle, p: Prepared) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Largest image (in pixels) decoded only to make a 160 px thumbnail: a
+/// 50 MP photo is ~200 MB of RGBA, not worth it for a list tile.
+const MAX_THUMB_SOURCE_PIXELS: u64 = 50_000_000;
+
+fn thumbnail_pixels_ok(w: u32, h: u32) -> bool {
+    u64::from(w) * u64::from(h) <= MAX_THUMB_SOURCE_PIXELS
+}
+
 /// Small PNG of an image file (skips huge files: decoding them is not worth it).
 fn file_thumbnail(src: &Path) -> Option<Vec<u8>> {
     let meta = std::fs::metadata(src).ok()?;
     if meta.len() > 40 * 1024 * 1024 {
+        return None;
+    }
+    // Header only: know the size before allocating the decoded pixels.
+    let (w, h) = image::image_dimensions(src).ok()?;
+    if !thumbnail_pixels_ok(w, h) {
+        log::info!("clipboard: no thumbnail for {w}x{h} image (above {MAX_THUMB_SOURCE_PIXELS} px)");
         return None;
     }
     let bmp = reader::load_bitmap(src).ok()?;
@@ -342,9 +366,19 @@ fn attach_transcripts(app: &AppHandle) {
     }
 }
 
+/// Thumbnail URL versioned by the thumbnail file name (a content hash), so
+/// it can be cached for good: a different thumbnail is a different URL.
+fn thumb_url(id: &str, thumb_path: &str) -> String {
+    let version = Path::new(thumb_path)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    format!("{}clipboard/thumb/{id}?v={version}", super::ct_base())
+}
+
 fn with_url(mut r: ClipRow) -> ClipRow {
     if r.thumb.is_some() {
-        r.thumb_url = Some(format!("{}clipboard/thumb/{}", super::ct_base(), r.id));
+        r.thumb_url = Some(thumb_url(&r.id, r.thumb.as_deref().unwrap_or_default()));
     }
     r
 }
@@ -407,4 +441,37 @@ pub fn image_path(app: &AppHandle, id: &str) -> Option<PathBuf> {
     }?;
     let p = row.paths.first().map(PathBuf::from)?;
     (row.kind == "image" || super::classify::is_image_path(&p)).then_some(p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thumb_urls_are_versioned_by_the_file() {
+        let a = thumb_url("id1", "C:/x/thumbs/abc123.png");
+        assert!(a.ends_with("clipboard/thumb/id1?v=abc123"));
+        assert_ne!(a, thumb_url("id1", "C:/x/thumbs/def456.png"));
+    }
+
+    #[test]
+    fn thumbnail_budget_is_about_fifty_megapixels() {
+        assert!(thumbnail_pixels_ok(1920, 1080));
+        assert!(thumbnail_pixels_ok(7000, 7000)); // 49 MP
+        assert!(!thumbnail_pixels_ok(8000, 7000)); // 56 MP
+        assert!(!thumbnail_pixels_ok(65_535, 65_535), "no u32 overflow");
+    }
+
+    #[test]
+    fn small_image_files_still_get_a_thumbnail() {
+        let dir = std::env::temp_dir().join(format!("lightsper-thumb-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.png");
+        image::RgbaImage::from_pixel(40, 30, image::Rgba([1, 2, 3, 255]))
+            .save(&file)
+            .unwrap();
+        assert!(file_thumbnail(&file).is_some());
+        assert!(file_thumbnail(&dir.join("missing.png")).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

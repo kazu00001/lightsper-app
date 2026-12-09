@@ -136,6 +136,19 @@ pub fn add_text(app: &AppHandle, text: &str) -> AppResult<bool> {
     Ok(true)
 }
 
+/// `stem.ext`, or `stem (2).ext`, `stem (3).ext`... until `exists` says no:
+/// two images pasted within the same second must not overwrite each other.
+fn unique_name(stem: &str, ext: &str, exists: impl Fn(&str) -> bool) -> String {
+    let first = format!("{stem}.{ext}");
+    if !exists(&first) {
+        return first;
+    }
+    (2..)
+        .map(|n| format!("{stem} ({n}).{ext}"))
+        .find(|name| !exists(name))
+        .expect("unbounded range")
+}
+
 /// "Pegar" in the shelf: whatever is on the clipboard right now.
 pub fn paste_from_clipboard(app: &AppHandle) -> AppResult<bool> {
     let Read::Got(snap) = win::read() else {
@@ -166,7 +179,9 @@ pub fn paste_from_clipboard(app: &AppHandle) -> AppResult<bool> {
             })?;
             let dir = paths::clipboard_dir(app).join("shelf");
             std::fs::create_dir_all(&dir)?;
-            let file = dir.join(format!("Imagen {}.png", paths::file_stamp()));
+            let file = dir.join(unique_name(&format!("Imagen {}", paths::file_stamp()), "png", |n| {
+                dir.join(n).exists()
+            }));
             std::fs::write(&file, bmp.encode_png()?)?;
             let s = file.to_string_lossy().to_string();
             {
@@ -282,4 +297,22 @@ pub fn image_path(app: &AppHandle, id: &str) -> Option<PathBuf> {
     (r.kind == "image")
         .then(|| r.path.map(PathBuf::from))
         .flatten()
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::unique_name;
+    use std::collections::HashSet;
+
+    #[test]
+    fn same_second_images_get_distinct_names() {
+        let mut taken: HashSet<String> = HashSet::new();
+        for _ in 0..3 {
+            let n = unique_name("Imagen 2026-12-09 10.00.00", "png", |n| taken.contains(n));
+            assert!(taken.insert(n), "name reused");
+        }
+        assert!(taken.contains("Imagen 2026-12-09 10.00.00.png"));
+        assert!(taken.contains("Imagen 2026-12-09 10.00.00 (2).png"));
+        assert!(taken.contains("Imagen 2026-12-09 10.00.00 (3).png"));
+    }
 }

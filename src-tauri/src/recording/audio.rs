@@ -22,7 +22,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::args::AudioInput;
-use super::logic::silence_frames;
+use super::logic::{chunk_frames, plan_padding, Pad, MAX_PAD_GAP_MS, PAD_CHUNK_MS};
 use super::pipe::{self, PipeServer};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -196,6 +196,10 @@ pub struct FeedStats {
     pub error: Option<String>,
 }
 
+/// Called (once, from the feed thread) when a device cannot be captured and
+/// the track falls back to silence.
+pub type ErrorCb = Arc<dyn Fn(Kind, &str) + Send + Sync>;
+
 pub struct Feed {
     pub input: AudioInput,
     stop: Arc<AtomicBool>,
@@ -211,6 +215,7 @@ impl Feed {
         fmt: Format,
         gate: Gate,
         tee: Option<WavTee>,
+        on_error: Option<ErrorCb>,
     ) -> std::io::Result<Feed> {
         let pipe = PipeServer::create(kind.tag())?;
         let input = AudioInput {
@@ -222,7 +227,7 @@ impl Feed {
         let stop2 = stop.clone();
         let thread = std::thread::Builder::new()
             .name(format!("rec-audio-{}", kind.tag()))
-            .spawn(move || run(kind, name, fmt, pipe, gate, stop2, tee))?;
+            .spawn(move || run(kind, name, fmt, pipe, gate, stop2, tee, on_error))?;
         Ok(Feed {
             input,
             stop,
@@ -282,16 +287,10 @@ fn open_stream(
     name: Option<&str>,
     want: Format,
     tx: SyncSender<Vec<f32>>,
-) -> Result<(cpal::Stream, u16), String> {
+) -> Result<(cpal::Stream, u16, u32), String> {
     let d = device(kind, name).ok_or("sin dispositivo")?;
     let c = config(kind, &d).ok_or("sin configuración")?;
-    if c.sample_rate().0 != want.rate {
-        return Err(format!(
-            "frecuencia cambió ({} → {})",
-            want.rate,
-            c.sample_rate().0
-        ));
-    }
+    let _ = want;
     let cfg: cpal::StreamConfig = c.config();
     use cpal::SampleFormat as F;
     let s = match c.sample_format() {
@@ -305,7 +304,57 @@ fn open_stream(
         other => Err(format!("formato no soportado {other:?}")),
     }?;
     s.play().map_err(|e| e.to_string())?;
-    Ok((s, c.channels()))
+    Ok((s, c.channels(), c.sample_rate().0))
+}
+
+/// Streaming linear resampler for interleaved f32 (device rate → the rate
+/// ffmpeg was told). Keeps the fractional position between calls.
+pub struct Resampler {
+    ch: usize,
+    step: f64,
+    pos: f64,
+    prev: Vec<f32>,
+    same: bool,
+}
+
+impl Resampler {
+    pub fn new(from: u32, to: u32, ch: usize) -> Resampler {
+        Resampler {
+            ch: ch.max(1),
+            step: from as f64 / to.max(1) as f64,
+            pos: 0.0,
+            prev: vec![0.0; ch.max(1)],
+            same: from == to,
+        }
+    }
+
+    pub fn process(&mut self, input: &[f32]) -> Vec<f32> {
+        if self.same {
+            return input.to_vec();
+        }
+        let ch = self.ch;
+        let n = input.len() / ch;
+        if n == 0 {
+            return Vec::new();
+        }
+        let mut out = Vec::with_capacity((n as f64 / self.step) as usize * ch + ch);
+        loop {
+            let i = self.pos.floor() as i64;
+            if i + 1 >= n as i64 {
+                break;
+            }
+            let frac = (self.pos - i as f64) as f32;
+            for c in 0..ch {
+                let a = if i < 0 { self.prev[c] } else { input[i as usize * ch + c] };
+                let b = input[(i + 1) as usize * ch + c];
+                out.push(a + (b - a) * frac);
+            }
+            self.pos += self.step;
+        }
+        self.pos -= n as f64;
+        self.prev.copy_from_slice(&input[(n - 1) * ch..n * ch]);
+        out
+    }
 }
 
 /// Remap interleaved samples from `from` to `to` channels (mono ↔ stereo, or
@@ -344,6 +393,7 @@ fn run(
     gate: Gate,
     stop: Arc<AtomicBool>,
     tee: Option<WavTee>,
+    on_error: Option<ErrorCb>,
 ) -> FeedStats {
     let ch = fmt.channels as usize;
     let mut st = FeedStats {
@@ -354,18 +404,37 @@ fn run(
     let (tx, rx) = sync_channel::<Vec<f32>>(512);
     // A failing device still feeds silence so the recording keeps its audio
     // track and its timing.
-    let (_stream, dev_ch) = match open_stream(kind, name.as_deref(), fmt, tx) {
-        Ok(s) => (Some(s.0), s.1),
+    let (_stream, dev_ch, dev_rate) = match open_stream(kind, name.as_deref(), fmt, tx) {
+        Ok(s) => {
+            if s.2 != fmt.rate {
+                // The cached format was stale: resample to the rate ffmpeg
+                // expects and refresh the cache for the next recording.
+                log::warn!(
+                    "recording audio {kind:?}: device rate {} != {}; resampling",
+                    s.2,
+                    fmt.rate
+                );
+                FORMATS
+                    .lock()
+                    .get_or_insert_with(HashMap::new)
+                    .remove(&(kind, name.clone()));
+            }
+            (Some(s.0), s.1, s.2)
+        }
         Err(e) => {
             log::warn!("recording audio {kind:?}: {e}; writing silence");
+            if let Some(cb) = &on_error {
+                cb(kind, &e);
+            }
             st.error = Some(e);
             FORMATS
                 .lock()
                 .get_or_insert_with(HashMap::new)
                 .remove(&(kind, name.clone()));
-            (None, fmt.channels)
+            (None, fmt.channels, fmt.rate)
         }
     };
+    let mut resampler = Resampler::new(dev_rate, fmt.rate, fmt.channels as usize);
 
     let t_wait = Instant::now();
     if pipe.connect().is_err() || stop.load(Ordering::Relaxed) {
@@ -402,22 +471,39 @@ fn run(
     while rx.try_recv().is_ok() {}
 
     let mut ok = true;
+    let mut skipped_frames = 0u64;
     while ok && !stop.load(Ordering::Relaxed) {
         match rx.recv_timeout(Duration::from_millis(20)) {
             Ok(buf) => {
-                let buf = remap(&buf, dev_ch, fmt.channels);
+                let buf = resampler.process(&remap(&buf, dev_ch, fmt.channels));
                 ok = write(&buf, &mut st);
             }
             Err(RecvTimeoutError::Timeout) | Err(RecvTimeoutError::Disconnected) => {}
         }
         let elapsed = t0.elapsed().as_millis() as u64;
-        let pad = silence_frames(st.written_frames - primer_frames, elapsed, fmt.rate, 60, 20);
-        if ok && pad > 0 {
-            st.padded_frames += pad;
-            ok = write(&vec![0.0; pad as usize * ch], &mut st);
+        let behind = st.written_frames - primer_frames + skipped_frames;
+        match plan_padding(behind, elapsed, fmt.rate, 60, 20, MAX_PAD_GAP_MS) {
+            Pad::Fill(pad) if ok => {
+                st.padded_frames += pad;
+                for n in chunk_frames(pad, fmt.rate, PAD_CHUNK_MS) {
+                    ok = write(&vec![0.0; n as usize * ch], &mut st);
+                    if !ok || stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                }
+            }
+            Pad::Reset(gap) => {
+                log::warn!(
+                    "recording audio {kind:?}: {} ms gap (sleep or device lost); skipping, not padding",
+                    gap * 1000 / fmt.rate.max(1) as u64
+                );
+                skipped_frames += gap;
+            }
+            _ => {}
         }
     }
-    let audio_ms = (st.written_frames - primer_frames) as i64 * 1000 / fmt.rate.max(1) as i64;
+    let audio_ms =
+        (st.written_frames - primer_frames + skipped_frames) as i64 * 1000 / fmt.rate.max(1) as i64;
     st.drift_ms = audio_ms - t0.elapsed().as_millis() as i64;
     st
 }
@@ -445,6 +531,30 @@ mod tests {
         assert_eq!(remap(&[1.0, 2.0], 1, 2), vec![1.0, 1.0, 2.0, 2.0]);
         assert_eq!(remap(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 6, 2), vec![1.0, 2.0]);
         assert_eq!(remap(&[1.0], 1, 1), vec![1.0]);
+    }
+
+    #[test]
+    fn resampler_keeps_duration_and_continuity() {
+        let mut r = Resampler::new(44_100, 48_000, 2);
+        let mut total = 0usize;
+        // 1 s of a constant signal in odd-sized chunks.
+        let mut left = 44_100usize;
+        while left > 0 {
+            let n = left.min(441);
+            let out = r.process(&vec![0.5; n * 2]);
+            total += out.len() / 2;
+            left -= n;
+        }
+        assert!((total as i64 - 48_000).abs() <= 2, "{total}");
+        let mut same = Resampler::new(48_000, 48_000, 1);
+        assert_eq!(same.process(&[1.0, 2.0]), vec![1.0, 2.0]);
+    }
+
+    #[test]
+    fn resampler_interpolates_a_ramp() {
+        let mut r = Resampler::new(1, 2, 1); // double the rate
+        let out = r.process(&[0.0, 1.0, 2.0, 3.0]);
+        assert_eq!(out, vec![0.0, 0.5, 1.0, 1.5, 2.0, 2.5]);
     }
 
     #[test]

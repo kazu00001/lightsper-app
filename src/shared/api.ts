@@ -13,6 +13,7 @@ import type {
   DictRule,
   HotkeyAction,
   HotkeyCheck,
+  HotkeyStatus,
   LocalModelStatus,
   LogLine,
   MediaItem,
@@ -36,6 +37,8 @@ export const app = {
   /** Every page calls this once after its first render (shows pending windows). */
   windowReady: () => call<boolean>("app", "windowReady"),
   pong: () => call<boolean>("app", "pong"),
+  /** Report a client-side error to the Rust log (message is length-capped there). */
+  clientLog: (level: "warn" | "error", message: string) => call<boolean>("app", "clientLog", { level, message }),
   openSettings: (section?: string) => call<boolean>("app", "openSettings", { section }),
   openOnboarding: () => call<boolean>("app", "openOnboarding"),
   finishOnboarding: () => call<boolean>("app", "finishOnboarding"),
@@ -82,6 +85,7 @@ export const hotkeys = {
   /** Release our hotkeys while a field is being edited. */
   suspend: () => call<boolean>("hotkeys", "suspend"),
   resume: () => call<{ action: HotkeyAction; error: { code: string; message: string } }[]>("hotkeys", "resume"),
+  status: () => call<HotkeyStatus>("hotkeys", "status"),
   setPrintScreen: (enabled: boolean) => call<boolean>("hotkeys", "setPrintScreen", { enabled }),
 };
 

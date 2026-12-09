@@ -11,10 +11,10 @@ import { useSettings } from "../shared/bootstrap";
 import { on } from "../shared/rpc";
 import { playSound, warmUpSounds } from "../shared/sounds";
 import type { DictationPhase, DictationState, FolderModel } from "../shared/types";
-import { formatDuration } from "../shared/ui";
 import { dictInternal, EV, type DeliveryEvent } from "./api";
 import { Folder } from "./Folder";
-import { deliveryNote, timerFace, elapsedNow, errorActions, preview, showDoneBubble, showErrorBubble, soundFor, toVisual, type DeliveryOutcome } from "./logic";
+import { Timer } from "./Timer";
+import { deliveryNote, timerFace, elapsedNow, errorActions, isUndoDiscard, retryLabel, preview, showDoneBubble, showErrorBubble, soundFor, toVisual, type DeliveryOutcome } from "./logic";
 import "./dictation.css";
 
 const IDLE: DictationState = { phase: "idle", elapsedMs: 0, muted: false, text: null, error: null, sessionId: null };
@@ -187,9 +187,9 @@ export function App() {
                 )}
               </button>
               <div className="dw-bubble__actions">
-                {actions.retry && (
+                {(actions.retry || isUndoDiscard(st.error?.code)) && (
                   <button type="button" className="dw-chip dw-chip--primary" onClick={() => void dictInternal.retryLast().catch(() => {})}>
-                    <RotateCcw size={14} /> Reintentar
+                    <RotateCcw size={14} /> {retryLabel(st.error?.code)}
                   </button>
                 )}
                 {actions.settings && (
@@ -255,23 +255,7 @@ export function App() {
           </button>
         </div>
 
-        <div className="dw-timer" data-phase={phase}>
-          {face === "transcribing" ? (
-            <span>Transcribiendo…</span>
-          ) : (
-            <>
-              <i className="dw-timer__dot" />
-              <span className="dw-timer__time">{formatDuration(elapsed)}</span>
-              {phase === "paused" && <span className="dw-timer__tag">En pausa</span>}
-              {st.muted && capturing && <span className="dw-timer__tag">Silenciado</span>}
-            </>
-          )}
-          {(capturing || phase === "transcribing") && (
-            <button type="button" className="dw-x dw-x--s" aria-label="Descartar" title="Descartar" tabIndex={-1} onClick={() => void dictation.cancel()}>
-              <X size={11} />
-            </button>
-          )}
-        </div>
+        <Timer phase={phase} face={face} elapsedMs={elapsed} muted={st.muted} onDiscard={() => void dictation.cancel()} />
       </div>
     </div>
   );
