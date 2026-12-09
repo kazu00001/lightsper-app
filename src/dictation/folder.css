@@ -479,4 +479,10 @@
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
   }
+  /* The papers don't follow the voice: with the transitions cut to 1 ms they
+     would jump on every level tick. Only while listening, so the still
+     transcribing and done poses stay. */
+  .ctf[data-state="listening"] .ctf__papers {
+    transform: none;
+  }
 }
