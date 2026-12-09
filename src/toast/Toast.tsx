@@ -49,9 +49,7 @@ export function Toast() {
   return (
     <div className="toast-stage" aria-live={toast.kind === "error" ? "assertive" : "polite"}>
       <div key={toast.id} className={`toast toast--${toast.kind} ${leaving ? "is-leaving" : ""}`} role="status">
-        <span className="toast__text" title={toast.text}>
-          {toast.text}
-        </span>
+        <span className="toast__text">{toast.text}</span>
       </div>
     </div>
   );

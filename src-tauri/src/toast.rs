@@ -12,7 +12,10 @@ use crate::winmgr::{self, WinOpts};
 
 pub const LABEL: &str = "toast";
 const W: f64 = 420.0;
-const H: f64 = 72.0;
+/// Tall enough for a two-line toast with its shadow (see the tests).
+const H: f64 = 84.0;
+/// Gap between the bottom of the work area and the window.
+const BOTTOM: f64 = 22.0;
 static GEN: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Copy, Serialize, Default)]
@@ -98,7 +101,7 @@ pub fn show(app: &AppHandle, text: &str, kind: Kind) {
         let pw = platform::web_px(W, m.scale);
         let ph = platform::web_px(H, m.scale);
         let x = m.work.x + (m.work.w - pw) / 2;
-        let y = m.work.bottom() - ph - (28.0 * m.scale) as i32;
+        let y = m.work.bottom() - ph - (BOTTOM * m.scale) as i32;
         platform::set_window_rect(&w, Rect::new(x, y, pw, ph));
     }
     let _ = w.emit_to(LABEL, "toast:show", Payload { id, text, kind, duration_ms });
@@ -143,6 +146,25 @@ mod tests {
         q.push("1 atajo no se activó", Kind::Error);
         q.push("listo", Kind::Info);
         assert_eq!(q.take_to_show().unwrap().0, "1 atajo no se activó");
+    }
+
+    /// toast.css: a one-line pill is 44 px; two lines of 14.5 px at 1.3 line
+    /// height plus 6 px padding and 1 px borders on each side.
+    const ONE_LINE: f64 = 44.0;
+    const TWO_LINES: f64 = 2.0 * 14.5 * 1.3 + 2.0 * 6.0 + 2.0;
+    /// The pill's `0 4px 10px` shadow reaches 14 px below it.
+    const SHADOW: f64 = 14.0;
+
+    #[test]
+    fn a_one_line_toast_sits_where_it_always_did() {
+        // The pill is centered in the window: its bottom edge stays 42 px
+        // above the work area.
+        assert_eq!(BOTTOM + (H - ONE_LINE) / 2.0, 42.0);
+    }
+
+    #[test]
+    fn a_two_line_toast_keeps_its_shadow_inside_the_window() {
+        assert!((H - TWO_LINES) / 2.0 >= SHADOW, "window {H} too short for {TWO_LINES}");
     }
 
     #[test]
