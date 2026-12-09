@@ -21,6 +21,13 @@ export interface Settings {
     streamChunks: boolean;
     trimSilence: boolean;
     localModel: "base" | "small" | "large-v3-turbo";
+    /** Optional: hold the hotkey to talk, release to transcribe. */
+    holdToTalk: boolean;
+    /** Optional: spoken formatting commands. */
+    voiceCommands: boolean;
+    /** Optional: second hotkey that pastes and presses Enter. */
+    dictateAndSend: boolean;
+    transcriptRetention: "48h" | "7d" | "30d" | "never";
   };
   appearance: {
     theme: ThemeId;
@@ -37,6 +44,7 @@ export interface Settings {
     record: string;
     clipboard: string;
     replay: string;
+    dictateSend: string;
     printScreenTakeover: boolean;
   };
   capture: {
@@ -51,6 +59,13 @@ export interface Settings {
     keepCopiedCaptures: boolean;
     copiedCapturesDays: number;
     copiedCapturesMax: number;
+    windowDetect: boolean;
+    ocr: boolean;
+    stepTool: boolean;
+    delayedCapture: boolean;
+    delaySecs: number;
+    videoClickHighlight: boolean;
+    videoGifExport: boolean;
   };
   replay: {
     enabled: boolean;
@@ -69,8 +84,9 @@ export interface Settings {
     includeTranscriptOnCopy: boolean;
     /** Executable names (`1password.exe`) whose copies are never recorded. */
     excludedApps: string[];
+    quickPasteNumbers: boolean;
   };
-  app: { autostart: boolean };
+  app: { autostart: boolean; pauseHotkeysMenu: boolean };
   updates: { autoCheck: boolean };
   dev: { prototypes: boolean };
   uiState: {

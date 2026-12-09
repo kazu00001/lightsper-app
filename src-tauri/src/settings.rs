@@ -82,6 +82,15 @@ pub struct Transcription {
     pub trim_silence: bool,
     /// whisper.cpp model id for the local engine: "base" | "small" | "large-v3-turbo".
     pub local_model: String,
+    /// Optional: hold the dictation hotkey to talk, release to transcribe.
+    pub hold_to_talk: bool,
+    /// Optional: spoken commands ("nueva línea", "punto y aparte", "borrar eso").
+    pub voice_commands: bool,
+    /// Optional: a second hotkey that pastes the dictation and presses Enter.
+    pub dictate_and_send: bool,
+    /// How long transcripts are kept: "48h" (default) | "7d" | "30d" | "never".
+    /// Audio is always deleted after 48 h.
+    pub transcript_retention: String,
 }
 
 impl Default for Transcription {
@@ -97,6 +106,10 @@ impl Default for Transcription {
             stream_chunks: true,
             trim_silence: true,
             local_model: "small".into(),
+            hold_to_talk: false,
+            voice_commands: false,
+            dictate_and_send: false,
+            transcript_retention: "48h".into(),
         }
     }
 }
@@ -145,6 +158,9 @@ pub struct Hotkeys {
     pub record: String,
     pub clipboard: String,
     pub replay: String,
+    /// Dictate-and-send hotkey; registered only when
+    /// `transcription.dictate_and_send` is on.
+    pub dictate_send: String,
     /// Plain PrintScreen opens CaptionTool capture (Windows snip stays on Win+Shift+S).
     pub print_screen_takeover: bool,
 }
@@ -157,6 +173,7 @@ impl Default for Hotkeys {
             record: "Alt+Shift+KeyR".into(),
             clipboard: "Alt+Shift+KeyV".into(),
             replay: "Alt+Shift+KeyB".into(),
+            dictate_send: "Alt+Shift+KeyE".into(),
             print_screen_takeover: false,
         }
     }
@@ -182,6 +199,20 @@ pub struct CaptureSettings {
     pub copied_captures_days: u32,
     /// Keep at most this many copied captures (0 = unlimited).
     pub copied_captures_max: u32,
+    /// Optional: highlight the window under the cursor; a click captures it.
+    pub window_detect: bool,
+    /// Optional: "Copiar texto" reads the text inside the selection (offline OCR).
+    pub ocr: bool,
+    /// Optional: numbered-steps tool in the capture editor.
+    pub step_tool: bool,
+    /// Optional: tray entry that captures after a countdown.
+    pub delayed_capture: bool,
+    /// Countdown for the delayed capture, 1 ..= 10 seconds.
+    pub delay_secs: u32,
+    /// Optional: show clicks as fading rings in recordings.
+    pub video_click_highlight: bool,
+    /// Optional: "Copiar como GIF" in the trimmer.
+    pub video_gif_export: bool,
 }
 
 impl Default for CaptureSettings {
@@ -198,6 +229,13 @@ impl Default for CaptureSettings {
             keep_copied_captures: true,
             copied_captures_days: 30,
             copied_captures_max: 200,
+            window_detect: false,
+            ocr: false,
+            step_tool: false,
+            delayed_capture: false,
+            delay_secs: 3,
+            video_click_highlight: false,
+            video_gif_export: false,
         }
     }
 }
@@ -252,6 +290,8 @@ pub struct ClipboardSettings {
     /// Executable names (`1password.exe`) whose copies never reach the
     /// history. Matched against the clipboard owner and the foreground app.
     pub excluded_apps: Vec<String>,
+    /// Optional: Ctrl+1..9 pastes the matching row of the panel.
+    pub quick_paste_numbers: bool,
 }
 
 /// Password managers whose desktop apps copy secrets: excluded by default.
@@ -284,6 +324,7 @@ impl Default for ClipboardSettings {
             transcribe_video_voice: true,
             include_transcript_on_copy: true,
             excluded_apps: DEFAULT_EXCLUDED_APPS.iter().map(|s| s.to_string()).collect(),
+            quick_paste_numbers: false,
         }
     }
 }
@@ -292,11 +333,13 @@ impl Default for ClipboardSettings {
 #[serde(default, rename_all = "camelCase")]
 pub struct AppSettings {
     pub autostart: bool,
+    /// Optional: "Pausar atajos" entry in the tray menu.
+    pub pause_hotkeys_menu: bool,
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
-        Self { autostart: true }
+        Self { autostart: true, pause_hotkeys_menu: false }
     }
 }
 
@@ -383,6 +426,7 @@ impl Settings {
         one_of(&mut t.groq_model, &["whisper-large-v3-turbo", "whisper-large-v3"], "whisper-large-v3-turbo");
         one_of(&mut t.language, &["es", "en", "pt", "auto"], "es");
         one_of(&mut t.local_model, &["base", "small", "large-v3-turbo"], "small");
+        one_of(&mut t.transcript_retention, &["48h", "7d", "30d", "never"], "48h");
 
         let a = &mut self.appearance;
         one_of(&mut a.theme, &["plum", "sand", "night", "forest", "graphite", "slate"], "plum");
@@ -403,6 +447,7 @@ impl Settings {
         if ![24, 30, 60].contains(&c.video_fps) {
             c.video_fps = 30;
         }
+        c.delay_secs = c.delay_secs.clamp(1, 10);
 
         let r = &mut self.replay;
         r.duration_secs = r.duration_secs.clamp(5, 600);
@@ -688,6 +733,31 @@ mod tests {
     fn excluded_apps_are_cleaned_up() {
         let s = parse(r#"{"clipboard":{"excludedApps":["  KeePass.EXE ","","keepass.exe","Mi App.exe"]}}"#).unwrap();
         assert_eq!(s.clipboard.excluded_apps, vec!["keepass.exe", "mi app.exe"]);
+    }
+
+    #[test]
+    fn optional_extras_are_off_by_default() {
+        let s = parse("{}").unwrap();
+        assert!(!s.transcription.hold_to_talk);
+        assert!(!s.transcription.voice_commands);
+        assert!(!s.transcription.dictate_and_send);
+        assert_eq!(s.transcription.transcript_retention, "48h");
+        assert!(!s.capture.window_detect);
+        assert!(!s.capture.ocr);
+        assert!(!s.capture.step_tool);
+        assert!(!s.capture.delayed_capture);
+        assert_eq!(s.capture.delay_secs, 3);
+        assert!(!s.capture.video_click_highlight);
+        assert!(!s.capture.video_gif_export);
+        assert!(!s.clipboard.quick_paste_numbers);
+        assert!(!s.app.pause_hotkeys_menu);
+    }
+
+    #[test]
+    fn optional_extras_values_are_normalized() {
+        let s = parse(r#"{"transcription":{"transcriptRetention":"1y"},"capture":{"delaySecs":99}}"#).unwrap();
+        assert_eq!(s.transcription.transcript_retention, "48h");
+        assert_eq!(s.capture.delay_secs, 10);
     }
 
     #[test]

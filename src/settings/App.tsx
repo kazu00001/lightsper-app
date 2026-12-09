@@ -15,6 +15,7 @@ import { CaptureSection } from "./sections/Capture";
 import { ClipboardSection } from "./sections/Clipboard";
 import { DiagnosticsSection } from "./sections/Diagnostics";
 import { DictionarySection } from "./sections/Dictionary";
+import { ExtrasSection } from "./sections/Extras";
 import { HistorySection } from "./sections/History";
 import { HotkeysSection } from "./sections/Hotkeys";
 import { SoundsSection } from "./sections/Sounds";
@@ -28,6 +29,7 @@ const VIEWS: Record<SectionId, ComponentType> = {
   hotkeys: HotkeysSection,
   capture: CaptureSection,
   sounds: SoundsSection,
+  extras: ExtrasSection,
   dictionary: DictionarySection,
   history: HistorySection,
   clipboard: ClipboardSection,
