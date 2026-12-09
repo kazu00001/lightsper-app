@@ -183,6 +183,20 @@
 .tr__row--gif > .tr__gif {
   margin-left: auto;
 }
+/* A status never drives the wrap: from a zero basis it takes only the free
+   space and ellipsizes in place, as in the row without the GIF button. The
+   doubled class outranks the later `.tr__row > .tr__error`. */
+.tr__row.tr__row--gif > .tr__ok,
+.tr__row.tr__row--gif > .tr__error {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.tr__row.tr__row--gif > .tr__ok {
+  justify-content: flex-end;
+}
+.tr__row.tr__row--gif > .tr__error {
+  text-align: right;
+}
 
 /* Timer readout. */
 .tr__time {
@@ -197,9 +211,8 @@
   white-space: nowrap;
 }
 
-/* The total; a direct child only, so the digit cells inside keep the
-   current time's color and size. */
-.tr__time > span {
+/* The total only; the current time's digit cells keep its color and size. */
+.tr__time > .tr__total {
   color: var(--text-3);
   font-size: 17px;
   font-weight: 600;

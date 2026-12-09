@@ -117,6 +117,9 @@ export function Trimmer({ path }: { path: string }) {
     const onKey = (e: KeyboardEvent) => {
       if (!probe) return;
       const k = e.key.toLowerCase();
+      // A focused control handles its own activation keys: Enter on
+      // "Copiar como GIF" must not run "Guardar tramo".
+      if ((k === "enter" || k === " ") && e.target instanceof Element && e.target.closest("button, a, input, textarea, select")) return;
       if (k === " ") {
         e.preventDefault();
         togglePlay();
@@ -233,7 +236,7 @@ export function Trimmer({ path }: { path: string }) {
             </IconButton>
             <span className="tr__time">
               <Digits text={formatTime(time)} />{" "}
-              <span>
+              <span className="tr__total">
                 / <Digits text={formatTime(duration)} />
               </span>
             </span>
