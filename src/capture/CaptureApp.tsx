@@ -938,7 +938,9 @@ export function CaptureApp() {
           spellCheck={false}
           placeholder="Escribí…"
           style={{
-            transform: `translate(${textEdit.at.x}px, ${textEdit.at.y}px)`,
+            // .cap-text has 2px of side padding (keeps the caret off the
+            // outline); the canvas draws the glyphs at at.x.
+            transform: `translate(${textEdit.at.x - 2}px, ${textEdit.at.y}px)`,
             font: textFont(textSize),
             lineHeight: TEXT_LINE,
             color: textColor,

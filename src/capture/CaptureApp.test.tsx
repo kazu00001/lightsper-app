@@ -211,3 +211,14 @@ describe("toolbars", () => {
     expect(actionsDock().querySelector(".cap-bar")!.getAttribute("data-tip-align")).toBe("end");
   });
 });
+
+describe("text tool", () => {
+  it("places the textarea so its glyphs start where the text is drawn", async () => {
+    await beginEditor();
+    await key("t");
+    await act(async () => void pointer(capRoot(), "pointerdown", 500, 500));
+    const ta = host.querySelector<HTMLTextAreaElement>(".cap-text")!;
+    // .cap-text has 2px of left padding; the canvas draws the text at x = 500.
+    expect(ta.style.transform).toMatch(/^translate\(498px, /);
+  });
+});
