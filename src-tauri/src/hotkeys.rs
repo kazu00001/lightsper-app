@@ -1,5 +1,6 @@
 //! Global hotkeys (S11): five actions, validation rules, suspension while the
-//! user edits a hotkey, and the PrintScreen takeover.
+//! user edits a hotkey, and the PrintScreen takeover. The optional "Dictar y
+//! enviar" registers a sixth hotkey only while its setting is on.
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -11,7 +12,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 
 use crate::error::{args, ok, AppError, AppResult};
 use crate::platform;
-use crate::settings::{self, Hotkeys};
+use crate::settings::{self, Hotkeys, Settings};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,10 +22,22 @@ pub enum Action {
     Record,
     Clipboard,
     Replay,
+    /// Optional ("Dictar y enviar"): registered only while it is on.
+    DictateSend,
 }
 
 impl Action {
+    /// The base actions, always registered.
     pub const ALL: [Action; 5] = [Action::Dictation, Action::Capture, Action::Record, Action::Clipboard, Action::Replay];
+
+    /// The base actions plus the optional ones whose feature is on.
+    pub fn active(s: &Settings) -> Vec<Action> {
+        let mut all = Self::ALL.to_vec();
+        if s.transcription.dictate_and_send {
+            all.push(Action::DictateSend);
+        }
+        all
+    }
 
     pub fn label(&self) -> &'static str {
         match self {
@@ -33,6 +46,7 @@ impl Action {
             Action::Record => "grabación de pantalla",
             Action::Clipboard => "portapapeles",
             Action::Replay => "grabación hacia atrás",
+            Action::DictateSend => "dictar y enviar",
         }
     }
 
@@ -43,6 +57,7 @@ impl Action {
             Action::Record => h.record.clone(),
             Action::Clipboard => h.clipboard.clone(),
             Action::Replay => h.replay.clone(),
+            Action::DictateSend => h.dictate_send.clone(),
         }
     }
 
@@ -53,6 +68,7 @@ impl Action {
             Action::Record => "record",
             Action::Clipboard => "clipboard",
             Action::Replay => "replay",
+            Action::DictateSend => "dictateSend",
         }
     }
 }
@@ -120,6 +136,11 @@ pub fn parse(accel: &str) -> Result<Shortcut, Invalid> {
 
 /// Pure checks (no OS registration): format, Escape, modifiers, duplicates.
 pub fn check(action: Action, accel: &str, current: &Hotkeys) -> Result<Shortcut, Invalid> {
+    check_among(action, accel, current, &Action::ALL)
+}
+
+/// `check`, with duplicates looked for among `actions` (the active ones).
+pub fn check_among(action: Action, accel: &str, current: &Hotkeys, actions: &[Action]) -> Result<Shortcut, Invalid> {
     let sc = parse(accel)?;
     if sc.key == Code::Escape {
         return Err(invalid("reserved_escape", "Escape queda reservado para salir."));
@@ -129,7 +150,7 @@ pub fn check(action: Action, accel: &str, current: &Hotkeys) -> Result<Shortcut,
         return Err(invalid("needs_modifier", "Agregá Ctrl, Alt o Win para no bloquear la escritura."));
     }
     let wanted = canonical(&sc);
-    for other in Action::ALL {
+    for &other in actions {
         if other == action {
             continue;
         }
@@ -152,7 +173,12 @@ pub fn is_cleared(accel: &str) -> bool {
 
 /// The action whose hotkey is plain PrintScreen, which the takeover would shadow.
 pub fn print_screen_owner(h: &Hotkeys) -> Option<Action> {
-    Action::ALL.into_iter().find(|a| parse(&a.get(h)).map(|sc| sc.key == Code::PrintScreen && sc.mods.is_empty()).unwrap_or(false))
+    print_screen_owner_among(h, &Action::ALL)
+}
+
+/// `print_screen_owner` among `actions` (the active ones).
+pub fn print_screen_owner_among(h: &Hotkeys, actions: &[Action]) -> Option<Action> {
+    actions.iter().copied().find(|a| parse(&a.get(h)).map(|sc| sc.key == Code::PrintScreen && sc.mods.is_empty()).unwrap_or(false))
 }
 
 /// Why a hotkey did not register: another app holds it, or the stored
@@ -224,7 +250,15 @@ pub fn run(app: &AppHandle, action: Action) {
         Action::Record => crate::recording::toggle(app),
         Action::Clipboard => crate::clipboard::toggle_panel(app),
         Action::Replay => crate::recording::replay_save(app),
+        Action::DictateSend => dictate_send(app),
     }
+}
+
+fn dictate_send(app: &AppHandle) {
+    #[cfg(feature = "dictation")]
+    crate::dictation::toggle_send(app);
+    #[cfg(not(feature = "dictation"))]
+    crate::dictation::toggle(app);
 }
 
 /// (Re)register every hotkey from settings. Returns per-action errors.
@@ -244,9 +278,10 @@ fn register_all_locked(app: &AppHandle) -> Vec<(Action, Invalid)> {
         *REGISTERED.lock() = Some(map);
         return errors;
     }
-    let hk = settings::get(app).hotkeys;
-    for action in Action::ALL {
-        let accel = action.get(&hk);
+    let s = settings::get(app);
+    let hk = &s.hotkeys;
+    for action in Action::active(&s) {
+        let accel = action.get(hk);
         if accel.trim().is_empty() {
             continue;
         }
@@ -336,7 +371,8 @@ fn full_check(app: &AppHandle, action: Action, accel: &str) -> Result<String, In
     if is_cleared(accel) {
         return Ok(String::new());
     }
-    let sc = check(action, accel, &settings::get(app).hotkeys)?;
+    let s = settings::get(app);
+    let sc = check_among(action, accel, &s.hotkeys, &Action::active(&s))?;
     if !platform::key_exists(&format!("{:?}", sc.key)) {
         return Err(invalid("missing_key", "Esa tecla no existe en tu teclado."));
     }
@@ -388,7 +424,8 @@ pub async fn rpc(app: &AppHandle, method: &str, a: Value) -> AppResult<Value> {
             }
             let a: A = args(a)?;
             if a.enabled {
-                if let Some(owner) = print_screen_owner(&settings::get(app).hotkeys) {
+                let s = settings::get(app);
+                if let Some(owner) = print_screen_owner_among(&s.hotkeys, &Action::active(&s)) {
                     return Err(AppError::new("duplicate", format!("Impr Pant ya es el atajo de {}. Cambialo primero.", owner.label())));
                 }
             }
@@ -407,6 +444,47 @@ pub async fn rpc(app: &AppHandle, method: &str, a: Value) -> AppResult<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dictate_send_is_registered_only_while_it_is_on() {
+        let mut s = Settings::default();
+        assert_eq!(Action::active(&s), Action::ALL.to_vec());
+        s.transcription.dictate_and_send = true;
+        assert_eq!(Action::active(&s), [Action::ALL.as_slice(), &[Action::DictateSend]].concat());
+    }
+
+    #[test]
+    fn dictate_send_takes_its_combination_only_while_it_is_on() {
+        let mut s = Settings::default(); // dictateSend = Alt+Shift+KeyE
+        // Off: the base hotkeys may use it, as before.
+        assert!(check(Action::Dictation, "Alt+Shift+E", &s.hotkeys).is_ok());
+        assert!(check_among(Action::Dictation, "Alt+Shift+E", &s.hotkeys, &Action::active(&s)).is_ok());
+        s.transcription.dictate_and_send = true;
+        let e = check_among(Action::Dictation, "Alt+Shift+E", &s.hotkeys, &Action::active(&s)).unwrap_err();
+        assert_eq!(e.code, "duplicate");
+        assert!(e.message.contains("dictar y enviar"), "{}", e.message);
+        let e = check_among(Action::DictateSend, "Shift+Alt+S", &s.hotkeys, &Action::active(&s)).unwrap_err();
+        assert!(e.message.contains("captura"), "{}", e.message);
+        assert!(check_among(Action::DictateSend, "Alt+Shift+KeyE", &s.hotkeys, &Action::active(&s)).is_ok());
+    }
+
+    #[test]
+    fn dictate_send_saves_into_its_settings_field() {
+        assert_eq!(serde_json::to_value(Action::DictateSend).unwrap(), "dictateSend");
+        let a: SetArgs = serde_json::from_value(serde_json::json!({ "action": "dictateSend", "accel": "F9" })).unwrap();
+        assert_eq!(a.action, Action::DictateSend);
+        let body = serde_json::json!({ "hotkeys": { Action::DictateSend.patch_key(): "F9" } }).to_string();
+        assert_eq!(settings::parse(&body).unwrap().hotkeys.dictate_send, "F9");
+    }
+
+    #[test]
+    fn a_plain_printscreen_dictate_send_blocks_the_takeover_only_while_on() {
+        let mut s = Settings::default();
+        s.hotkeys.dictate_send = "PrintScreen".into();
+        assert_eq!(print_screen_owner_among(&s.hotkeys, &Action::active(&s)), None);
+        s.transcription.dictate_and_send = true;
+        assert_eq!(print_screen_owner_among(&s.hotkeys, &Action::active(&s)), Some(Action::DictateSend));
+    }
 
     #[test]
     fn empty_accel_means_cleared() {

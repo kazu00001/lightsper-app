@@ -75,13 +75,24 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
         }
     })?;
     // Microphone or "siempre listo" changed in settings: drop the cached
-    // device/stream and apply the new mode.
+    // device/stream and apply the new mode. "Dictar y enviar" follows its
+    // toggle here too.
     let mut rx = crate::settings::subscribe(app);
+    let a = app.clone();
     tauri::async_runtime::spawn(async move {
         let pick = |t: &crate::settings::Transcription| (t.mic_device.clone(), t.keep_mic_ready);
         let mut cur = pick(&rx.borrow().transcription);
+        let mut send_on = rx.borrow().transcription.dictate_and_send;
         while rx.changed().await.is_ok() {
-            let next = pick(&rx.borrow().transcription);
+            let (next, send) = {
+                let t = &rx.borrow().transcription;
+                (pick(t), t.dictate_and_send)
+            };
+            if send != send_on {
+                // "Dictar y enviar" registers its hotkey only while it is on.
+                send_on = send;
+                crate::hotkeys::register_all(&a);
+            }
             if next != cur {
                 if next.0 != cur.0 {
                     capture::reset();
@@ -103,6 +114,12 @@ pub fn prewarm(app: &AppHandle) {
 /// Global hotkey: start when idle, stop + transcribe when recording/paused.
 pub fn toggle(app: &AppHandle) {
     session::toggle(app);
+}
+
+/// "Dictar y enviar" hotkey (optional): like `toggle`, and Enter is pressed
+/// after the paste.
+pub fn toggle_send(app: &AppHandle) {
+    session::toggle_send(app);
 }
 
 /// Recording, paused or transcribing (blocks hotkey edits).
