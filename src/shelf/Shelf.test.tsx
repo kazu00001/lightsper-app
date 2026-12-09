@@ -3,6 +3,9 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { IconImage } from "../clipboard/icons";
+import type { ShelfItem } from "../shared/types";
 
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }),
@@ -22,6 +25,10 @@ vi.mock("../shared/api", () => ({
     shelfList: () => (state.listError ? Promise.reject(state.listError) : Promise.resolve(state.items)),
   },
 }));
+
+function item(p: Partial<ShelfItem>): ShelfItem {
+  return { id: "a", kind: "file", text: null, path: "C:/x/a.txt", name: "a.txt", addedAt: 0, ...p };
+}
 
 let root: Root;
 let host: HTMLDivElement;
@@ -53,5 +60,30 @@ describe("Shelf footer error", () => {
     const err = host.querySelector<HTMLElement>(".sh-error")!;
     expect(err.textContent).toBe(msg);
     expect(err.getAttribute("title")).toBe(msg);
+  });
+});
+
+describe("Shelf image tiles", () => {
+  it("shows the image while it loads and keeps it when it is fine", async () => {
+    state.items = [item({ id: "img1", kind: "image", path: "C:/x/foto.png", name: "foto.png" })];
+    await mount();
+    const img = host.querySelector<HTMLImageElement>(".sh-tile img")!;
+    expect(img.getAttribute("src")).toBe("ct://localhost/clipboard/shelf/img1");
+    act(() => void img.dispatchEvent(new Event("load")));
+    expect(host.querySelector(".sh-tile img")).not.toBeNull();
+  });
+
+  it("falls back to the image icon when the file cannot be shown", async () => {
+    state.items = [
+      item({ id: "img1", kind: "image", path: "C:/x/scan.tif", name: "scan.tif" }),
+      item({ id: "img2", kind: "image", path: "C:/x/foto.png", name: "foto.png" }),
+    ];
+    await mount();
+    const tiles = host.querySelectorAll<HTMLElement>(".sh-tile");
+    act(() => void tiles[0].querySelector("img")!.dispatchEvent(new Event("error")));
+    expect(tiles[0].querySelector("img")).toBeNull();
+    expect(tiles[0].innerHTML).toBe(renderToStaticMarkup(<IconImage />));
+    // Only the broken item changes.
+    expect(tiles[1].querySelector("img")).not.toBeNull();
   });
 });

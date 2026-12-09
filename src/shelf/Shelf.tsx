@@ -5,7 +5,7 @@ import { on, ctUrl } from "../shared/rpc";
 import type { ShelfItem } from "../shared/types";
 import { ConfirmButton, IconButton } from "../shared/ui";
 import { clipInternal, EV_SHELF_CHANGED } from "../clipboard/api";
-import { IconClose, IconCopy, IconFile, IconPaste, IconShelf, IconText, IconTrash } from "../clipboard/icons";
+import { IconClose, IconCopy, IconFile, IconImage, IconPaste, IconShelf, IconText, IconTrash } from "../clipboard/icons";
 import "./shelf.css";
 
 function errorText(e: unknown): string {
@@ -17,6 +17,9 @@ function Item({ item, onError }: { item: ShelfItem; onError: (m: string) => void
   // Removing plays a short leave while the shelf reloads; a failed remove
   // brings the item back.
   const [leaving, setLeaving] = useState(false);
+  // Formats the webview cannot show (TIFF, HEIC) or a moved file: show the
+  // image icon instead of an empty well.
+  const [broken, setBroken] = useState(false);
   const isText = item.kind === "text";
 
   const onPointerDown = (e: PointerEvent) => {
@@ -49,7 +52,11 @@ function Item({ item, onError }: { item: ShelfItem; onError: (m: string) => void
     >
       <span className="sh-tile">
         {item.kind === "image" ? (
-          <img src={ctUrl(`clipboard/shelf/${item.id}`)} alt="" loading="lazy" decoding="async" draggable={false} />
+          broken ? (
+            <IconImage />
+          ) : (
+            <img src={ctUrl(`clipboard/shelf/${item.id}`)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setBroken(true)} />
+          )
         ) : isText ? (
           <IconText />
         ) : (
