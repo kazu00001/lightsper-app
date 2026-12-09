@@ -184,7 +184,9 @@ pub fn toggle(app: &AppHandle) {
         session::Phase::Recording | session::Phase::Paused | session::Phase::Starting => {
             session::stop(app)
         }
-        session::Phase::Finishing => {}
+        session::Phase::Finishing => {
+            crate::toast::show(app, "Terminando de guardar el video…", crate::toast::Kind::Info)
+        }
         session::Phase::Idle => {
             if tools::get().is_none() {
                 tools_not_ready_toast(app);

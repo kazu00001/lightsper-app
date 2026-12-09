@@ -74,6 +74,53 @@ pub fn silence_frames(
     expected.saturating_sub(keep).saturating_sub(written_frames)
 }
 
+/// Longest silence gap we pad for. A bigger gap (system sleep, a device that
+/// vanished) is skipped instead: padding hours of silence would allocate GBs.
+pub const MAX_PAD_GAP_MS: u64 = 5_000;
+/// Silence is written in chunks of at most this long.
+pub const PAD_CHUNK_MS: u64 = 100;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pad {
+    None,
+    /// Write this many frames of silence.
+    Fill(u64),
+    /// Gap too big: move the clock anchor forward by this many frames.
+    Reset(u64),
+}
+
+/// [`silence_frames`] with the gap limit applied.
+pub fn plan_padding(
+    written_frames: u64,
+    elapsed_ms: u64,
+    rate: u32,
+    slack_ms: u64,
+    keep_ms: u64,
+    max_gap_ms: u64,
+) -> Pad {
+    let n = silence_frames(written_frames, elapsed_ms, rate, slack_ms, keep_ms);
+    if n == 0 {
+        Pad::None
+    } else if n * 1000 / rate.max(1) as u64 > max_gap_ms {
+        Pad::Reset(n)
+    } else {
+        Pad::Fill(n)
+    }
+}
+
+/// Split `total` frames into chunks of at most `chunk_ms`.
+pub fn chunk_frames(total: u64, rate: u32, chunk_ms: u64) -> Vec<u64> {
+    let max = (rate as u64 * chunk_ms / 1000).max(1);
+    let mut v = Vec::with_capacity((total / max + 1) as usize);
+    let mut left = total;
+    while left > 0 {
+        let n = left.min(max);
+        v.push(n);
+        left -= n;
+    }
+    v
+}
+
 // ----------------------------------------------------------- geometry ----
 
 /// Smallest recordable area (physical px).
@@ -145,6 +192,30 @@ mod tests {
         assert_eq!(silence_frames(48_000 - 1440, 1000, 48_000, 60, 20), 0);
         // Ahead of the clock: never negative.
         assert_eq!(silence_frames(60_000, 1000, 48_000, 60, 20), 0);
+    }
+
+    #[test]
+    fn small_gaps_are_filled_big_ones_reset() {
+        // 1 s behind: fill.
+        assert_eq!(
+            plan_padding(0, 1000, 48_000, 60, 20, MAX_PAD_GAP_MS),
+            Pad::Fill(48_000 - 960)
+        );
+        // Two hours asleep: skip, never pad.
+        let two_h = 2 * 3600 * 1000;
+        assert!(matches!(
+            plan_padding(0, two_h, 48_000, 60, 20, MAX_PAD_GAP_MS),
+            Pad::Reset(n) if n > 48_000 * 7000
+        ));
+        assert_eq!(plan_padding(48_000, 1000, 48_000, 60, 20, MAX_PAD_GAP_MS), Pad::None);
+    }
+
+    #[test]
+    fn padding_is_chunked_to_100_ms() {
+        let c = chunk_frames(12_000, 48_000, PAD_CHUNK_MS);
+        assert_eq!(c, vec![4800, 4800, 2400]);
+        assert_eq!(c.iter().sum::<u64>(), 12_000);
+        assert!(chunk_frames(0, 48_000, PAD_CHUNK_MS).is_empty());
     }
 
     #[test]
