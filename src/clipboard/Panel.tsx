@@ -7,7 +7,16 @@ import { Button, IconButton } from "../shared/ui";
 import { clipInternal, EV_CHANGED, listRows } from "./api";
 import { inkFor } from "./display";
 import { IconClose, IconEyeOff, IconGear, IconSearch, IconShelf } from "./icons";
-import { boundedPut, createHoverGate, mergeFirstPage, rowShortcut, SEARCH_DEBOUNCE_MS, selectionAfterRefresh } from "./listLogic";
+import {
+  boundedPut,
+  createHoverGate,
+  mergeFirstPage,
+  QUICK_PASTE_ROWS,
+  quickPasteSlot,
+  rowShortcut,
+  SEARCH_DEBOUNCE_MS,
+  selectionAfterRefresh,
+} from "./listLogic";
 import { FILTERS, moveSelection, nextFilter } from "./nav";
 import { Row, ROW_H, type RowAction } from "./Row";
 import type { ClipRow, Filter } from "./types";
@@ -255,6 +264,8 @@ export function Panel() {
 
   const items = view?.items ?? [];
   const total = view?.total ?? 0;
+  // Optional, off by default: Ctrl+1..9 paste the first nine rows.
+  const quickPaste = settings.clipboard.quickPasteNumbers === true;
   const range = visibleRange({ scrollTop, viewport, rowHeight: ROW_H, count: items.length, overscan: 4 });
   const sel = items[selected] as ClipRow | undefined;
 
@@ -370,7 +381,14 @@ export function Panel() {
     const noSelection = !input || input.selectionStart === input.selectionEnd;
     const ctrl = e.ctrlKey || e.metaKey;
     const pageRows = Math.max(1, Math.floor(viewport / ROW_H) - 1);
+    const slot = quickPasteSlot(e, quickPaste);
     switch (true) {
+      case slot !== null: {
+        e.preventDefault();
+        const it = items[slot as number];
+        if (it) void act("paste", it);
+        break;
+      }
       case e.key === "ArrowDown" || e.key === "ArrowUp": {
         e.preventDefault();
         select(moveSelection(selected, e.key === "ArrowDown" ? 1 : -1, items.length));
@@ -449,6 +467,7 @@ export function Panel() {
         now={now}
         onHover={onHover}
         onAction={act}
+        quickKey={quickPaste && i < QUICK_PASTE_ROWS ? i + 1 : undefined}
       />,
     );
   }

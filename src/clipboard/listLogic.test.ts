@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundedPut, createHoverGate, mergeFirstPage, rowShortcut, selectionAfterRefresh } from "./listLogic";
+import { boundedPut, createHoverGate, mergeFirstPage, quickPasteSlot, QUICK_PASTE_ROWS, rowShortcut, selectionAfterRefresh } from "./listLogic";
 
 const ids = (...s: string[]) => s.map((id) => ({ id }));
 
@@ -65,5 +65,40 @@ describe("row shortcuts", () => {
     expect(rowShortcut(k("O", true), { kind: "link" })).toBeNull();
     expect(rowShortcut({ key: "e", ctrlKey: false, shiftKey: false }, { kind: "image" })).toBeNull();
     expect(rowShortcut(k("e"), undefined)).toBeNull();
+  });
+});
+
+describe("quick paste with numbers", () => {
+  const k = (code: string, mods: { ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean; metaKey?: boolean; repeat?: boolean } = {}) => ({
+    code,
+    ctrlKey: true,
+    altKey: false,
+    shiftKey: false,
+    metaKey: false,
+    repeat: false,
+    ...mods,
+  });
+
+  it("is off unless the setting is on (the panel keeps its previous keys)", () => {
+    for (let n = 1; n <= 9; n++) expect(quickPasteSlot(k(`Digit${n}`), false)).toBeNull();
+  });
+
+  it("maps Ctrl+1..Ctrl+9 to rows 1..9 (index 0..8), top row and numpad", () => {
+    expect(QUICK_PASTE_ROWS).toBe(9);
+    for (let n = 1; n <= 9; n++) {
+      expect(quickPasteSlot(k(`Digit${n}`), true)).toBe(n - 1);
+      expect(quickPasteSlot(k(`Numpad${n}`), true)).toBe(n - 1);
+    }
+  });
+
+  it("ignores other keys and modifiers: AltGr symbols, Shift, no Ctrl, 0 and repeats", () => {
+    // AltGr (Ctrl+Alt) types "@" or "#" on Spanish keyboards: never paste.
+    expect(quickPasteSlot(k("Digit2", { altKey: true }), true)).toBeNull();
+    expect(quickPasteSlot(k("Digit1", { shiftKey: true }), true)).toBeNull();
+    expect(quickPasteSlot(k("Digit1", { ctrlKey: false }), true)).toBeNull();
+    expect(quickPasteSlot(k("Digit0"), true)).toBeNull();
+    expect(quickPasteSlot(k("Numpad0"), true)).toBeNull();
+    expect(quickPasteSlot(k("KeyC"), true)).toBeNull();
+    expect(quickPasteSlot(k("Digit1", { repeat: true }), true)).toBeNull();
   });
 });
