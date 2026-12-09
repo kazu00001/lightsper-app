@@ -6,7 +6,7 @@ import "@fontsource-variable/schibsted-grotesk";
 import "@fontsource-variable/big-shoulders-display";
 import "./base.css";
 
-import { createContext, StrictMode, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { Component, createContext, StrictMode, useCallback, useContext, useEffect, useState, type ErrorInfo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { app as appApi, settingsApi } from "./api";
 import { on, onSelf } from "./rpc";
@@ -50,6 +50,48 @@ function SettingsRoot({ initial, children, opts }: { initial: Settings; children
   return <SettingsContext.Provider value={{ settings, update }}>{children}</SettingsContext.Provider>;
 }
 
+/** Send a client-side error to the Rust log. Never throws. */
+export function reportClientError(message: string): void {
+  try {
+    void appApi.clientLog("error", message.slice(0, 2000)).catch(() => {});
+  } catch {
+    /* reporting must never raise */
+  }
+}
+
+const errText = (e: unknown): string => (e instanceof Error ? `${e.name}: ${e.message}
+${e.stack ?? ""}` : String(e));
+
+function ErrorNotice({ detail }: { detail?: string }) {
+  return (
+    <div role="alert" style={{ padding: 24, font: "14px/1.5 system-ui, sans-serif", color: "var(--text, #222)" }}>
+      <strong>Algo salió mal en esta ventana.</strong>
+      <p style={{ margin: "8px 0 0" }}>Cerrala y volvé a abrirla. Si sigue pasando, mirá el registro en Configuración › Diagnóstico.</p>
+      {detail && <p style={{ margin: "8px 0 0", opacity: 0.7 }}>{detail}</p>}
+    </div>
+  );
+}
+
+/** Top-level boundary: a render error shows a short message instead of a blank window. */
+export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    reportClientError(`render error: ${errText(error)}
+${info.componentStack ?? ""}`);
+  }
+  render() {
+    return this.state.failed ? <ErrorNotice /> : this.props.children;
+  }
+}
+
+function reportGlobalErrors() {
+  window.addEventListener("error", (e) => reportClientError(`window.onerror: ${e.message} (${e.filename}:${e.lineno})`));
+  window.addEventListener("unhandledrejection", (e) => reportClientError(`unhandledrejection: ${errText(e.reason)}`));
+}
+
 function blockBrowserBehaviors() {
   const debug = import.meta.env.DEV;
   window.addEventListener("contextmenu", (e) => {
@@ -84,17 +126,29 @@ function blockBrowserBehaviors() {
 export async function mount(node: ReactNode, opts: MountOptions = {}): Promise<void> {
   if (opts.transparent) document.body.classList.add("transparent");
   blockBrowserBehaviors();
+  reportGlobalErrors();
   onSelf("watchdog:ping", () => void appApi.pong().catch(() => {}));
 
-  const initial = await settingsApi.get();
-  await applyTheme(initial, { allowBackground: opts.allowBackground });
-
   const root = createRoot(document.getElementById("root")!);
+  let initial: Settings;
+  try {
+    initial = await settingsApi.get();
+    await applyTheme(initial, { allowBackground: opts.allowBackground });
+  } catch (e) {
+    // Still show the window, with the error, instead of leaving it hidden.
+    reportClientError(`initial settings load failed: ${errText(e)}`);
+    root.render(<ErrorNotice detail="No se pudo leer la configuración." />);
+    requestAnimationFrame(() => requestAnimationFrame(() => void appApi.windowReady().catch(() => {})));
+    return;
+  }
+
   root.render(
     <StrictMode>
-      <SettingsRoot initial={initial} opts={opts}>
-        {node}
-      </SettingsRoot>
+      <ErrorBoundary>
+        <SettingsRoot initial={initial} opts={opts}>
+          {node}
+        </SettingsRoot>
+      </ErrorBoundary>
     </StrictMode>,
   );
   if (opts.autoReady !== false) {
