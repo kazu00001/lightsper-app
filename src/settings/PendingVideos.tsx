@@ -54,7 +54,7 @@ export function PendingVideos() {
         return (
           <div key={v.id} className="list-row">
             <div className="list-row__text">
-              <strong>Grabación del {formatWhen(v.createdAt)}</strong>
+              <strong>Grabación · {formatWhen(v.createdAt)}</strong>
               <span className="muted small">
                 {v.segments} {v.segments === 1 ? "tramo" : "tramos"} · {formatBytes(v.sizeBytes)}
               </span>
