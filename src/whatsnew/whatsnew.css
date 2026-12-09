@@ -445,6 +445,9 @@
   background: var(--line-strong);
   transition: width var(--dur) var(--ease-out), background var(--dur) var(--ease-out);
 }
+.wn-dot:hover:not([aria-current])::before {
+  background: var(--text-3);
+}
 .wn-dot[aria-current="step"] {
   width: 24px;
 }
