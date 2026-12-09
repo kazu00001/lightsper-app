@@ -154,11 +154,11 @@ export function ClipboardSection() {
       </Group>
 
       <Group title="Apps excluidas">
-        <p className="sec-intro muted">
+        <p className="group-text">
           Lo que copiás desde estas apps no se guarda en el historial. Se reconocen por el nombre del programa (por ejemplo{" "}
           <code>1password.exe</code>). Las extensiones del navegador copian desde el navegador, así que no se pueden distinguir de él.
         </p>
-        {c.excludedApps.length === 0 && <p className="muted">No hay apps excluidas.</p>}
+        {c.excludedApps.length === 0 && <p className="group-text">No hay apps excluidas.</p>}
         {c.excludedApps.map((name) => (
           <Field key={name} label={name}>
             <Button size="s" variant="ghost" onClick={() => set({ excludedApps: c.excludedApps.filter((n) => n !== name) })}>
