@@ -82,4 +82,18 @@ describe("mount", () => {
     await wait(450);
     expect(api.app.windowReady).toHaveBeenCalledTimes(1);
   });
+
+  it("shows a failure on a readable panel in the app's font, not loose text", async () => {
+    api.settingsApi.get.mockRejectedValue(new Error("rpc down"));
+    const { mount } = await import("./bootstrap");
+    await mount(<p>hola</p>);
+    await wait(10);
+    const notice = host.querySelector<HTMLElement>("[role=alert]")!;
+    expect(notice.textContent).toContain("Algo salió mal en esta ventana.");
+    expect(notice.textContent).toContain("No se pudo leer la configuración.");
+    expect(notice.style.background).toBe("var(--panel)");
+    expect(notice.style.border).toBe("1px solid var(--panel-border)");
+    expect(notice.style.fontFamily).toBe("var(--font)");
+    expect(notice.style.color).toBe("var(--text)");
+  });
 });
