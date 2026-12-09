@@ -349,6 +349,10 @@ pub fn start(app: &AppHandle, kind: Kind) -> AppResult<()> {
         }
     };
     log::info!("latency: dictation hotkey->stream open {}ms", t0.elapsed().as_millis());
+    if let Some(missing) = capture::take_fallback_notice() {
+        log::warn!("dictation: chosen mic '{missing}' not found, using the default");
+        crate::toast::show(app, "No encontramos el micrófono elegido: usamos el predeterminado.", crate::toast::Kind::Info);
+    }
     let app2 = app.clone();
     let cfg2 = cfg.clone();
     let spawned = std::thread::Builder::new()

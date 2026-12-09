@@ -28,6 +28,11 @@ const PRE_ROLL_MS: u32 = 300;
 /// A ready stream with no callback for this long is considered dead
 /// (e.g. after the PC slept) and is reopened.
 const STALE_AFTER: Duration = Duration::from_millis(500);
+/// A stream opened this recently is alive even before its first callback
+/// (slow Windows audio calls otherwise made queued checks reopen it again).
+const OPEN_GRACE: Duration = Duration::from_millis(500);
+/// After a failed ready check, wait this long before trying again.
+const WARM_RETRY_AFTER_FAILURE: Duration = Duration::from_secs(30);
 
 /// Last `cap` samples seen while idle (ready mode pre-roll).
 #[derive(Default)]
@@ -102,6 +107,11 @@ static SHARED: Lazy<Arc<Shared>> = Lazy::new(|| {
 });
 
 static KEEP_READY: AtomicBool = AtomicBool::new(false);
+/// A ready check is already queued: `keep_alive` adds no more behind it.
+static WARM_PENDING: AtomicBool = AtomicBool::new(false);
+/// The chosen mic that is missing while the default one is in use.
+static FALLBACK: Mutex<Option<String>> = Mutex::new(None);
+static FALLBACK_NOTIFIED: Mutex<Option<String>> = Mutex::new(None);
 
 enum Msg {
     /// Resolve the device and query its config (no stream) to warm WASAPI.
@@ -116,6 +126,85 @@ enum Msg {
     Release,
     /// Device setting changed: drop the cached device and stream.
     Reset,
+}
+
+impl Msg {
+    fn kind(&self) -> &'static str {
+        match self {
+            Msg::Prewarm(_) => "prewarm",
+            Msg::Warm(_) => "warm",
+            Msg::Open { .. } => "open",
+            Msg::Release => "release",
+            Msg::Reset => "reset",
+        }
+    }
+}
+
+/// Messages that piled up behind a slow audio call: drop the ones a later
+/// message makes pointless (a ready check followed by another check, a hotkey
+/// open or a reset; a prewarm followed by another or a reset).
+fn coalesce(batch: Vec<Msg>) -> Vec<Msg> {
+    let kinds: Vec<&'static str> = batch.iter().map(Msg::kind).collect();
+    batch
+        .into_iter()
+        .enumerate()
+        .filter(|(i, m)| {
+            let later = &kinds[i + 1..];
+            match m {
+                Msg::Warm(_) => !later.iter().any(|k| matches!(*k, "warm" | "open" | "reset")),
+                Msg::Prewarm(_) => !later.iter().any(|k| matches!(*k, "prewarm" | "reset")),
+                _ => true,
+            }
+        })
+        .map(|(_, m)| m)
+        .collect()
+}
+
+/// Failed ready checks: logged when the failure changes, retried slowly.
+#[derive(Default)]
+struct WarmBackoff {
+    last: Option<String>,
+    retry_at: Option<Instant>,
+}
+
+impl WarmBackoff {
+    fn blocked(&self, now: Instant) -> bool {
+        self.retry_at.is_some_and(|t| now < t)
+    }
+
+    /// Records a failure; true when it is worth a log line.
+    fn failed(&mut self, msg: &str, now: Instant) -> bool {
+        self.retry_at = Some(now + WARM_RETRY_AFTER_FAILURE);
+        let news = self.last.as_deref() != Some(msg);
+        self.last = Some(msg.to_string());
+        news
+    }
+
+    /// True when this success follows a failure.
+    fn recovered(&mut self) -> bool {
+        self.retry_at = None;
+        self.last.take().is_some()
+    }
+
+    fn clear(&mut self) {
+        self.retry_at = None;
+        self.last = None;
+    }
+}
+
+/// The toast to show when the chosen mic is missing: once per missing mic.
+fn fallback_notice(notified: &mut Option<String>, current: Option<&str>) -> Option<String> {
+    match current {
+        None => {
+            *notified = None;
+            None
+        }
+        Some(c) if notified.as_deref() == Some(c) => None,
+        Some(c) => {
+            *notified = Some(c.to_string());
+            Some(c.to_string())
+        }
+    }
 }
 
 static TX: Lazy<Mutex<mpsc::Sender<Msg>>> = Lazy::new(|| {
@@ -223,20 +312,24 @@ fn open_stream(device: &cpal::Device) -> Result<(cpal::Stream, u32), String> {
     Ok((stream, rate))
 }
 
-fn resolve(name: Option<&str>, cache: &mut Option<(String, cpal::Device)>) -> Option<cpal::Device> {
+/// The device for `name` and whether it is the chosen one (`false` = the
+/// chosen mic is missing and the default stands in; never cached).
+fn resolve(name: Option<&str>, cache: &mut Option<(String, cpal::Device)>) -> Option<(cpal::Device, bool)> {
     match name {
         // Default endpoint lookup is a single cheap call; always fresh so a
         // newly plugged headset is used.
-        None => crate::platform::audio::input_device(None),
+        None => crate::platform::audio::input_device(None).map(|d| (d, true)),
         Some(n) => {
             if let Some((cn, d)) = cache.as_ref() {
                 if cn == n {
-                    return Some(d.clone());
+                    return Some((d.clone(), true));
                 }
             }
-            let d = crate::platform::audio::input_device(Some(n))?;
-            *cache = Some((n.to_string(), d.clone()));
-            Some(d)
+            if let Some(d) = crate::platform::audio::input_device_exact(n) {
+                *cache = Some((n.to_string(), d.clone()));
+                return Some((d, true));
+            }
+            crate::platform::audio::input_device(None).map(|d| (d, false))
         }
     }
 }
@@ -248,42 +341,62 @@ struct Open {
     key: Option<String>,
     /// The device it actually uses.
     name: String,
+    /// The chosen mic that was missing when this stream opened.
+    fallback: Option<String>,
+    opened_at: Instant,
     rate: u32,
 }
 
-/// The open stream can serve a session for `device`: same setting, no error,
-/// still delivering audio, and (for the system default) still the default.
-fn reusable(o: &Open, device: &Option<String>) -> bool {
-    if o.key != *device || SHARED.error.lock().is_some() {
+/// What decides whether an open stream can serve the next session.
+struct ReuseFacts {
+    same_key: bool,
+    errored: bool,
+    since_callback: Option<Duration>,
+    since_open: Duration,
+    /// Opened for the system default, which is now another device.
+    default_changed: bool,
+    /// Opened as a fallback, and the chosen mic is available again.
+    named_available: bool,
+}
+
+fn reuse_decision(f: &ReuseFacts) -> bool {
+    if !f.same_key || f.errored || f.default_changed || f.named_available {
         return false;
     }
-    let alive = SHARED
-        .last_callback
-        .lock()
-        .is_some_and(|t| t.elapsed() <= STALE_AFTER);
-    if !alive {
-        return false;
-    }
-    if device.is_none() {
+    f.since_open < OPEN_GRACE || f.since_callback.is_some_and(|d| d <= STALE_AFTER)
+}
+
+/// The open stream can serve a session for `device`. `check_named` also looks
+/// for the chosen mic when a fallback is in use (an enumeration: skipped on
+/// the hotkey path).
+fn reusable(o: &Open, device: &Option<String>, check_named: bool) -> bool {
+    let default_changed = device.is_none() && {
         let default = crate::platform::audio::input_device(None).and_then(|d| d.name().ok());
-        if default.as_deref() != Some(o.name.as_str()) {
-            return false;
-        }
-    }
-    true
+        default.as_deref() != Some(o.name.as_str())
+    };
+    let named_available = check_named && o.fallback.as_deref().is_some_and(|n| crate::platform::audio::input_device_exact(n).is_some());
+    reuse_decision(&ReuseFacts {
+        same_key: o.key == *device,
+        errored: SHARED.error.lock().is_some(),
+        since_callback: SHARED.last_callback.lock().map(|t| t.elapsed()),
+        since_open: o.opened_at.elapsed(),
+        default_changed,
+        named_available,
+    })
 }
 
 fn open_for(device: &Option<String>, cache: &mut Option<(String, cpal::Device)>) -> Result<Open, String> {
     *SHARED.error.lock() = None;
     *SHARED.last_callback.lock() = None;
-    let first = resolve(device.as_deref(), cache).ok_or_else(|| "no input device".to_string())?;
+    let (first, mut exact) = resolve(device.as_deref(), cache).ok_or_else(|| "no input device".to_string())?;
     let (d, res) = match open_stream(&first) {
         Ok(r) => (first, Ok(r)),
         Err(e) => {
             // Cached device may be stale (unplugged/replugged): resolve again once.
             *cache = None;
             match resolve(device.as_deref(), cache) {
-                Some(d2) => {
+                Some((d2, ex2)) => {
+                    exact = ex2;
                     let r = open_stream(&d2);
                     (d2, r)
                 }
@@ -292,58 +405,89 @@ fn open_for(device: &Option<String>, cache: &mut Option<(String, cpal::Device)>)
         }
     };
     let (stream, rate) = res?;
-    Ok(Open { _stream: stream, key: device.clone(), name: d.name().unwrap_or_default(), rate })
+    let fallback = if exact { None } else { device.clone() };
+    if let Some(n) = &fallback {
+        log::warn!("mic: '{n}' not found, using the default microphone");
+    }
+    Ok(Open { _stream: stream, key: device.clone(), name: d.name().unwrap_or_default(), fallback, opened_at: Instant::now(), rate })
 }
 
 fn audio_thread(rx: mpsc::Receiver<Msg>) {
     let mut stream: Option<Open> = None;
     let mut cache: Option<(String, cpal::Device)> = None;
-    while let Ok(msg) = rx.recv() {
-        match msg {
-            Msg::Prewarm(name) => {
-                let t0 = Instant::now();
-                if let Some(d) = resolve(name.as_deref(), &mut cache) {
-                    let _ = d.default_input_config();
-                }
-                log::info!("mic prewarm in {} ms", t0.elapsed().as_millis());
-            }
-            Msg::Warm(device) => {
-                if !KEEP_READY.load(Ordering::Relaxed) || stream.as_ref().is_some_and(|o| reusable(o, &device)) {
-                    continue;
-                }
-                stream = None;
-                match open_for(&device, &mut cache) {
-                    Ok(o) => stream = Some(o),
-                    Err(e) => log::warn!("mic ready: {e}"),
-                }
-            }
-            Msg::Open { device, reply } => {
-                if let Some(o) = stream.as_ref().filter(|o| reusable(o, &device)) {
-                    let _ = reply.send(Ok(o.rate));
-                    continue;
-                }
-                stream = None;
-                match open_for(&device, &mut cache) {
-                    Ok(o) => {
-                        let _ = reply.send(Ok(o.rate));
-                        stream = Some(o);
+    let mut backoff = WarmBackoff::default();
+    while let Ok(first) = rx.recv() {
+        let mut batch = vec![first];
+        while let Ok(m) = rx.try_recv() {
+            batch.push(m);
+        }
+        if batch.iter().any(|m| matches!(m, Msg::Warm(_))) {
+            WARM_PENDING.store(false, Ordering::Release);
+        }
+        for msg in coalesce(batch) {
+            match msg {
+                Msg::Prewarm(name) => {
+                    let t0 = Instant::now();
+                    if let Some((d, _)) = resolve(name.as_deref(), &mut cache) {
+                        let _ = d.default_input_config();
                     }
-                    Err(e) => {
-                        let _ = reply.send(Err(e));
-                    }
+                    log::info!("mic prewarm in {} ms", t0.elapsed().as_millis());
                 }
-            }
-            Msg::Release => {
-                // A new session may already be capturing (its Open is queued
-                // right behind this Release): close only when idle.
-                if !KEEP_READY.load(Ordering::Relaxed) && !SHARED.capturing.load(Ordering::Acquire) {
+                Msg::Warm(device) => {
+                    if !KEEP_READY.load(Ordering::Relaxed) || backoff.blocked(Instant::now()) {
+                        continue;
+                    }
+                    if stream.as_ref().is_some_and(|o| reusable(o, &device, true)) {
+                        continue;
+                    }
                     stream = None;
+                    match open_for(&device, &mut cache) {
+                        Ok(o) => {
+                            if backoff.recovered() {
+                                log::info!("mic ready: back");
+                            }
+                            *FALLBACK.lock() = o.fallback.clone();
+                            stream = Some(o);
+                        }
+                        Err(e) => {
+                            if backoff.failed(&e, Instant::now()) {
+                                log::warn!("mic ready: {e}");
+                            }
+                        }
+                    }
                 }
-            }
-            Msg::Reset => {
-                stream = None;
-                cache = None;
-                SHARED.audio.lock().pre.clear();
+                Msg::Open { device, reply } => {
+                    if let Some(o) = stream.as_ref().filter(|o| reusable(o, &device, false)) {
+                        let _ = reply.send(Ok(o.rate));
+                        continue;
+                    }
+                    stream = None;
+                    match open_for(&device, &mut cache) {
+                        Ok(o) => {
+                            backoff.clear();
+                            *FALLBACK.lock() = o.fallback.clone();
+                            let _ = reply.send(Ok(o.rate));
+                            stream = Some(o);
+                        }
+                        Err(e) => {
+                            let _ = reply.send(Err(e));
+                        }
+                    }
+                }
+                Msg::Release => {
+                    // A new session may already be capturing (its Open is queued
+                    // right behind this Release): close only when idle.
+                    if !KEEP_READY.load(Ordering::Relaxed) && !SHARED.capturing.load(Ordering::Acquire) {
+                        stream = None;
+                    }
+                }
+                Msg::Reset => {
+                    stream = None;
+                    cache = None;
+                    backoff.clear();
+                    *FALLBACK.lock() = None;
+                    SHARED.audio.lock().pre.clear();
+                }
             }
         }
     }
@@ -371,9 +515,16 @@ pub fn set_keep_ready(on: bool, device: Option<String>) {
 /// Re-open the ready stream if it died (device change, sleep). Cheap when it
 /// is healthy; called periodically.
 pub fn keep_alive(device: Option<String>) {
-    if KEEP_READY.load(Ordering::Relaxed) && !SHARED.capturing.load(Ordering::Acquire) {
+    if KEEP_READY.load(Ordering::Relaxed) && !SHARED.capturing.load(Ordering::Acquire) && !WARM_PENDING.swap(true, Ordering::AcqRel) {
         send(Msg::Warm(device));
     }
+}
+
+/// The name of the chosen mic when it is missing and the default is in use,
+/// once per missing mic (for a toast).
+pub fn take_fallback_notice() -> Option<String> {
+    let current = FALLBACK.lock().clone();
+    fallback_notice(&mut FALLBACK_NOTIFIED.lock(), current.as_deref())
 }
 
 pub fn reset() {
@@ -479,5 +630,119 @@ mod tests {
     fn pre_roll_cap_is_300_ms_of_the_device_rate() {
         assert_eq!(pre_roll_cap(16_000), 4_800);
         assert_eq!(pre_roll_cap(48_000), 14_400);
+    }
+
+    // ---- D1: fallback notice ----
+
+    #[test]
+    fn fallback_is_announced_once_per_missing_mic() {
+        let mut notified = None;
+        assert_eq!(fallback_notice(&mut notified, Some("Headset")), Some("Headset".to_string()));
+        assert_eq!(fallback_notice(&mut notified, Some("Headset")), None);
+        // The chosen mic came back, then went missing again: announce again.
+        assert_eq!(fallback_notice(&mut notified, None), None);
+        assert_eq!(fallback_notice(&mut notified, Some("Headset")), Some("Headset".to_string()));
+    }
+
+    // ---- D1/D2: reuse decision ----
+
+    fn healthy() -> ReuseFacts {
+        ReuseFacts {
+            same_key: true,
+            errored: false,
+            since_callback: Some(Duration::from_millis(20)),
+            since_open: Duration::from_secs(30),
+            default_changed: false,
+            named_available: false,
+        }
+    }
+
+    #[test]
+    fn a_healthy_stream_is_reused() {
+        assert!(reuse_decision(&healthy()));
+    }
+
+    #[test]
+    fn a_stream_opened_for_another_setting_or_with_an_error_is_not_reused() {
+        assert!(!reuse_decision(&ReuseFacts { same_key: false, ..healthy() }));
+        assert!(!reuse_decision(&ReuseFacts { errored: true, ..healthy() }));
+    }
+
+    #[test]
+    fn the_default_mic_changing_closes_the_stream() {
+        assert!(!reuse_decision(&ReuseFacts { default_changed: true, ..healthy() }));
+    }
+
+    #[test]
+    fn a_fallback_stream_is_dropped_when_the_chosen_mic_appears() {
+        assert!(!reuse_decision(&ReuseFacts { named_available: true, ..healthy() }));
+    }
+
+    #[test]
+    fn a_stream_with_no_audio_for_a_while_is_dead() {
+        assert!(!reuse_decision(&ReuseFacts { since_callback: Some(Duration::from_secs(2)), ..healthy() }));
+        assert!(!reuse_decision(&ReuseFacts { since_callback: None, ..healthy() }));
+    }
+
+    #[test]
+    fn a_stream_opened_a_moment_ago_counts_as_alive_before_its_first_callback() {
+        let fresh = ReuseFacts { since_callback: None, since_open: Duration::from_millis(100), ..healthy() };
+        assert!(reuse_decision(&fresh));
+    }
+
+    // ---- D2: queued messages ----
+
+    fn kinds(batch: Vec<Msg>) -> Vec<&'static str> {
+        coalesce(batch).iter().map(Msg::kind).collect()
+    }
+
+    fn open_msg() -> Msg {
+        Msg::Open { device: None, reply: mpsc::channel().0 }
+    }
+
+    #[test]
+    fn a_burst_of_ready_checks_becomes_one() {
+        let batch = vec![Msg::Warm(None), Msg::Warm(None), Msg::Warm(None)];
+        assert_eq!(kinds(batch), vec!["warm"]);
+    }
+
+    #[test]
+    fn the_hotkey_open_makes_earlier_ready_checks_pointless() {
+        let batch = vec![Msg::Warm(None), Msg::Warm(None), open_msg(), Msg::Release];
+        assert_eq!(kinds(batch), vec!["open", "release"]);
+    }
+
+    #[test]
+    fn a_ready_check_after_a_reset_is_kept_but_one_before_it_is_not() {
+        let batch = vec![Msg::Warm(None), Msg::Reset, Msg::Prewarm(None), Msg::Warm(Some("A".into()))];
+        assert_eq!(kinds(batch), vec!["reset", "prewarm", "warm"]);
+    }
+
+    // ---- D10: failing ready check ----
+
+    #[test]
+    fn a_repeating_failure_is_logged_once_and_retried_slowly() {
+        let t0 = Instant::now();
+        let mut b = WarmBackoff::default();
+        assert!(!b.blocked(t0));
+        assert!(b.failed("no input device", t0), "first failure is logged");
+        assert!(b.blocked(t0 + Duration::from_secs(10)));
+        assert!(!b.blocked(t0 + Duration::from_secs(31)));
+        assert!(!b.failed("no input device", t0 + Duration::from_secs(31)), "same failure is not logged again");
+        assert!(b.failed("another error", t0 + Duration::from_secs(62)), "a different failure is logged");
+    }
+
+    #[test]
+    fn success_or_reset_clears_the_backoff() {
+        let t0 = Instant::now();
+        let mut b = WarmBackoff::default();
+        b.failed("x", t0);
+        assert!(b.recovered(), "recovery after a failure is reported");
+        assert!(!b.blocked(t0));
+        assert!(!b.recovered());
+        b.failed("x", t0);
+        b.clear();
+        assert!(!b.blocked(t0));
+        assert!(b.failed("x", t0), "after a reset the failure is news again");
     }
 }
