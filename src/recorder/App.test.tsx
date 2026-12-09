@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DictationState } from "../shared/types";
 
 const status = vi.hoisted(() => ({ state: null as DictationState | null }));
+const drop = vi.hoisted(() => ({ handler: null as ((e: { payload: unknown }) => void) | null }));
 
 vi.mock("../shared/rpc", () => ({
   RpcError: class extends Error {},
@@ -21,7 +22,12 @@ vi.mock("../shared/bootstrap", () => ({
 }));
 vi.mock("../shared/sounds", () => ({ warmUpSounds: () => {}, playSound: () => {} }));
 vi.mock("@tauri-apps/api/webview", () => ({
-  getCurrentWebview: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }),
+  getCurrentWebview: () => ({
+    onDragDropEvent: (cb: (e: { payload: unknown }) => void) => {
+      drop.handler = cb;
+      return Promise.resolve(() => {});
+    },
+  }),
 }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ minimize: vi.fn(), close: vi.fn() }) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
@@ -56,5 +62,28 @@ describe("Recorder live timer", () => {
     expect(clock.textContent).toBe("0:05");
     expect(clock.querySelectorAll(".ct-dg")).toHaveLength(3);
     expect(time.querySelectorAll(":scope > .ct-dg")).toHaveLength(0);
+  });
+});
+
+describe("Recorder file tab", () => {
+  const openFileTab = async () => {
+    await render();
+    const tab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === "Transcribir archivo")!;
+    await act(async () => tab.click());
+  };
+
+  it("invites an audio or a video", async () => {
+    await openFileTab();
+    const zone = host.querySelector(".rec-drop")!;
+    expect(zone.querySelector("p")!.textContent).toBe("Arrastrá un audio o un video acá, o elegí uno");
+    expect(zone.querySelector(".rec-hint")!.textContent).toBe("mp3, wav, m4a, mp4, mov y otros");
+  });
+
+  it("names audio and video formats when a file is not supported", async () => {
+    await openFileTab();
+    await act(async () => drop.handler!({ payload: { type: "drop", paths: ["C:\\notas.txt"] } }));
+    expect(host.querySelector('[role="alert"]')!.textContent).toBe(
+      "Ese archivo no es un audio o video compatible. Probá con mp3, wav, m4a, mp4 o mov.",
+    );
   });
 });
