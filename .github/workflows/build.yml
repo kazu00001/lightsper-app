@@ -2,7 +2,8 @@ name: Build
 
 on:
   push:
-    tags: ["v*"]
+    branches: ["**"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -15,37 +16,52 @@ jobs:
       # src-tauri/.cargo/config.toml points target-dir at a local folder.
       CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
 
-      - uses: dtolnay/rust-toolchain@stable
+      # rust-toolchain.toml pins the exact version; rustup installs it on first use.
+      - run: rustup show active-toolchain || rustup toolchain install
 
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: src-tauri
 
       - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
 
       - name: Test
         run: |
           npm test
           cargo test --manifest-path src-tauri/Cargo.toml
 
-      - name: Build installer
-        run: npx tauri build
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+      # Non-blocking until the first clean run shows what it reports.
+      - name: Clippy
+        continue-on-error: true
+        run: |
+          rustup component add clippy
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
 
-      - uses: actions/upload-artifact@v4
+      - name: Dependency audits
+        continue-on-error: true
+        run: |
+          npm audit --audit-level=high
+          cargo install cargo-audit --locked
+          cargo audit --file src-tauri/Cargo.lock
+
+      # Unsigned: this workflow never sees the signing key (release.yml signs).
+      - name: Build installer
+        run: npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: lightsper-windows
           path: |
             src-tauri/target/release/captiontool.exe
             src-tauri/target/release/bundle/nsis/*-setup.exe
-            src-tauri/target/release/bundle/nsis/*.sig
           if-no-files-found: error
