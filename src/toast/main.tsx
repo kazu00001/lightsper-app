@@ -3,4 +3,5 @@ import { mount } from "../shared/bootstrap";
 import { Toast } from "./Toast";
 import "./toast.css";
 
-mount(<Toast />, { transparent: true });
+// Ready is reported by <Toast /> once its event listener exists (see toast.rs).
+mount(<Toast />, { transparent: true, autoReady: false });

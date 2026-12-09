@@ -153,6 +153,9 @@ pub fn show_when_ready(w: &WebviewWindow) {
 /// Called by every page once React rendered (`app.windowReady`).
 pub fn mark_ready(app: &AppHandle, label: &str) {
     READY.lock().get_or_insert_with(HashSet::new).insert(label.to_string());
+    if label == crate::toast::LABEL {
+        crate::toast::on_ready(app);
+    }
     let pending = PENDING_SHOW.lock().get_or_insert_with(HashSet::new).remove(label);
     if pending {
         if let Some(w) = app.get_webview_window(label) {
