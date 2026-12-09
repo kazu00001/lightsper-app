@@ -5,13 +5,14 @@
 
 use once_cell::sync::OnceCell;
 use parking_lot::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use tauri::image::Image;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{AppError, AppResult};
+use crate::hotkeys;
 use crate::platform::{self, Rect};
 use crate::settings::{self, CaptureSettings};
 use crate::status::Status;
@@ -164,15 +165,22 @@ pub fn set_menu_height(app: &AppHandle, height: f64, dpr: Option<f64>) {
 /// Status changed → update the icon dot and tooltip.
 pub fn on_status(_app: &AppHandle, s: &Status) {
     let Some(tray) = TRAY.get() else { return };
-    let (dot, tip) = match s.label {
+    let (dot, tip) = status_look(s.label, hotkeys::is_paused());
+    let _ = tray.set_icon(Some(icon_with_dot(dot)));
+    let _ = tray.set_tooltip(Some(tip));
+}
+
+/// Icon dot and tooltip for a status label. While idle, the tooltip also
+/// tells the hotkeys are paused (S11).
+fn status_look(label: &str, hotkeys_paused: bool) -> (Option<[u8; 3]>, &'static str) {
+    match label {
         "recording" => (Some([255, 77, 61]), "Lightsper — Grabando"),
         "paused" => (Some([242, 193, 78]), "Lightsper — En pausa"),
         "transcribing" => (Some([127, 198, 230]), "Lightsper — Transcribiendo"),
         "video" => (Some([255, 122, 69]), "Lightsper — Video en curso"),
+        _ if hotkeys_paused => (None, "Lightsper — Atajos en pausa"),
         _ => (None, "Lightsper — Listo"),
-    };
-    let _ = tray.set_icon(Some(icon_with_dot(dot)));
-    let _ = tray.set_tooltip(Some(tip));
+    }
 }
 
 // ------------------------------------------- optional: delayed capture (S9) --
@@ -224,6 +232,62 @@ pub fn start_delayed_capture(app: &AppHandle) -> AppResult<bool> {
     Ok(true)
 }
 
+// --------------------------------------------- optional: pause hotkeys (S11) --
+
+pub const EVENT_HOTKEYS_PAUSED: &str = "hotkeys:paused";
+/// Bumped on every pause, so only the latest pause's watcher acts.
+static PAUSE_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// "Pausar atajos" / "Reanudar atajos": every hotkey off (PrintScreen
+/// included) or back on. Pausing needs the entry turned on; resuming always
+/// works. Returns whether the hotkeys are paused now.
+pub fn set_hotkeys_paused(app: &AppHandle, paused: bool) -> AppResult<bool> {
+    if paused && !settings::get(app).app.pause_hotkeys_menu {
+        return Err(AppError::new("feature_off", "Activá «Pausar los atajos» en Configuración › Funciones opcionales."));
+    }
+    hide_menu(app);
+    if paused == hotkeys::is_paused() {
+        // Already so: only bring a stale menu up to date.
+        let _ = app.emit(EVENT_HOTKEYS_PAUSED, paused);
+        return Ok(paused);
+    }
+    if paused {
+        hotkeys::pause(app);
+        resume_when_turned_off(app);
+        toast::show(app, "Atajos en pausa. Reanudalos desde la bandeja.", toast::Kind::Info);
+    } else {
+        let errors = hotkeys::unpause(app);
+        match hotkeys::startup_notice(&errors) {
+            Some(msg) => toast::error(app, &msg),
+            None => toast::success(app, "Atajos activos de nuevo"),
+        }
+    }
+    on_status(app, &crate::status::get(app));
+    let _ = app.emit(EVENT_HOTKEYS_PAUSED, paused);
+    Ok(paused)
+}
+
+/// Turning the entry off while paused brings the hotkeys back, or they would
+/// stay off with no way to resume them. Lives only while this pause does.
+fn resume_when_turned_off(app: &AppHandle) {
+    let gen = PAUSE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let mut rx = settings::subscribe(app);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        while rx.changed().await.is_ok() {
+            if !hotkeys::is_paused() || PAUSE_GEN.load(Ordering::SeqCst) != gen {
+                break;
+            }
+            if !rx.borrow().app.pause_hotkeys_menu {
+                if let Err(e) = set_hotkeys_paused(&app, false) {
+                    log::warn!("hotkeys: resume after the pause entry was turned off: {e}");
+                }
+                break;
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,6 +300,25 @@ mod tests {
         assert!(!is_second_click(None, t0, w));
         assert!(is_second_click(Some(t0), t0 + Duration::from_millis(120), w));
         assert!(!is_second_click(Some(t0), t0 + Duration::from_millis(600), w));
+    }
+
+    /// S0: with the hotkeys running (the pause entry off or never used) the
+    /// icon and tooltip are exactly what they always were.
+    #[test]
+    fn the_status_look_is_unchanged_while_the_hotkeys_run() {
+        let red = Some([255, 77, 61]);
+        assert_eq!(status_look("recording", false), (red, "Lightsper — Grabando"));
+        assert_eq!(status_look("paused", false), (Some([242, 193, 78]), "Lightsper — En pausa"));
+        assert_eq!(status_look("transcribing", false), (Some([127, 198, 230]), "Lightsper — Transcribiendo"));
+        assert_eq!(status_look("video", false), (Some([255, 122, 69]), "Lightsper — Video en curso"));
+        assert_eq!(status_look("ready", false), (None, "Lightsper — Listo"));
+    }
+
+    /// S11: the tooltip says the hotkeys are paused; a running task still wins.
+    #[test]
+    fn the_tooltip_tells_the_hotkeys_are_paused() {
+        assert_eq!(status_look("ready", true), (None, "Lightsper — Atajos en pausa"));
+        assert_eq!(status_look("recording", true), status_look("recording", false));
     }
 
     /// S0: the delayed capture does nothing while it is off (the default).
