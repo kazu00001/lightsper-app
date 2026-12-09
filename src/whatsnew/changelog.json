@@ -5,7 +5,8 @@
       "date": "2026-12-09",
       "items": [
         { "title": "Novedades en cada versión", "body": "Después de actualizar, Lightsper te muestra lo nuevo en tarjetas como esta. Tocá Siguiente para pasar a la próxima.", "art": "whatsnew" },
-        { "title": "Todas las versiones a mano", "body": "En Configuración › Actualizaciones están las novedades de cada versión. Tocá Ver para repasarlas cuando quieras.", "art": "update" }
+        { "title": "Todas las versiones a mano", "body": "En Configuración › Actualizaciones están las novedades de cada versión. Tocá Ver para repasarlas cuando quieras.", "art": "update" },
+        { "title": "Captura más nítida", "body": "Al elegir el recuadro de una captura, la pantalla se ve igual de nítida que la imagen final.", "art": "capture" }
       ]
     },
     {
