@@ -67,3 +67,36 @@ describe("RecBar clock", () => {
     expect(clock.querySelectorAll(".ct-dg")).toHaveLength(3);
   });
 });
+
+describe("RecBar discard", () => {
+  const closeKey = () => host.querySelector<HTMLButtonElement>('button[aria-label="Cancelar y descartar"], button[aria-label="Tocá otra vez para descartar"]')!;
+  const shownLamp = () => host.querySelector(".rb__lamp.is-shown")!.textContent;
+  const click = (el: Element) => act(() => void el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+
+  it("reserves the confirm label in the lamp from the start", () => {
+    push({});
+    const labels = [...host.querySelectorAll(".rb__lamp")].map((l) => l.textContent);
+    expect(labels).toContain("¿Descartar?");
+    expect(shownLamp()).toBe("Grabando");
+  });
+
+  it("arms on the same key and shows the confirm in the lamp, so the bar keeps its width", () => {
+    push({});
+    const key = closeKey();
+    click(key);
+    expect(closeKey()).toBe(key);
+    expect(key.getAttribute("aria-label")).toBe("Tocá otra vez para descartar");
+    expect(key.classList.contains("is-active")).toBe(true);
+    expect(host.querySelector(".rb__discard")).toBeNull();
+    expect(shownLamp()).toBe("¿Descartar?");
+    expect(host.querySelector(".rb__onair")!.classList.contains("is-esc")).toBe(true);
+    expect(calls).not.toContain("recording.cancel");
+  });
+
+  it("discards on the second tap", () => {
+    push({});
+    click(closeKey());
+    click(closeKey());
+    expect(calls).toContain("recording.cancel");
+  });
+});

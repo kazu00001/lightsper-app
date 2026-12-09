@@ -122,23 +122,27 @@ export function RecBar() {
 
   // Every state is shown inside the lamp, which is as wide as its longest
   // label, so the bar never changes width and stays centered under the area.
-  const LAMP = ["Grabando", "En pausa", "Iniciando", "Esc otra vez", "Guardando"] as const;
-  const lamp: (typeof LAMP)[number] = finishing
-    ? "Guardando"
-    : s.escArmed
-      ? "Esc otra vez"
-      : starting
-        ? "Iniciando"
-        : paused
-          ? "En pausa"
-          : "Grabando";
+  // That includes the discard confirm: the close key stays where it is.
+  const LAMP = ["Grabando", "En pausa", "Iniciando", "Esc otra vez", "¿Descartar?", "Guardando"] as const;
+  const lamp: (typeof LAMP)[number] = confirmCancel
+    ? "¿Descartar?"
+    : finishing
+      ? "Guardando"
+      : s.escArmed
+        ? "Esc otra vez"
+        : starting
+          ? "Iniciando"
+          : paused
+            ? "En pausa"
+            : "Grabando";
+  const armed = s.escArmed || confirmCancel;
 
   return (
     <div className="rb" ref={root} data-phase={s.phase}>
       <div className="rb__time" aria-live="polite">
         <span
-          className={`rb__onair ${s.phase === "recording" && !starting && !s.escArmed ? "is-on" : ""} ${s.escArmed ? "is-esc" : ""}`}
-          title={s.escArmed ? "Apretá Escape otra vez para terminar" : undefined}
+          className={`rb__onair ${s.phase === "recording" && !starting && !armed ? "is-on" : ""} ${armed ? "is-esc" : ""}`}
+          title={confirmCancel ? "Tocá la X otra vez para descartar" : s.escArmed ? "Apretá Escape otra vez para terminar" : undefined}
         >
           {LAMP.map((l) => (
             <span key={l} className={`rb__lamp ${l === lamp ? "is-shown" : ""}`} aria-hidden={l !== lamp}>
@@ -218,15 +222,16 @@ export function RecBar() {
             <IconStop />
             <span>Detener</span>
           </button>
-          {confirmCancel ? (
-            <button type="button" className="rb__discard" onClick={() => act("cancel", recording.cancel)}>
-              ¿Descartar?
-            </button>
-          ) : (
-            <IconButton label="Cancelar y descartar" tone="danger" disabled={!live} onClick={() => setConfirmCancel(true)}>
-              <IconClose />
-            </IconButton>
-          )}
+          {/* A second tap on the same key discards; the lamp asks. */}
+          <IconButton
+            label={confirmCancel ? "Tocá otra vez para descartar" : "Cancelar y descartar"}
+            tone="danger"
+            active={confirmCancel || undefined}
+            disabled={!live}
+            onClick={() => (confirmCancel ? act("cancel", recording.cancel) : setConfirmCancel(true))}
+          >
+            <IconClose />
+          </IconButton>
         </>
     </div>
   );

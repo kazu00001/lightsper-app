@@ -120,8 +120,8 @@
     opacity: 0;
   }
 }
-/* Controls that appear (confirm discard, pen colors) slide in from the key
-   they replace or extend; compositor-only, 140 ms. */
+/* Controls that appear (drawing tools, pen colors) slide in from the key
+   they extend; compositor-only, 140 ms. */
 @keyframes rb-in {
   from {
     opacity: 0;
@@ -176,6 +176,12 @@
   background: var(--key-hover);
   color: var(--danger);
 }
+/* Armed discard: the close key stays sunk, in the danger color. */
+.rb .ct-icon-btn--m.is-danger.is-active,
+.rb .ct-icon-btn--m.is-danger.is-active:hover:not(:disabled) {
+  background: var(--well);
+  color: var(--danger);
+}
 
 /* Disabled keys: flat and dim, no hover lift. */
 .rb .ct-icon-btn:disabled {
@@ -219,29 +225,6 @@
 .rb__stop:disabled {
   opacity: 0.5;
   cursor: default;
-}
-
-/* Sunk confirm key: it replaces the close key, so it scales in from it. */
-.rb__discard {
-  height: 40px;
-  padding: 0 12px;
-  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--key-border));
-  border-radius: 10px;
-  background: var(--well);
-  color: var(--danger);
-  font-weight: 700;
-  font-size: 14px;
-  box-shadow: var(--well-shadow);
-  transform-origin: right center;
-  transition: background-color 120ms var(--ease-out), transform 120ms var(--ease-out);
-  animation: rb-in 140ms var(--ease-out) backwards;
-}
-.rb__discard:hover {
-  background: var(--danger-soft);
-}
-.rb__discard:active {
-  transform: translateY(1px);
-  transition-duration: 60ms;
 }
 
 .rb__tools {
@@ -333,7 +316,6 @@
 @media (prefers-reduced-motion: reduce) {
   .rb__stop,
   .rb__pen,
-  .rb__discard,
   .rb .ct-icon-btn--m {
     transition: none;
     transform: none !important;
@@ -341,8 +323,5 @@
   .rb__onair.is-on::after,
   .rb__pens > * {
     animation: none;
-  }
-  .rb__discard {
-    animation-name: rb-fade;
   }
 }
