@@ -131,8 +131,9 @@ function blockBrowserBehaviors() {
     },
     { capture: true },
   );
-  // No pinch/ctrl-wheel zoom.
-  window.addEventListener("wheel", (e) => e.ctrlKey && e.preventDefault(), { passive: false });
+  // No wheel listener here: a non-passive one makes every scroll wait on JS,
+  // and WebView2 already ignores Ctrl+wheel and pinch zoom (zoom hotkeys are
+  // off in every window, which disables both).
   // Dropping a file on a window must never navigate away.
   window.addEventListener("dragover", (e) => e.preventDefault());
   window.addEventListener("drop", (e) => e.preventDefault());

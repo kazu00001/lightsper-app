@@ -96,4 +96,17 @@ describe("mount", () => {
     expect(notice.style.fontFamily).toBe("var(--font)");
     expect(notice.style.color).toBe("var(--text)");
   });
+
+  it("leaves scrolling passive (WebView2 already ignores Ctrl+wheel) and still blocks the zoom keys", async () => {
+    const add = vi.spyOn(window, "addEventListener");
+    const { mount } = await import("./bootstrap");
+    await mount(<p>hola</p>);
+    expect(add.mock.calls.map(([type]) => type)).not.toContain("wheel");
+    for (const k of ["+", "-", "0"]) {
+      const e = new KeyboardEvent("keydown", { key: k, ctrlKey: true, cancelable: true });
+      window.dispatchEvent(e);
+      expect(e.defaultPrevented).toBe(true);
+    }
+    add.mockRestore();
+  });
 });
