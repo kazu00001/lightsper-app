@@ -1,0 +1,74 @@
+// The toast page reports ready (Rust then sends queued toasts) only once its
+// listener exists and its face is loaded, so the first toast never swaps font.
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const handlers = new Map<string, (e: { payload: unknown }) => void>();
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: (event: string, cb: (e: { payload: unknown }) => void) => {
+    handlers.set(event, cb);
+    return Promise.resolve(() => handlers.delete(event));
+  },
+}));
+
+const api = vi.hoisted(() => ({ app: { windowReady: vi.fn(() => Promise.resolve(true)) } }));
+vi.mock("../shared/api", () => api);
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let host: HTMLDivElement;
+let root: Root;
+let resolveFace: () => void;
+const load = vi.fn(() => new Promise<void>((r) => (resolveFace = r)));
+
+beforeEach(() => {
+  handlers.clear();
+  api.app.windowReady.mockClear();
+  Object.defineProperty(document, "fonts", { configurable: true, value: { ready: Promise.resolve(), load } });
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  Reflect.deleteProperty(document, "fonts");
+});
+
+describe("toast page", () => {
+  it("reports ready only after the toast face has loaded", async () => {
+    const { Toast } = await import("./Toast");
+    await act(async () => root.render(<Toast />));
+    expect(load).toHaveBeenCalledWith('600 14.5px "Schibsted Grotesk Variable"');
+    expect(api.app.windowReady).not.toHaveBeenCalled();
+    await act(async () => resolveFace());
+    expect(api.app.windowReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the whole message, with no tooltip", async () => {
+    const { Toast } = await import("./Toast");
+    await act(async () => root.render(<Toast />));
+    const text = "Un atajo no se activó porque otra aplicación ya lo usa. Cambialo en Configuración.";
+    await act(async () => handlers.get("toast:show")!({ payload: { id: 1, text, kind: "error", durationMs: 3200 } }));
+    const span = host.querySelector(".toast__text")!;
+    expect(span.textContent).toBe(text);
+    expect(span.hasAttribute("title")).toBe(false);
+  });
+
+  // S9: the delayed capture counts down in one pill (one id, the text changes
+  // each second), then clears it at once so it is gone before the capture.
+  it("updates a countdown in place and clears it at once at the end", async () => {
+    const { Toast } = await import("./Toast");
+    await act(async () => root.render(<Toast />));
+    const show = (payload: unknown) => act(async () => handlers.get("toast:show")!({ payload }));
+    await show({ id: 7, text: "Captura en 2…", kind: "info", durationMs: 1600 });
+    const pill = host.querySelector(".toast")!;
+    await show({ id: 7, text: "Captura en 1…", kind: "info", durationMs: 1600 });
+    expect(host.querySelector(".toast")).toBe(pill);
+    expect(pill.textContent).toBe("Captura en 1…");
+    await show({ id: 7, text: "", kind: "info", durationMs: 0 });
+    expect(host.querySelector(".toast")).toBeNull();
+  });
+});

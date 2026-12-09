@@ -115,4 +115,18 @@
   --text-3: rgba(31, 24, 19, 0.6);
   --line: rgba(31, 24, 19, 0.16);
   --bg: #f3e9dc;
+  /* Hardware in the same warm ink, so keys, wells and hovered rows stay
+     readable under the dark text (mirrors the clipboard's .ink-dark set).
+     --key-shadow and --key-shadow-hover pick up the new --key-drop. */
+  --line-strong: rgba(31, 24, 19, 0.18);
+  --surface-2: rgba(31, 24, 19, 0.06);
+  --raised: rgba(31, 24, 19, 0.1);
+  --well: rgba(31, 24, 19, 0.08);
+  --well-shadow: inset 0 1px 2px rgba(31, 24, 19, 0.18);
+  --key: rgba(255, 255, 255, 0.4);
+  --key-hover: rgba(255, 255, 255, 0.55);
+  --key-border: rgba(31, 24, 19, 0.2);
+  --key-drop: rgba(31, 24, 19, 0.25);
+  --panel-border: rgba(31, 24, 19, 0.22);
+  --focus: #9a5800;
 }

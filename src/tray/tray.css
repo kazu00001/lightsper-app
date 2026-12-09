@@ -84,10 +84,11 @@ body,
     box-shadow 120ms var(--ease-out), border-color 120ms var(--ease-out);
 }
 /* is-active is both hover and keyboard focus (aria-activedescendant):
-   the key lifts 1 px and brightens. */
+   the key lifts 1 px and brightens; its hard drop grows by the same pixel. */
 .tray-big.is-active {
   background: var(--key-hover);
   border-color: color-mix(in srgb, var(--focus) 45%, var(--key-border));
+  box-shadow: var(--key-shadow-hover);
   transform: translateY(-1px);
 }
 .tray-big:active:not([aria-disabled="true"]) {
@@ -96,6 +97,7 @@ body,
   transition-duration: 60ms;
 }
 .tray-big[aria-disabled="true"].is-active {
+  box-shadow: var(--key-shadow);
   transform: none;
 }
 .tray-big[aria-disabled="true"] {
@@ -228,6 +230,23 @@ body,
   }
 }
 
+/* Optional entries (S9, S11): a short muted note at the row's end. */
+.tray-row__aside {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tray-row--paused .tray-row__icon,
+.tray-row--paused .tray-row__aside {
+  color: var(--accent);
+}
+/* Hotkeys paused: their keycaps fade, they do nothing until resumed. */
+.tray.is-hk-paused .ct-keycaps {
+  opacity: 0.45;
+}
+
 .tray-badge {
   flex: none;
   font-size: var(--fs-xs);
@@ -250,6 +269,10 @@ body,
   .tray-big.is-active,
   .tray-big:active:not([aria-disabled="true"]) {
     transform: none;
+  }
+  /* No lift, so no taller drop either (pressing still seats the key). */
+  .tray-big.is-active {
+    box-shadow: var(--key-shadow);
   }
 
   .tray-row--update > *,

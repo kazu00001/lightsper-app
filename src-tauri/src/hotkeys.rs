@@ -5,6 +5,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::AppHandle;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
@@ -65,6 +66,10 @@ static SUSPENDED: Mutex<bool> = Mutex::new(false);
 static REGISTER_LOCK: Mutex<()> = Mutex::new(());
 /// Hotkeys that failed in the last registration, for the `status` RPC.
 static FAILED: Mutex<Vec<FailedHotkey>> = Mutex::new(Vec::new());
+/// Optional (S11): every hotkey off from the tray, PrintScreen included.
+/// Separate from `SUSPENDED`, which the hotkey editor drives, so finishing an
+/// edit never ends a pause. Not saved: a restart brings the hotkeys back.
+static PAUSED: AtomicBool = AtomicBool::new(false);
 
 // ------------------------------------------------------------ validation ----
 
@@ -245,11 +250,8 @@ fn register_all_locked(app: &AppHandle) -> Vec<(Action, Invalid)> {
         return errors;
     }
     let hk = settings::get(app).hotkeys;
-    for action in Action::ALL {
-        let accel = action.get(&hk);
-        if accel.trim().is_empty() {
-            continue;
-        }
+    let paused = is_paused();
+    for (action, accel) in to_register(&hk, paused) {
         match parse(&accel) {
             Ok(sc) => match gs.register(sc) {
                 Ok(()) => {
@@ -264,8 +266,37 @@ fn register_all_locked(app: &AppHandle) -> Vec<(Action, Invalid)> {
         }
     }
     *REGISTERED.lock() = Some(map);
-    apply_print_screen(app, hk.print_screen_takeover);
+    apply_print_screen(app, print_screen_wanted(&hk, paused));
     errors
+}
+
+/// The hotkeys a registration takes: none while paused, else every set one.
+fn to_register(h: &Hotkeys, paused: bool) -> Vec<(Action, String)> {
+    if paused {
+        return Vec::new();
+    }
+    Action::ALL.into_iter().map(|a| (a, a.get(h))).filter(|(_, accel)| !accel.trim().is_empty()).collect()
+}
+
+/// Plain PrintScreen opens the capture with the takeover on, unless paused.
+fn print_screen_wanted(h: &Hotkeys, paused: bool) -> bool {
+    h.print_screen_takeover && !paused
+}
+
+pub fn is_paused() -> bool {
+    PAUSED.load(Ordering::SeqCst)
+}
+
+/// Turn every hotkey off, PrintScreen included, until `unpause`.
+pub fn pause(app: &AppHandle) {
+    PAUSED.store(true, Ordering::SeqCst);
+    register_all(app);
+}
+
+/// Turn the hotkeys back on. Returns the ones that failed to register.
+pub fn unpause(app: &AppHandle) -> Vec<(Action, Invalid)> {
+    PAUSED.store(false, Ordering::SeqCst);
+    register_all(app)
 }
 
 /// Plain PrintScreen → CaptionTool capture through the keyboard observer.
@@ -396,6 +427,16 @@ pub async fn rpc(app: &AppHandle, method: &str, a: Value) -> AppResult<Value> {
             settings::update(app, &serde_json::json!({ "hotkeys": { "printScreenTakeover": a.enabled } }))?;
             ok(true)
         }
+        // Optional (S11): the tray's "Pausar atajos" entry.
+        "paused" => ok(is_paused()),
+        "setPaused" => {
+            #[derive(Deserialize)]
+            struct A {
+                paused: bool,
+            }
+            let a: A = args(a)?;
+            ok(crate::tray::set_hotkeys_paused(app, a.paused)?)
+        }
         "status" => {
             let errors = REGISTERED.lock().as_ref().map(|m| m.len()).unwrap_or(0);
             ok(serde_json::json!({ "suspended": *SUSPENDED.lock(), "registered": errors, "failed": *FAILED.lock() }))
@@ -505,6 +546,30 @@ mod tests {
         hk.print_screen_takeover = true;
         assert_eq!(check(Action::Record, "PrintScreen", &hk).unwrap_err().code, "duplicate");
         assert!(check(Action::Record, "Ctrl+PrintScreen", &hk).is_ok());
+    }
+
+    /// S0: while not paused, a registration takes every set hotkey and the
+    /// PrintScreen takeover, as it always did.
+    #[test]
+    fn without_a_pause_every_set_hotkey_registers() {
+        let mut hk = Hotkeys::default();
+        hk.replay = String::new();
+        hk.print_screen_takeover = true;
+        let wanted: Vec<Action> = to_register(&hk, false).into_iter().map(|(a, _)| a).collect();
+        assert_eq!(wanted, [Action::Dictation, Action::Capture, Action::Record, Action::Clipboard]);
+        assert_eq!(to_register(&hk, false)[1].1, hk.capture);
+        assert!(print_screen_wanted(&hk, false));
+        hk.print_screen_takeover = false;
+        assert!(!print_screen_wanted(&hk, false));
+    }
+
+    /// S11: a pause turns every hotkey off, PrintScreen included.
+    #[test]
+    fn a_pause_turns_every_hotkey_off_printscreen_included() {
+        let mut hk = Hotkeys::default();
+        hk.print_screen_takeover = true;
+        assert!(to_register(&hk, true).is_empty());
+        assert!(!print_screen_wanted(&hk, true));
     }
 
     #[test]
