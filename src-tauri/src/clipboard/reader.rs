@@ -79,6 +79,16 @@ pub fn files_hash(paths: &[String]) -> String {
     sha(&[b"files", joined.as_bytes()])
 }
 
+/// Dedupe hash of a stored text item. Links are stored trimmed, so they hash
+/// trimmed too: the same URL copied with a trailing space/newline is one item.
+pub fn item_text_hash(kind: &str, text: &str) -> String {
+    if kind == "link" {
+        text_hash(text.trim())
+    } else {
+        text_hash(text)
+    }
+}
+
 /// `kind`, `text_kind` for a text capture.
 pub fn text_kinds(text: &str) -> (&'static str, Option<&'static str>) {
     match classify::classify_text(text) {
@@ -194,7 +204,7 @@ pub fn prepare(snap: Snapshot) -> Option<Prepared> {
             let (kind, tk) = text_kinds(&text);
             item.kind = kind.into();
             item.text_kind = tk.map(String::from);
-            item.hash = text_hash(&text);
+            item.hash = item_text_hash(kind, &text);
             item.size_bytes = text.len() as i64;
             item.text = Some(if kind == "link" {
                 text.trim().to_string()
@@ -286,6 +296,21 @@ mod tests {
         assert_eq!(p.item.text_kind.as_deref(), Some("plain"));
         assert_eq!(p.item.hash, text_hash("hola"));
         assert_ne!(text_hash("hola"), text_hash("hola "));
+    }
+
+    #[test]
+    fn same_link_with_and_without_whitespace_is_one_item() {
+        let a = prepare(snap(Raw::Text("https://example.com/x".into()))).unwrap();
+        let b = prepare(snap(Raw::Text("https://example.com/x 
+
+".into()))).unwrap();
+        let c = prepare(snap(Raw::Text("  https://example.com/x".into()))).unwrap();
+        assert_eq!(a.item.hash, b.item.hash);
+        assert_eq!(a.item.hash, c.item.hash);
+        assert_eq!(a.item.hash, item_text_hash("link", " https://example.com/x
+"));
+        // Plain text keeps whitespace significant.
+        assert_ne!(item_text_hash("text", "hola"), item_text_hash("text", "hola "));
     }
 
     #[test]

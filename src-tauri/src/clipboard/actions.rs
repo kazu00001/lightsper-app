@@ -147,7 +147,7 @@ pub fn remove(app: &AppHandle, id: &str) -> AppResult<()> {
         store::delete(&conn, id)?
     };
     if let Some(r) = row {
-        history::remove_owned_files(app, &[r]);
+        history::remove_owned_files(app, &[(&r).into()]);
     }
     emit_changed(app);
     Ok(())
@@ -161,9 +161,11 @@ pub fn update_text(app: &AppHandle, id: &str, text: &str) -> AppResult<()> {
         ));
     }
     let (kind, tk) = reader::text_kinds(text);
+    // Links are stored (and hashed) trimmed, like a fresh copy.
+    let text = if kind == "link" { text.trim() } else { text };
     let ok = {
         let conn = db::conn(app);
-        store::update_text(&conn, id, text, tk, kind, &reader::text_hash(text))?
+        store::update_text(&conn, id, text, tk, kind, &reader::item_text_hash(kind, text))?
     };
     if !ok {
         return Err(AppError::new(
