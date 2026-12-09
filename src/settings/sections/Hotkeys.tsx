@@ -13,6 +13,9 @@ export const HOTKEY_ROWS: { action: HotkeyAction; label: string; hint: string }[
   { action: "clipboard", label: "Portapapeles", hint: "Abre el panel con tu historial." },
 ];
 
+/** The dictation row with "Mantener apretado para hablar" on. */
+const HOLD_HINT = "Una vez para empezar y otra para terminar, o mantenelo apretado mientras hablás. Doble Escape descarta.";
+
 /** Default accelerators, read once (for the "restore" buttons). */
 export function useDefaultHotkeys(): Settings["hotkeys"] | null {
   const [d, setD] = useState<Settings["hotkeys"] | null>(null);
@@ -36,7 +39,7 @@ export function HotkeysSection() {
 
       <Group title="Tus atajos">
         {HOTKEY_ROWS.map((r) => (
-          <Field key={r.action} label={r.label} hint={r.hint}>
+          <Field key={r.action} label={r.label} hint={r.action === "dictation" && sv.settings.transcription.holdToTalk ? HOLD_HINT : r.hint}>
             <HotkeyField action={r.action} label={r.label} value={hk[r.action]} defaultAccel={defaults?.[r.action]} locked={locked} track={sv.track} />
           </Field>
         ))}
