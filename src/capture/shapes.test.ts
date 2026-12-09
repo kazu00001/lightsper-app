@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { blockJitter, blurBlockSize, annBounds, arrowHead, drawAnn, hitAnn, polygonPoints, translateAnn, type Ann } from "./shapes";
+import { blockJitter, blurBlockSize, annBounds, arrowHead, drawAnn, hitAnn, polygonPoints, stepNumbers, stepRadiusFor, translateAnn, type Ann } from "./shapes";
 
 describe("blur", () => {
   it("uses blocks far larger than the old 9 px", () => {
@@ -140,5 +140,67 @@ describe("translateAnn / annBounds", () => {
     expect(moved).toMatchObject({ a: { x: 5, y: -5 }, b: { x: 15, y: 5 } });
     const blur: Ann = { id: "b", kind: "blur", box: BOX };
     expect(annBounds(translateAnn(blur, 1, 2))).toEqual({ x: 11, y: 22, w: 100, h: 80 });
+  });
+});
+
+describe("numbered steps (S7)", () => {
+  const step = (id: string, x: number, y: number): Extract<Ann, { kind: "step" }> => ({ id, kind: "step", color: "#ff3b30", r: 16, at: { x, y } });
+  const line: Ann = { id: "l", kind: "line", color: "#f00", stroke: 4, a: { x: 0, y: 0 }, b: { x: 10, y: 10 } };
+
+  it("numbers steps 1, 2, 3 in the order they were placed, skipping other marks", () => {
+    const n = stepNumbers([step("a", 0, 0), line, step("b", 50, 0), step("c", 100, 0)]);
+    expect([n.get("a"), n.get("b"), n.get("c")]).toEqual([1, 2, 3]);
+    expect(n.has("l")).toBe(false);
+  });
+
+  it("renumbers the rest when one is deleted", () => {
+    const all = [step("a", 0, 0), step("b", 50, 0), step("c", 100, 0)];
+    const n = stepNumbers(all.filter((a) => a.id !== "b"));
+    expect([n.get("a"), n.get("c")]).toEqual([1, 2]);
+  });
+
+  it("is hit inside its circle, moves, and bounds its circle", () => {
+    const s = step("a", 100, 100);
+    expect(hitAnn(s, { x: 110, y: 108 }, 0)).toBe(true);
+    expect(hitAnn(s, { x: 130, y: 100 }, 4)).toBe(false);
+    expect(translateAnn(s, 5, -5)).toMatchObject({ at: { x: 105, y: 95 } });
+    expect(annBounds(s)).toEqual({ x: 84, y: 84, w: 32, h: 32 });
+  });
+
+  it("grows with the stroke width", () => {
+    expect(stepRadiusFor(2)).toBeLessThan(stepRadiusFor(4));
+    expect(stepRadiusFor(10)).toBeGreaterThan(stepRadiusFor(6));
+  });
+
+  it("draws a filled circle with its number centered, dark on light colors", () => {
+    const texts: { t: string; x: number; y: number; style: string }[] = [];
+    let style = "";
+    const ctx = {
+      set fillStyle(v: string) {
+        style = v;
+      },
+      get fillStyle() {
+        return style;
+      },
+      save() {},
+      restore() {},
+      beginPath() {},
+      arc() {},
+      fill() {},
+      stroke() {},
+      fillText(t: string, x: number, y: number) {
+        texts.push({ t, x, y, style });
+      },
+      // Digits 10 px tall sitting on the baseline.
+      measureText: () => ({ width: 8, actualBoundingBoxAscent: 10, actualBoundingBoxDescent: 0 }),
+    } as unknown as CanvasRenderingContext2D;
+    const src = { img: null, frame: { x: 0, y: 0, w: 10, h: 10 }, scale: 1 };
+    drawAnn(ctx, step("a", 40, 60), src, 3);
+    drawAnn(ctx, { ...step("b", 0, 0), color: "#ffcc00" }, src, 12);
+    expect(texts.map((t) => t.t)).toEqual(["3", "12"]);
+    // Centered on the circle by the digits' ink, not the font's em box.
+    expect(texts[0]).toMatchObject({ x: 40, y: 65 });
+    expect(texts[0].style.toLowerCase()).toBe("#ffffff");
+    expect(texts[1].style.toLowerCase()).not.toBe("#ffffff");
   });
 });

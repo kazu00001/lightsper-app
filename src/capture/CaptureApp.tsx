@@ -39,8 +39,8 @@ import {
   type Size,
 } from "./geometry";
 import { History } from "./history";
-import { annBounds, drawAnn, hitAnn, measureText, textFont, textSizeFor, TEXT_LINE, translateAnn, type Ann, type ShapeKind } from "./shapes";
-import { ActionsBar, COLORS, SHAPES, ToolsBar, TOOLS, TOOLS_AFTER, type TipSide, type Tool } from "./Toolbars";
+import { annBounds, drawAnn, hitAnn, measureText, stepNumbers, stepRadiusFor, textFont, textSizeFor, TEXT_LINE, translateAnn, type Ann, type ShapeKind } from "./shapes";
+import { ActionsBar, COLORS, SHAPES, STEP_TOOL, ToolsBar, TOOLS, TOOLS_AFTER, type TipSide, type Tool } from "./Toolbars";
 import { loadCollapsed, saveCollapsed } from "./prefs";
 
 type Phase = "idle" | "selecting" | "edit";
@@ -116,6 +116,8 @@ function meaningful(a: Ann): boolean {
       return Math.hypot(a.b.x - a.a.x, a.b.y - a.a.y) >= 3;
     case "text":
       return a.text.trim().length > 0;
+    case "step":
+      return true;
     default:
       return a.box.w >= 3 && a.box.h >= 3;
   }
@@ -145,6 +147,8 @@ export function CaptureApp() {
 
   const orientation = settings.uiState.captureToolbarOrientation ?? "vertical";
   const selectionColor = settings.capture.selectionColor || "#ffffff";
+  // Optional extras (off by default), read live from the settings.
+  const stepOn = !!settings.capture.stepTool;
 
   const rootRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
@@ -280,6 +284,7 @@ export function CaptureApp() {
     const draft = d?.kind === "draw" ? d.ann : null;
     if (!list.length && !draft) return;
     const src = { img: imgRef.current, frame: layout.frame, scale: layout.scale };
+    const nums = stepNumbers(anns);
     g.save();
     const clip = sel ? intersectRect(sel, layout.frame) : null;
     if (clip) {
@@ -287,8 +292,8 @@ export function CaptureApp() {
       g.rect(clip.x, clip.y, clip.w, clip.h);
       g.clip();
     }
-    for (const a of list) drawAnn(g, a, src);
-    if (draft) drawAnn(g, draft, src);
+    for (const a of list) drawAnn(g, a, src, nums.get(a.id));
+    if (draft) drawAnn(g, draft, src, nums.size + 1);
     g.restore();
     const picked = selectedId ? list.find((a) => a.id === selectedId) : null;
     if (picked) {
@@ -496,6 +501,8 @@ export function CaptureApp() {
         return { id, kind: shape, color, stroke, box: { x: p.x, y: p.y, w: 0, h: 0 } };
       case "blur":
         return { id, kind: "blur", box: { x: p.x, y: p.y, w: 0, h: 0 } };
+      case "step":
+        return { id, kind: "step", color, r: stepRadiusFor(stroke), at: p };
       default:
         return null;
     }
@@ -535,6 +542,9 @@ export function CaptureApp() {
           for (const q of pend.pts.length ? pend.pts : [p]) a.points.push(q);
         } else if (a.kind === "line" || a.kind === "arrow") {
           d.ann = { ...a, b: shift ? snap45(a.a, p) : p };
+        } else if (a.kind === "step") {
+          // Placed where the button is released.
+          d.ann = { ...a, at: p };
         } else if ("box" in a) {
           d.ann = { ...a, box: normRect(d.start, shift ? squareFrom(d.start, p) : p) };
         }
@@ -783,7 +793,7 @@ export function CaptureApp() {
     }
     if (phase !== "edit" || e.altKey) return;
     if (e.key === "Delete" || e.key === "Backspace") return e.preventDefault(), deleteSelected();
-    const def = [...TOOLS, ...TOOLS_AFTER].find((t) => t.key.toLowerCase() === k);
+    const def = [...TOOLS, ...TOOLS_AFTER, ...(live.current.settings.capture.stepTool ? [STEP_TOOL] : [])].find((t) => t.key.toLowerCase() === k);
     if (def) return e.preventDefault(), setTool(def.id);
     const sh = SHAPES.find((x) => x.key?.toLowerCase() === k);
     if (sh) return e.preventDefault(), pickShape(sh.id);
@@ -793,6 +803,11 @@ export function CaptureApp() {
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, []);
+
+  // Turned off in Settings while in use: back to the pointer.
+  useEffect(() => {
+    if (!stepOn && tool === "step") setTool("pointer");
+  }, [stepOn, tool, setTool]);
 
   // ------------------------------------------------------------ toolbars ----
 
@@ -812,7 +827,7 @@ export function CaptureApp() {
         ? cur
         : next,
     );
-  }, [showBars, orientation, collapsed, tool, phase, selectedId, canUndo, canRedo, session, toolsMoved, actionsMoved]);
+  }, [showBars, orientation, collapsed, tool, phase, selectedId, canUndo, canRedo, session, toolsMoved, actionsMoved, stepOn]);
 
   const measured = barSizes.tools.w > 0 && barSizes.actions.w > 0;
   const dock = showBars && sel && measured ? dockToolbars(sel, viewport, barSizes, { toolsOrientation: orientation }) : null;
@@ -991,6 +1006,7 @@ export function CaptureApp() {
               canRedo={canRedo}
               canDelete={!!selectedId}
               canClear={anns.length > 0}
+              stepTool={stepOn}
               moved={toolsMoved}
               tipSide={toolsTip}
               tipAlign={toolsTipAlign}

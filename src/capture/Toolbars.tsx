@@ -16,6 +16,7 @@ import {
   Grid3x3,
   Hexagon,
   Highlighter,
+  ListOrdered,
   LocateFixed,
   Minus,
   MousePointer2,
@@ -39,7 +40,7 @@ import { IconButton } from "../shared/ui";
 import type { TipAlign } from "./geometry";
 import type { ShapeKind } from "./shapes";
 
-export type Tool = "pointer" | "pen" | "highlighter" | "line" | "arrow" | "shapes" | "text" | "blur";
+export type Tool = "pointer" | "pen" | "highlighter" | "line" | "arrow" | "shapes" | "text" | "blur" | "step";
 export type TipSide = "left" | "right" | "top" | "bottom";
 
 interface ToolDef {
@@ -60,6 +61,8 @@ export const TOOLS_AFTER: ToolDef[] = [
   { id: "text", label: "Texto", key: "T", icon: Type },
   { id: "blur", label: "Difuminar", key: "B", icon: Grid3x3 },
 ];
+/** Optional (S7, `capture.stepTool`): numbered steps, after the others. */
+export const STEP_TOOL: ToolDef = { id: "step", label: "Pasos numerados", key: "N", icon: ListOrdered };
 
 export const SHAPES: { id: ShapeKind; label: string; key?: string; icon: LucideIcon }[] = [
   { id: "rect", label: "Rectángulo", key: "R", icon: Square },
@@ -150,6 +153,8 @@ export interface ToolsBarProps {
   canRedo: boolean;
   canDelete: boolean;
   canClear: boolean;
+  /** Show the optional numbered-steps tool. */
+  stepTool?: boolean;
   moved: boolean;
   tipSide: TipSide;
   /** Horizontal bar near a screen edge: its outer tooltips anchor to it. */
@@ -193,7 +198,8 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
   const vertical = p.orientation === "vertical";
   const ShapeIcon = SHAPES.find((s) => s.id === p.shape)?.icon ?? Square;
   const toggle = (which: Exclude<Pop, null>) => setPop((cur) => (cur === which ? null : which));
-  const current = [...TOOLS, ...TOOLS_AFTER].find((t) => t.id === p.tool);
+  const current = [...TOOLS, ...TOOLS_AFTER, STEP_TOOL].find((t) => t.id === p.tool);
+  const after = p.stepTool ? [...TOOLS_AFTER, STEP_TOOL] : TOOLS_AFTER;
   const CurrentIcon = p.tool === "shapes" ? ShapeIcon : (current?.icon ?? MousePointer2);
   const s = p.tipSide;
 
@@ -253,7 +259,7 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
               </div>
             )}
           </div>
-          {TOOLS_AFTER.map((t) => (
+          {after.map((t) => (
             <Btn key={t.id} label={t.label} hint={t.key} tipSide={s} active={p.tool === t.id} onClick={() => p.onTool(t.id)}>
               <t.icon size={18} />
             </Btn>

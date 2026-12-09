@@ -11,10 +11,16 @@ const listeners = new Map<string, (p: unknown) => void>();
 const renders = vi.hoisted(() => ({ tools: 0, actions: 0 }));
 const settings = vi.hoisted(() => ({
   uiState: {} as Record<string, unknown>,
-  capture: { selectionColor: "#ffffff", copyOnRelease: false },
+  capture: { selectionColor: "#ffffff", copyOnRelease: false, windowDetect: false, ocr: false, stepTool: false },
 }));
 // Stable, like the real useSettings() update.
 const updateSettings = vi.hoisted(() => () => Promise.resolve());
+const rpc = vi.hoisted(() => ({
+  calls: [] as { mod: string; method: string; args: Record<string, unknown> }[],
+  /** Reply per method (default null); a function replies later. */
+  replies: {} as Record<string, unknown>,
+  toasts: [] as { text: string; kind?: string }[],
+}));
 
 vi.mock("../shared/rpc", () => ({
   on: (event: string, cb: (p: unknown) => void) => {
@@ -22,10 +28,21 @@ vi.mock("../shared/rpc", () => ({
     return () => listeners.delete(event);
   },
   ctUrl: (p: string) => `http://ct.localhost/${p}`,
-  call: () => Promise.resolve(null),
+  call: (mod: string, method: string, args: Record<string, unknown>) => {
+    rpc.calls.push({ mod, method, args });
+    const r = rpc.replies[method];
+    return typeof r === "function" ? (r as () => Promise<unknown>)() : Promise.resolve(r ?? null);
+  },
   callBin: () => Promise.resolve({ status: "done" }),
 }));
-vi.mock("../shared/api", () => ({ app: { toast: () => Promise.resolve() } }));
+vi.mock("../shared/api", () => ({
+  app: {
+    toast: (text: string, kind?: string) => {
+      rpc.toasts.push({ text, kind });
+      return Promise.resolve();
+    },
+  },
+}));
 vi.mock("../shared/bootstrap", () => ({ useSettings: () => [settings, updateSettings] }));
 // Count how often each bar actually re-renders (its props changed).
 vi.mock("./Toolbars", async (importOriginal) => {
@@ -59,9 +76,16 @@ const runFrames = () => {
 
 let root: Root;
 let host: HTMLDivElement;
+let CaptureApp: ComponentType;
 
 beforeEach(async () => {
   listeners.clear();
+  rpc.calls = [];
+  rpc.replies = {};
+  rpc.toasts = [];
+  settings.capture.windowDetect = false;
+  settings.capture.ocr = false;
+  settings.capture.stepTool = false;
   renders.tools = 0;
   renders.actions = 0;
   frames = new Map();
@@ -84,7 +108,7 @@ beforeEach(async () => {
   HTMLImageElement.prototype.decode = () => new Promise((r) => setTimeout(r, 0));
   HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElement.prototype.getContext;
   Element.prototype.setPointerCapture = () => {};
-  const { CaptureApp } = await import("./CaptureApp");
+  CaptureApp = (await import("./CaptureApp")).CaptureApp;
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -247,5 +271,84 @@ describe("video monitor picker", () => {
     // The screen row is 84 px tall: a 9:16 screen is 47.25 px wide.
     expect(parseFloat(screens[1].style.maxWidth)).toBeCloseTo(47.25, 2);
     expect(parseFloat(screens[0].style.maxWidth)).toBeGreaterThan(132);
+  });
+});
+
+/** Every key of the tools bar, in order. */
+const toolLabels = () => [...toolsDock().querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
+/** Settings changed in another window: the page renders again with them. */
+const rerender = () => act(async () => root.render(<CaptureApp />));
+
+async function click(x: number, y: number) {
+  await act(async () => void pointer(capRoot(), "pointerdown", x, y));
+  await act(async () => void pointer(capRoot(), "pointerup", x, y));
+}
+
+describe("numbered steps (S7)", () => {
+  /** A 2D context that keeps the texts of the last redraw. */
+  function recordCanvas(): () => string[] {
+    let texts: string[] = [];
+    const store: Record<string | symbol, unknown> = {};
+    const ctx = new Proxy(store, {
+      get(t, k) {
+        if (k === "fillText") return (s: string) => void texts.push(s);
+        if (k === "clearRect") return () => void (texts = []);
+        if (k === "measureText") return () => ({ width: 8, actualBoundingBoxAscent: 10, actualBoundingBoxDescent: 0 });
+        if (k in t) return t[k];
+        return () => {};
+      },
+      set(t, k, v) {
+        t[k] = v;
+        return true;
+      },
+    });
+    HTMLCanvasElement.prototype.getContext = (() => ctx) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    return () => texts;
+  }
+
+  it("off: no step tool, N does nothing and a click adds no mark", async () => {
+    await beginEditor();
+    const before = toolLabels();
+    expect(before).not.toContain("Pasos numerados");
+    await key("n");
+    expect(button(toolsDock(), "Puntero")!.getAttribute("aria-pressed")).toBe("true");
+    await click(500, 500);
+    expect(button(toolsDock(), "Borrar todo")!.disabled).toBe(true);
+    expect(toolLabels()).toEqual(before);
+  });
+
+  it("on: N picks the tool and each click drops the next number", async () => {
+    settings.capture.stepTool = true;
+    const texts = recordCanvas();
+    await beginEditor();
+    expect(toolLabels()).toContain("Pasos numerados");
+    await key("n");
+    expect(button(toolsDock(), "Pasos numerados")!.getAttribute("aria-pressed")).toBe("true");
+    for (const x of [500, 600, 700]) await click(x, 500);
+    expect(texts()).toEqual(["1", "2", "3"]);
+  });
+
+  it("on: deleting a step renumbers the rest, and undo brings it back", async () => {
+    settings.capture.stepTool = true;
+    const texts = recordCanvas();
+    await beginEditor();
+    await key("n");
+    for (const x of [500, 600, 700]) await click(x, 500);
+    await key("v");
+    await click(600, 500);
+    await key("Delete");
+    expect(texts()).toEqual(["1", "2"]);
+    await key("z", { ctrlKey: true });
+    expect(texts()).toEqual(["1", "2", "3"]);
+  });
+
+  it("turning it off while in use goes back to the pointer", async () => {
+    settings.capture.stepTool = true;
+    await beginEditor();
+    await key("n");
+    settings.capture.stepTool = false;
+    await rerender();
+    expect(toolLabels()).not.toContain("Pasos numerados");
+    expect(button(toolsDock(), "Puntero")!.getAttribute("aria-pressed")).toBe("true");
   });
 });
