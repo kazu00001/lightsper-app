@@ -241,7 +241,9 @@
   opacity: 0;
   pointer-events: none;
 }
-.dw-timer[data-phase="transcribing"] {
+/* Keyed on the face, not the phase: the pill keeps this look while it fades
+   out after a transcription. */
+.dw-timer[data-face="transcribing"] {
   color: var(--st-transcribing);
   font-family: var(--font-display);
   font-size: 17px;
@@ -316,9 +318,6 @@
   margin-left: -8px;
   opacity: 0;
   transform: scale(0.9);
-}
-.dw-timer:not(:has(.dw-x)) {
-  padding-right: 12px;
 }
 
 /* ---------------------------------------------------------- bubbles ---- */

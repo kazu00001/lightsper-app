@@ -19,7 +19,6 @@ interface Props {
  * space with a CSS transition, and the window never resizes. */
 export function Timer({ phase, face, elapsedMs, muted, onDiscard }: Props) {
   const capturing = phase === "recording" || phase === "paused";
-  const showDiscard = capturing || phase === "transcribing";
   const clock = (paused: boolean, isMuted: boolean) => (
     <>
       <i className="dw-timer__dot" />
@@ -46,9 +45,11 @@ export function Timer({ phase, face, elapsedMs, muted, onDiscard }: Props) {
           {discard}
         </div>
       )}
-      <div className="dw-timer" data-phase={phase}>
+      {/* The X stays while the pill fades out (done, error, idle) so its width
+          doesn't snap; the faded pill takes no pointer events. */}
+      <div className="dw-timer" data-phase={phase} data-face={face}>
         {face === "transcribing" ? <span>Transcribiendo…</span> : clock(phase === "paused", muted && capturing)}
-        {showDiscard && discard}
+        {discard}
       </div>
     </div>
   );
