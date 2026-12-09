@@ -4,7 +4,8 @@
 // fits inside that window. Compositor-only animation (opacity/transform).
 
 import { useEffect, useState } from "react";
-import { on } from "../shared/rpc";
+import { listen } from "@tauri-apps/api/event";
+import { app as appApi } from "../shared/api";
 
 export interface ToastPayload {
   id: number;
@@ -17,14 +18,26 @@ export function Toast() {
   const [toast, setToast] = useState<ToastPayload | null>(null);
   const [leaving, setLeaving] = useState(false);
 
-  useEffect(
-    () =>
-      on<ToastPayload>("toast:show", (p) => {
-        setToast(p);
-        setLeaving(false);
-      }),
-    [],
-  );
+  useEffect(() => {
+    let un: (() => void) | null = null;
+    let dead = false;
+    void listen<ToastPayload>("toast:show", (e) => {
+      setToast(e.payload);
+      setLeaving(false);
+    }).then((u) => {
+      if (dead) {
+        u();
+        return;
+      }
+      un = u;
+      // Rust keeps toasts until now: an event sent before the listener exists is lost.
+      void appApi.windowReady().catch(() => {});
+    });
+    return () => {
+      dead = true;
+      un?.();
+    };
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
