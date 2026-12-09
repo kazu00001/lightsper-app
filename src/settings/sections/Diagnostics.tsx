@@ -19,9 +19,18 @@ const DIRS: { key: "data" | "videos" | "pictures" | "sessions" | "logs"; label: 
 const isWarn = (l: LogLine) => /warn/i.test(l.level);
 const isError = (l: LogLine) => /error/i.test(l.level);
 
-function lineText(l: LogLine): string {
-  const t = new Date(l.ts).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  return `${t} ${l.level.toUpperCase().padEnd(5)} ${l.target}: ${l.message}`;
+// One formatter for every row: building it per line is the costly part.
+const TIME = new Intl.DateTimeFormat("es", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+export function lineText(l: LogLine): string {
+  return `${TIME.format(l.ts)} ${l.level.toUpperCase().padEnd(5)} ${l.target}: ${l.message}`;
+}
+
+const sameLine = (a: LogLine | undefined, b: LogLine | undefined) => a?.ts === b?.ts && a?.level === b?.level && a?.message === b?.message;
+
+/** The polled log, or the previous array when nothing changed, so the box skips the re-render. */
+export function nextLogs(prev: LogLine[] | null, next: LogLine[]): LogLine[] {
+  return prev && prev.length === next.length && sameLine(prev[0], next[0]) && sameLine(prev.at(-1), next.at(-1)) ? prev : next;
 }
 
 export function DiagnosticsSection() {
@@ -37,7 +46,7 @@ export function DiagnosticsSection() {
   const load = useCallback(() => {
     app
       .logs()
-      .then((l) => (setLogs(l), setError(null)))
+      .then((l) => (setLogs((prev) => nextLogs(prev, l)), setError(null)))
       .catch((e) => setError(errorText(e, "No se pudo leer el registro.")));
   }, []);
   useEffect(() => {
