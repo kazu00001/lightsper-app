@@ -89,9 +89,9 @@
   box-shadow: 0 1px 0 var(--key-drop);
 }
 
-/* Hint pill: a small console strip with a ready lamp. It stays a block (not
-   flex) so the spaces between text and keycaps survive; a long source name
-   ellipsizes inside the viewport. */
+/* Hint pill: a small console strip. It stays a block (not flex) so the
+   spaces between text and keycaps survive; a long source name ellipsizes
+   inside the viewport. */
 .cap-hint {
   top: 24px;
   left: 50%;
@@ -99,7 +99,7 @@
   max-width: calc(100vw - 48px);
   overflow: hidden;
   text-overflow: ellipsis;
-  padding: 7px 16px 7px 12px;
+  padding: 7px 14px;
   border: 1px solid var(--panel-border);
   border-radius: 999px;
   background: var(--panel);
@@ -115,10 +115,6 @@
 .cap-hint--editor {
   color: var(--text);
   font-weight: 600;
-}
-.cap-hint--editor::before {
-  background: var(--accent);
-  box-shadow: var(--glow-amber);
 }
 .cap-hint-sep {
   margin: 0 4px;
@@ -700,16 +696,8 @@
     scale: 0.97;
   }
 }
-/* A small lamp lighting: its glow eases up from dark. */
-@keyframes cap-lamp-on {
-  from {
-    opacity: 0.35;
-    box-shadow: none;
-  }
-}
-
-/* Reduced motion: no translate or scale. Panels only fade, lamps light at
-   once and keys change state without easing. */
+/* Reduced motion: no translate or scale. Panels only fade and keys change
+   state without easing. */
 @media (prefers-reduced-motion: reduce) {
   .cap-bar,
 .cap-pop,
