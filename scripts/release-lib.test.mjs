@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { buildFeed, compareVersions, missingAssets, needsShell, parseArgs, preflightProblems, targetDirFromMetadata, unexpectedDirtyFiles } from "./release-lib.mjs";
+import { buildFeed, changelogEntry, compareVersions, missingAssets, needsShell, notesFromEntry, stampChangelogDate, parseArgs, preflightProblems, targetDirFromMetadata, unexpectedDirtyFiles } from "./release-lib.mjs";
 
-const ok = { porcelain: "", ghAuthOk: true, tagExists: false, remoteTagExists: false, currentVersion: "0.1.7", keyExists: true, version: "0.2.0" };
+const entry = { version: "0.2.0", date: "2026-12-01", items: [{ title: "Uno", body: "Primero." }] };
+const ok = { porcelain: "", ghAuthOk: true, tagExists: false, remoteTagExists: false, currentVersion: "0.1.7", keyExists: true, version: "0.2.0", changelogEntry: entry };
 
 describe("parseArgs", () => {
   it("reads version, notes and flags", () => {
@@ -33,8 +34,8 @@ describe("preflightProblems", () => {
     expect(preflightProblems(ok)).toEqual([]);
   });
   it("lists each problem", () => {
-    const p = preflightProblems({ ...ok, porcelain: " M a.ts", ghAuthOk: false, tagExists: true, remoteTagExists: true, keyExists: false });
-    expect(p).toHaveLength(5);
+    const p = preflightProblems({ ...ok, porcelain: " M a.ts", ghAuthOk: false, tagExists: true, remoteTagExists: true, keyExists: false, changelogEntry: null });
+    expect(p).toHaveLength(6);
   });
   it("requires a higher version", () => {
     expect(preflightProblems({ ...ok, version: "0.1.7" })).toHaveLength(1);
@@ -71,5 +72,49 @@ describe("needsShell", () => {
     expect(needsShell("git", "win32")).toBe(false);
     expect(needsShell("cargo", "win32")).toBe(false);
     expect(needsShell("npm", "linux")).toBe(false);
+  });
+});
+
+const changelog = `{
+  "releases": [
+    {
+      "version": "0.2.0",
+      "date": "2026-12-01",
+      "items": [
+        { "title": "Uno", "body": "Primero." },
+        { "title": "Dos", "body": "Segundo." }
+      ]
+    },
+    {
+      "version": "0.1.9",
+      "date": "2026-11-20",
+      "items": []
+    }
+  ],
+  "welcome": []
+}
+`;
+
+describe("changelog notes", () => {
+  it("finds the entry of a version", () => {
+    expect(changelogEntry(changelog, "0.2.0")?.items).toHaveLength(2);
+    expect(changelogEntry(changelog, "9.9.9")).toBeNull();
+  });
+
+  it("refuses a release without an entry, or with an empty one", () => {
+    const missing = "src/whatsnew/changelog.json has no entry for v0.2.0.";
+    expect(preflightProblems({ ...ok, changelogEntry: null })).toEqual([missing]);
+    expect(preflightProblems({ ...ok, changelogEntry: { ...entry, items: [] } })).toEqual([missing]);
+  });
+
+  it("writes one line per card", () => {
+    expect(notesFromEntry(changelogEntry(changelog, "0.2.0"))).toBe("- Uno: Primero.\n- Dos: Segundo.");
+  });
+
+  it("stamps the release date on that entry only, keeping the layout", () => {
+    const out = stampChangelogDate(changelog, "0.2.0", "2026-12-24");
+    expect(changelogEntry(out, "0.2.0").date).toBe("2026-12-24");
+    expect(changelogEntry(out, "0.1.9").date).toBe("2026-11-20");
+    expect(out).toBe(changelog.replace('"date": "2026-12-01"', '"date": "2026-12-24"'));
   });
 });

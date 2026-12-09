@@ -50,7 +50,7 @@ export function compareVersions(a, b) {
 
 /**
  * Every reason the release must not start. `facts` are gathered by the caller:
- * { porcelain, ghAuthOk, tagExists, remoteTagExists, currentVersion, keyExists, version }
+ * { porcelain, ghAuthOk, tagExists, remoteTagExists, currentVersion, keyExists, version, changelogEntry }
  */
 export function preflightProblems(facts) {
   const problems = [];
@@ -62,7 +62,27 @@ export function preflightProblems(facts) {
   if (facts.currentVersion && compareVersions(facts.version, facts.currentVersion) <= 0)
     problems.push(`Version ${facts.version} must be higher than the current ${facts.currentVersion}.`);
   if (!facts.keyExists) problems.push("Signing key file not found.");
+  if (!facts.changelogEntry?.items?.length) problems.push(`src/whatsnew/changelog.json has no entry for v${facts.version}.`);
   return problems;
+}
+
+/** The entry of `version` in changelog.json (text or parsed), or null. */
+export function changelogEntry(changelog, version) {
+  const data = typeof changelog === "string" ? JSON.parse(changelog) : changelog;
+  return data.releases?.find((r) => r.version === version) ?? null;
+}
+
+/** Release notes (git tag, GitHub, latest.json): one "- Title: body" line per card. */
+export function notesFromEntry(entry) {
+  return entry.items.map((i) => `- ${i.title}: ${i.body}`).join("\n");
+}
+
+/** Set the date of `version`'s entry, editing only that line of the file. */
+export function stampChangelogDate(text, version, date) {
+  const esc = version.replace(/\./g, "\\.");
+  const re = new RegExp(`("version":\\s*"${esc}",\\s*"date":\\s*")[^"]*(")`);
+  if (!re.test(text)) throw new Error(`changelog.json: no entry for ${version}`);
+  return text.replace(re, `$1${date}$2`);
 }
 
 /** `target_directory` from `cargo metadata --format-version 1 --no-deps` output. */
