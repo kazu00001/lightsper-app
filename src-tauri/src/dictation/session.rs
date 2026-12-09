@@ -361,6 +361,7 @@ pub fn start(app: &AppHandle, kind: Kind) -> AppResult<()> {
     }
     if cfg.engine != "local" {
         crate::net::prewarm(groq::PREWARM_URL);
+        groq::prewarm_encoder();
     }
     if let Some(t) = target {
         paste::remember_focus(&t);
