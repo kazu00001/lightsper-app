@@ -1,6 +1,6 @@
 /* Clipboard panel (400×560, opaque window with the OS shadow).
    Estudio: a walnut console with a recessed search well, a filter strip
-   whose active key carries a lit amber lamp, and list rows that light up
+   whose active filter is a raised key, and list rows that light up
    like the tray menu rows. Theme tokens only; a custom panel color swaps
    the ink and the hardware tokens via .ink-light / .ink-dark so it stays
    readable. Row height is fixed by ROW_H (Row.tsx): keep .cb-row in sync. */
@@ -8,6 +8,8 @@
 .cb-panel {
   /* Amber used as ink (icons, link tiles); darkened on light panel colors. */
   --cb-accent-ink: var(--accent);
+  /* Red used as ink (errors, hovered delete); darkened on light panel colors. */
+  --cb-danger-ink: var(--danger);
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -26,6 +28,7 @@
 }
 .cb-panel.ink-dark {
   --cb-accent-ink: #9a5800;
+  --cb-danger-ink: #b3261e;
   --text: rgba(12, 10, 16, 0.92);
   --text-2: rgba(12, 10, 16, 0.7);
   --text-3: rgba(12, 10, 16, 0.58);
@@ -39,6 +42,11 @@
   --key-hover: rgba(255, 255, 255, 0.55);
   --key-border: rgba(12, 10, 16, 0.2);
   --key-drop: rgba(12, 10, 16, 0.25);
+  /* The key shadows are resolved on :root, so they would keep the theme's
+     drop: redeclare them here to pick up this panel's (softer ambient). */
+  --key-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.09), 0 2px 0 var(--key-drop), 0 4px 10px rgba(12, 10, 16, 0.12);
+  --key-shadow-hover: inset 0 1px 0 rgba(255, 236, 214, 0.12), 0 3px 0 var(--key-drop), 0 6px 14px rgba(12, 10, 16, 0.14);
+  --key-shadow-pressed: inset 0 1px 0 rgba(255, 236, 214, 0.05), 0 0 0 var(--key-drop);
   --panel-border: rgba(12, 10, 16, 0.22);
 }
 .cb-panel.ink-light {
@@ -55,6 +63,10 @@
   --key-hover: rgba(255, 255, 255, 0.16);
   --key-border: rgba(255, 255, 255, 0.2);
   --key-drop: rgba(0, 0, 0, 0.35);
+  /* Redeclared so they use this panel's drop (see .ink-dark). */
+  --key-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.09), 0 2px 0 var(--key-drop), 0 4px 10px rgba(12, 7, 3, 0.3);
+  --key-shadow-hover: inset 0 1px 0 rgba(255, 236, 214, 0.12), 0 3px 0 var(--key-drop), 0 6px 14px rgba(12, 7, 3, 0.32);
+  --key-shadow-pressed: inset 0 1px 0 rgba(255, 236, 214, 0.05), 0 0 0 var(--key-drop);
   --panel-border: rgba(255, 255, 255, 0.14);
 }
 
@@ -155,14 +167,16 @@
 .cb-head > .ct-icon-btn:hover {
   background: var(--key-hover);
   transform: translateY(-1px);
+  /* The lift grows the hard drop by the same pixel, like the shelf key. */
+  box-shadow: var(--key-shadow-hover);
 }
 .cb-head > .ct-icon-btn:active {
   transform: translateY(2px);
   box-shadow: var(--key-shadow-pressed);
 }
 
-/* Filter strip: a recessed track; the active filter is a raised key with
-   its lamp lit. The six filters fit at 400 px; if a wider font or a
+/* Filter strip: a recessed track; the active filter is a raised key.
+   The six filters fit at 400 px; if a wider font or a
    narrower window ever makes them overflow, the inner track scrolls
    sideways with a soft fade on the hidden edge instead of clipping. */
 
@@ -231,15 +245,14 @@
   position: relative;
   flex: 1 0 auto;
   height: 30px;
-  /* Room under the label for the lamp. */
-  padding: 0 6px 3px;
+  padding: 0 6px;
   border: 0;
   border-radius: calc(var(--r-m) - 3px);
   background: transparent;
   color: var(--text-2);
   font: inherit;
   font-size: var(--fs-s);
-  /* Same weight on and off so the strip never shifts when the lamp moves. */
+  /* Same weight on and off so the strip never shifts when the active filter changes. */
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -264,14 +277,6 @@
 }
 .cb-filters button.is-on:active {
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.05);
-}
-
-/* A lamp that lights eases its glow up instead of snapping on. */
-@keyframes cb-lamp-on {
-  from {
-    opacity: 0.25;
-    box-shadow: 0 0 0 0 rgba(255, 181, 71, 0);
-  }
 }
 
 /* Incognito banner: a recessed strip with an amber rim. */
@@ -442,6 +447,7 @@
   font-size: var(--fs-s);
   font-weight: 400;
   white-space: pre;
+  tab-size: 2;
 }
 .cb-row__text b {
   font-weight: 650;
@@ -473,6 +479,36 @@
   color: var(--cb-accent-ink);
   filter: drop-shadow(0 0 4px rgba(255, 181, 71, 0.45));
   animation: cb-fade-in var(--dur) var(--ease-out);
+}
+/* Quick paste with numbers (optional): Ctrl+N's key, a small cap like the
+   footer hints, in the same 26 px slot as the pin. Always the last item,
+   so the numbers form one column whichever row is selected. */
+.cb-row__key {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  /* Sits closer to the action keys than the row's 12 px gap. */
+  margin-left: -6px;
+}
+.cb-row__key kbd {
+  min-width: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--key-border);
+  border-radius: var(--r-xs);
+  background: var(--well);
+  box-shadow: 0 1px 0 var(--key-drop);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
+  text-align: center;
+  color: var(--text-3);
+}
+.cb-row.is-selected .cb-row__key kbd {
+  color: var(--text);
 }
 .cb-row__actions {
   flex: none;
@@ -515,6 +551,7 @@
 }
 .cb-row__actions .ct-icon-btn.is-danger:hover {
   background: var(--danger-soft);
+  color: var(--cb-danger-ink);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent);
 }
 /* Armed delete: a lit red key. */
@@ -684,13 +721,18 @@
   text-align: center;
   color: var(--text);
 }
+/* Errors wrap to two lines (31 px, inside the 40 px footer) so the part
+   that says what to do is not cut off; the title carries anything longer. */
 .cb-error {
   flex: 1;
   min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--danger);
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+  color: var(--cb-danger-ink);
   font-size: var(--fs-s);
   font-weight: 600;
   animation: cb-rise-in var(--dur) var(--ease-out);

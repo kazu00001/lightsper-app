@@ -302,7 +302,9 @@ pub fn list(
         args.push(filter.to_string());
         wh.push(format!("kind = ?{}", args.len()));
     }
+    let mut searched = false;
     for word in fold(query).split_whitespace().take(8) {
+        searched = true;
         args.push(like_escape(word));
         wh.push(format!("search LIKE ?{} ESCAPE '\\'", args.len()));
     }
@@ -311,13 +313,40 @@ pub fn list(
     } else {
         format!("WHERE {}", wh.join(" AND "))
     };
-    // One scan: the total rides along on every row of the page (window
-    // function), instead of a separate COUNT(*) over the same filter.
+    let limit = limit.clamp(1, 500);
+    let count = || -> rusqlite::Result<u32> {
+        conn.query_row(
+            &format!("SELECT COUNT(*) FROM clipboard_items {where_sql}"),
+            rusqlite::params_from_iter(args.iter()),
+            |r| r.get(0),
+        )
+    };
+    if !searched {
+        // Default view and kind filters: the page walks the order index and
+        // stops at LIMIT (a window total would read every row, text
+        // included). A page that is not full already gives the total; only
+        // a full page, or one past the end, needs the count.
+        let sql = format!(
+            "SELECT {} FROM clipboard_items {where_sql} ORDER BY pinned DESC, last_used_at DESC LIMIT {limit} OFFSET {offset}",
+            preview_cols(),
+        );
+        let rows = conn
+            .prepare(&sql)?
+            .query_map(rusqlite::params_from_iter(args.iter()), row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let n = rows.len() as u32;
+        let total = if n < limit && (n > 0 || offset == 0) {
+            offset.saturating_add(n)
+        } else {
+            count()?
+        };
+        return Ok((rows, total));
+    }
+    // A search scans every row anyway: the total rides along on every row
+    // of the page (window function), instead of a second scan for COUNT(*).
     let sql = format!(
-        "SELECT {}, COUNT(*) OVER () FROM clipboard_items {where_sql} ORDER BY pinned DESC, last_used_at DESC LIMIT {} OFFSET {}",
+        "SELECT {}, COUNT(*) OVER () FROM clipboard_items {where_sql} ORDER BY pinned DESC, last_used_at DESC LIMIT {limit} OFFSET {offset}",
         preview_cols(),
-        limit.clamp(1, 500),
-        offset
     );
     let mut st = conn.prepare(&sql)?;
     let mut total: Option<u32> = None;
@@ -330,11 +359,7 @@ pub fn list(
     let total = match total {
         Some(t) => t,
         // An empty page (offset past the end) carries no total: count it.
-        None => conn.query_row(
-            &format!("SELECT COUNT(*) FROM clipboard_items {where_sql}"),
-            rusqlite::params_from_iter(args.iter()),
-            |r| r.get(0),
-        )?,
+        None => count()?,
     };
     Ok((rows, total))
 }
@@ -957,6 +982,45 @@ mod tests {
         let (page, total) = list(&c, "all", "nota", 50, 3).unwrap();
         assert_eq!((page.len(), total), (0, 7), "past the end still reports the total");
         assert_eq!(list(&c, "all", "nada", 0, 3).unwrap(), (vec![], 0));
+    }
+
+    #[test]
+    fn list_without_search_reports_the_real_total() {
+        let c = db();
+        assert_eq!(list(&c, "all", "", 0, 3).unwrap(), (vec![], 0), "empty history");
+        assert_eq!(list(&c, "all", "", 5, 3).unwrap(), (vec![], 0));
+        for i in 0..7 {
+            upsert(&c, &text(&format!("nota {i}")), i).unwrap();
+        }
+        let mut link = text("https://example.com");
+        link.kind = "link".into();
+        link.text_kind = None;
+        upsert(&c, &link, 100).unwrap();
+
+        let page = |f: &str, o: u32, l: u32| {
+            let (rows, total) = list(&c, f, "  ", o, l).unwrap();
+            (rows.len(), total)
+        };
+        // Full page: more rows may follow, so the total is counted.
+        assert_eq!(page("all", 0, 3), (3, 8));
+        assert_eq!(page("all", 5, 3), (3, 8), "a page that ends exactly at the last row");
+        assert_eq!(page("text", 0, 3), (3, 7));
+        // Partial page: the end was reached.
+        assert_eq!(page("all", 6, 3), (2, 8));
+        assert_eq!(page("text", 4, 50), (3, 7));
+        assert_eq!(page("link", 0, 50), (1, 1));
+        assert_eq!(page("image", 0, 50), (0, 0));
+        // Past the end: still the real count, never the offset.
+        assert_eq!(page("all", 50, 3), (0, 8));
+        assert_eq!(page("text", 7, 3), (0, 7));
+        assert_eq!(page("image", 4, 3), (0, 0));
+        // The limit is clamped before deciding whether the page is full.
+        assert_eq!(page("all", 0, 0), (1, 8));
+        assert_eq!(page("all", 0, 10_000), (8, 8));
+        // Same order as with a search.
+        let (rows, _) = list(&c, "all", "", 0, 2).unwrap();
+        assert_eq!(rows[0].text.as_deref(), Some("https://example.com"));
+        assert_eq!(rows[1].text.as_deref(), Some("nota 6"));
     }
 
     #[test]

@@ -34,6 +34,8 @@ interface Props {
   now: number;
   onHover: (index: number, x: number, y: number) => void;
   onAction: (action: RowAction, item: ClipRow) => void;
+  /** 1..9 when quick paste with numbers is on and Ctrl+N pastes this row. */
+  quickKey?: number;
 }
 
 function Tile({ item }: { item: ClipRow }) {
@@ -89,7 +91,9 @@ function Preview({ item }: { item: ClipRow }) {
   if (item.kind === "image" && !item.text) return <span className="cb-row__text">Imagen</span>;
   const text = previewText(item);
   const mono = item.kind === "text" && (item.textKind === "code" || item.textKind === "color");
-  const shown = mono ? text.split("\n").find((l) => l.trim()) ?? text : text;
+  // Code copied from inside a block: start at the content, not the indent
+  // (the row's title keeps the original text).
+  const shown = mono ? (text.split("\n").find((l) => l.trim()) ?? text).trimStart() : text;
   return <span className={`cb-row__text ${mono ? "is-mono" : ""}`}>{shown || " "}</span>;
 }
 
@@ -97,7 +101,7 @@ function stop(e: MouseEvent) {
   e.stopPropagation();
 }
 
-function RowImpl({ item, index, selected, armed, fullText, now, onHover, onAction }: Props) {
+function RowImpl({ item, index, selected, armed, fullText, now, onHover, onAction, quickKey }: Props) {
   const down = useRef<{ x: number; y: number } | null>(null);
   const dragged = useRef(false);
   const isText = item.kind === "text" || item.kind === "link";
@@ -134,6 +138,7 @@ function RowImpl({ item, index, selected, armed, fullText, now, onHover, onActio
       role="option"
       id={`cb-row-${item.id}`}
       aria-selected={selected}
+      aria-keyshortcuts={quickKey ? `Control+${quickKey}` : undefined}
       className={`cb-row ${selected ? "is-selected" : ""} ${item.pinned ? "is-pinned" : ""}`}
       style={{ transform: `translateY(${index * ROW_H}px)` }}
       title={title.length > 1200 ? `${title.slice(0, 1200)}…` : title}
@@ -200,6 +205,13 @@ function RowImpl({ item, index, selected, armed, fullText, now, onHover, onActio
               <IconTrash />
             </IconButton>
           )}
+        </span>
+      )}
+      {/* Last, so the numbers stay in one column while hover moves the
+          selection (the action keys open to their left). */}
+      {quickKey !== undefined && (
+        <span className="cb-row__key" aria-hidden>
+          <kbd>{quickKey}</kbd>
         </span>
       )}
     </div>
