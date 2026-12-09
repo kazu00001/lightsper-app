@@ -349,6 +349,16 @@
   transform-origin: 50% 100%;
   animation: dw-in 160ms var(--ease-out) backwards;
 }
+/* Back to idle: the bubble fades down with the folder instead of blinking
+   away (App removes it after the exit, before Rust hides the window). */
+.dw-bubble[data-leaving] {
+  opacity: 0;
+  transform: translateY(4px) scale(0.98);
+  transition:
+    opacity var(--dur-exit) var(--ease-out),
+    transform var(--dur-exit) var(--ease-out);
+  pointer-events: none;
+}
 .dw-bubble--error {
   border-color: color-mix(in srgb, var(--danger) 45%, var(--panel-border));
 }
