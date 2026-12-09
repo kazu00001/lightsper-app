@@ -203,4 +203,36 @@ describe("numbered steps (S7)", () => {
     expect(texts[0].style.toLowerCase()).toBe("#ffffff");
     expect(texts[1].style.toLowerCase()).not.toBe("#ffffff");
   });
+
+  it("draws 9 and 10 at the same size, and shrinks only a number that does not fit", () => {
+    const sizes: Record<string, number> = {};
+    let font = "";
+    const sizeOf = () => Number(/(\d+)px/.exec(font)![1]);
+    const ctx = {
+      set font(v: string) {
+        font = v;
+      },
+      get font() {
+        return font;
+      },
+      save() {},
+      restore() {},
+      beginPath() {},
+      arc() {},
+      fill() {},
+      stroke() {},
+      fillText(t: string) {
+        sizes[t] = sizeOf();
+      },
+      // Each digit is 0.6 em wide.
+      measureText: (t: string) => ({ width: t.length * 0.6 * sizeOf(), actualBoundingBoxAscent: 10, actualBoundingBoxDescent: 0 }),
+    } as unknown as CanvasRenderingContext2D;
+    const src = { img: null, frame: { x: 0, y: 0, w: 10, h: 10 }, scale: 1 };
+    const s = { ...step("a", 0, 0), r: 13 };
+    for (const n of [9, 10, 100]) drawAnn(ctx, s, src, n);
+    expect(sizes["9"]).toBe(15);
+    expect(sizes["10"]).toBe(15);
+    // 3 digits at 15 px (27 px) overflow the 19.5 px of room: just enough smaller.
+    expect(sizes["100"]).toBe(10);
+  });
 });

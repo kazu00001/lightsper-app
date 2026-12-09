@@ -75,6 +75,18 @@ pub fn bmp_crop(bmp: &Bitmap, r: Rect) -> Vec<u8> {
     out
 }
 
+/// Paint `rects` (px inside `bmp`, clamped to it) opaque white.
+pub fn blank_rects(bmp: &mut Bitmap, rects: &[Rect]) {
+    let full = Rect::new(0, 0, bmp.w as i32, bmp.h as i32);
+    let stride = bmp.w as usize * 4;
+    for r in rects.iter().filter_map(|r| r.intersect(&full)) {
+        for row in r.y as usize..(r.y + r.h) as usize {
+            let start = row * stride + r.x as usize * 4;
+            bmp.bgra[start..start + r.w as usize * 4].fill(255);
+        }
+    }
+}
+
 pub fn default_file_name(stamp: &str) -> String {
     format!("Captura {stamp}.png")
 }
@@ -205,6 +217,19 @@ mod tests {
         // Out-of-bounds rects are clamped.
         let edge = bmp_crop(&bmp, Rect::new(3, 2, 5, 5));
         assert_eq!(edge, bmp.crop(3, 2, 1, 1).encode_bmp());
+    }
+
+    #[test]
+    fn blanks_masked_areas_clamped_to_the_bitmap() {
+        let mut bmp = Bitmap { w: 4, h: 3, bgra: vec![0; 48] };
+        blank_rects(&mut bmp, &[Rect::new(1, 1, 2, 1), Rect::new(3, 2, 9, 9), Rect::new(-5, -5, 2, 2)]);
+        let white = |x: usize, y: usize| bmp.bgra[(y * 4 + x) * 4..(y * 4 + x) * 4 + 4].iter().all(|b| *b == 255);
+        let blanked: Vec<(usize, usize)> = (0..3).flat_map(|y| (0..4).map(move |x| (x, y))).filter(|&(x, y)| white(x, y)).collect();
+        assert_eq!(blanked, vec![(1, 1), (2, 1), (3, 2)]);
+        // No rects: untouched.
+        let mut same = Bitmap { w: 2, h: 2, bgra: vec![7; 16] };
+        blank_rects(&mut same, &[]);
+        assert_eq!(same.bgra, vec![7; 16]);
     }
 
     #[test]

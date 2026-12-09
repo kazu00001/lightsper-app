@@ -55,15 +55,17 @@
 }
 
 /* Window detection (optional): the window under the mouse, lit like a
-   selection, with a border a click away from becoming one. */
+   selection, with a border a click away from becoming one. Same 1px line and
+   ink ring as .cap-sel (so the click does not change it), kept inside the
+   edge so a window clipped by the monitor still shows it. */
 .cap-win {
   position: absolute;
   left: 0;
   top: 0;
   pointer-events: none;
-  box-shadow: 0 0 0 100000px var(--cap-dim);
-  outline: 2px solid var(--cap-sel);
-  outline-offset: -2px;
+  box-shadow: 0 0 0 100000px var(--cap-dim), inset 0 0 0 3px var(--cap-ink);
+  outline: 1px solid var(--cap-sel);
+  outline-offset: -1px;
 }
 
 .cap-sel {

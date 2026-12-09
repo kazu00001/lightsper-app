@@ -54,8 +54,10 @@ export const captureApi = {
   outputPixels: (body: Uint8Array, gen: number, action: OutputAction, w: number, h: number, keyMs: number) =>
     callBin<OutputResult>("capture", "outputPixels", body, { gen, action, w, h, keyMs }),
   /** Optional "Copiar texto" (S5): read the selection's text offline and copy
-   *  it; "done" closes the capture, "empty" leaves it open. `rect` in image px. */
-  ocr: (gen: number, monitor: number, rect: Rect) => call<{ status: "done" | "empty" }>("capture", "ocr", { gen, monitor, rect }),
+   *  it; "done" closes the capture, "empty" leaves it open. `rect` in image px;
+   *  `masks` (same space) are areas hidden with Difuminar, left out of the read. */
+  ocr: (gen: number, monitor: number, rect: Rect, masks: Rect[] = []) =>
+    call<{ status: "done" | "empty" }>("capture", "ocr", { gen, monitor, rect, masks }),
   /** Video picker result. `rect` in physical px relative to the monitor. */
   pickVideo: (gen: number, monitor: number, rect: Rect | null, fullScreen: boolean) =>
     call<boolean>("capture", "pickVideo", { gen, monitor, rect, fullScreen }),
