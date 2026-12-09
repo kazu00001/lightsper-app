@@ -80,7 +80,8 @@ beforeEach(async () => {
     const { w, h } = barSize(this);
     return { x: 0, y: 0, left: 0, top: 0, width: w, height: h, right: w, bottom: h, toJSON() {} } as DOMRect;
   };
-  HTMLImageElement.prototype.decode = () => Promise.resolve();
+  // Decoding finishes after the session has rendered, as in the app.
+  HTMLImageElement.prototype.decode = () => new Promise((r) => setTimeout(r, 0));
   HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElement.prototype.getContext;
   Element.prototype.setPointerCapture = () => {};
   const { CaptureApp } = await import("./CaptureApp");
@@ -113,6 +114,7 @@ const SESSION: Begin = {
 
 async function begin(patch: Partial<Begin> = {}) {
   await act(async () => listeners.get("capture:begin")!({ ...SESSION, ...patch }));
+  await act(() => new Promise((r) => setTimeout(r, 0)));
 }
 
 const capRoot = () => host.querySelector<HTMLElement>(".cap-root")!;
@@ -137,6 +139,25 @@ async function drag(from: Element, a: { x: number; y: number }, b: { x: number; 
 }
 
 describe("selection drag", () => {
+  it("puts the new selection on screen within the animation frame that applied it", async () => {
+    await begin();
+    await act(async () => void pointer(capRoot(), "pointerdown", 100, 100));
+    await act(async () => void pointer(capRoot(), "pointermove", 400, 300));
+    // The frame callback runs outside any React batch, like a real rAF.
+    const env = globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean };
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    let sel: HTMLElement | null;
+    try {
+      runFrames();
+      sel = host.querySelector<HTMLElement>(".cap-sel");
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    expect(sel?.style.width).toBe("300px");
+    expect(sel?.style.height).toBe("200px");
+    await act(async () => void pointer(capRoot(), "pointerup", 400, 300));
+  });
+
   it("does not re-render the toolbars while the selection moves", async () => {
     await begin();
     await drag(capRoot(), { x: 100, y: 100 }, { x: 600, y: 500 });
