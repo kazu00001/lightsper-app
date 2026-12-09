@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { blockJitter, blurBlockSize, annBounds, arrowHead, hitAnn, polygonPoints, translateAnn, type Ann } from "./shapes";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { blockJitter, blurBlockSize, annBounds, arrowHead, drawAnn, hitAnn, polygonPoints, translateAnn, type Ann } from "./shapes";
 
 describe("blur", () => {
   it("uses blocks far larger than the old 9 px", () => {
@@ -14,6 +14,66 @@ describe("blur", () => {
       expect(blockJitter(i, i * 3)).toBe(j);
     }
     expect(new Set(Array.from({ length: 20 }, (_, i) => blockJitter(i, 0))).size).toBeGreaterThan(10);
+  });
+});
+
+describe("blur noise", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Draw a 100×50 blur (6×3 blocks at scale 1) into a recording context. */
+  function drawBlur(baseAlpha = 1) {
+    // The block-average scratch canvas: jsdom has no 2D context.
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage() {} } as unknown as CanvasRenderingContext2D);
+    const styleSets: string[] = [];
+    const fills: { style: string; alpha: number; x: number; y: number }[] = [];
+    let style = "#000";
+    const ctx = {
+      globalAlpha: baseAlpha,
+      get fillStyle() {
+        return style;
+      },
+      set fillStyle(v: string) {
+        style = v;
+        styleSets.push(v);
+      },
+      save() {},
+      restore() {},
+      drawImage() {},
+      fillRect(x: number, y: number) {
+        fills.push({ style, alpha: ctx.globalAlpha, x, y });
+      },
+    };
+    const box = { x: 0, y: 0, w: 100, h: 50 };
+    drawAnn(ctx as unknown as CanvasRenderingContext2D, { id: "b", kind: "blur", box }, { img: {} as CanvasImageSource, frame: box, scale: 1 });
+    return { styleSets, fills };
+  }
+
+  /** White or black, and its total opacity, whatever form the style takes. */
+  function ink(style: string, alpha: number): { white: boolean; a: number } {
+    const m = /^rgba\((\d+),(\d+),(\d+),([\d.e-]+)\)$/.exec(style.replace(/\s/g, ""));
+    if (m) return { white: m[1] === "255", a: alpha * Number(m[4]) };
+    return { white: /^#f{3}(f{3})?$/i.test(style), a: alpha };
+  }
+
+  it("brightens or darkens each block by its jitter", () => {
+    const { fills } = drawBlur(0.5);
+    expect(fills).toHaveLength(18);
+    fills.forEach((f, i) => {
+      const j = blockJitter(i % 6, Math.floor(i / 6));
+      const got = ink(f.style, f.alpha);
+      if (j !== 0) expect(got.white).toBe(j > 0);
+      expect(got.a).toBeCloseTo(0.5 * Math.abs(j) * 0.16, 9);
+    });
+  });
+
+  it("changes the fill color only when the jitter changes sign", () => {
+    const { styleSets } = drawBlur();
+    let changes = 0;
+    for (let i = 1; i < 18; i++) {
+      if (blockJitter(i % 6, Math.floor(i / 6)) >= 0 !== blockJitter((i - 1) % 6, Math.floor((i - 1) / 6)) >= 0) changes++;
+    }
+    expect(styleSets.length).toBeLessThanOrEqual(changes + 1);
+    expect(styleSets.length).toBeLessThan(18);
   });
 });
 
