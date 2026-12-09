@@ -254,8 +254,9 @@ export function TrayMenu() {
         <BigButton
           {...bind("dictation")}
           lit={dictating}
-          // "Transcribiendo…" does not fit the key: the spinner says it and
-          // the status pill names it.
+          // "Transcribiendo…" does not fit the key: the spinner says it, the
+          // status pill names it, and `busy` tells screen readers.
+          busy={transcribing}
           icon={transcribing ? <Spinner size={20} /> : <Mic size={20} />}
           label={dictating ? "Terminar dictado" : "Dictado"}
           accel={hk.dictation}
@@ -313,17 +314,25 @@ interface Bound {
 
 function BigButton({
   lit,
+  busy,
   tone,
   icon,
   label,
   accel,
   className,
   ...rest
-}: Bound & { lit?: boolean; tone?: "video"; icon: ReactNode; label: string; accel: string }) {
+}: Bound & { lit?: boolean; busy?: boolean; tone?: "video"; icon: ReactNode; label: string; accel: string }) {
   return (
-    <button type="button" {...rest} className={`tray-big ${lit ? "is-lit" : ""} ${tone === "video" ? "tray-big--video" : ""} ${className}`}>
+    <button
+      type="button"
+      {...rest}
+      aria-busy={busy || undefined}
+      className={`tray-big ${lit ? "is-lit" : ""} ${tone === "video" ? "tray-big--video" : ""} ${className}`}
+    >
       <span className="tray-big__icon">{icon}</span>
       <span className="tray-big__label">{label}</span>
+      {/* Absolute (sr-only), so it takes no place in the key's flex column. */}
+      {busy && <span className="sr-only">, transcribiendo</span>}
       <Keycaps accel={accel} size="s" />
     </button>
   );
