@@ -20,6 +20,11 @@ pub struct Manifest {
     pub segments: Vec<String>,
 }
 
+/// File name of segment `index` inside the work folder.
+pub fn segment_name(index: u32) -> String {
+    format!("seg_{index:03}.mp4")
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingVideo {
@@ -39,6 +44,17 @@ impl Manifest {
 
     pub fn load(dir: &Path) -> Option<Manifest> {
         serde_json::from_slice(&std::fs::read(dir.join(FILE)).ok()?).ok()
+    }
+
+    /// Record a segment once it produced its first frame. A segment that was
+    /// started but never got a frame holds only an MP4 header and would break
+    /// the join in crash recovery, so it must not be listed. Idempotent.
+    pub fn note_started(&mut self, name: String) -> bool {
+        if self.segments.contains(&name) {
+            return false;
+        }
+        self.segments.push(name);
+        true
     }
 
     /// Existing, non-empty segment files in order.
@@ -143,6 +159,16 @@ mod tests {
                 size_bytes: 20
             }
         );
+    }
+
+    #[test]
+    fn only_segments_with_a_frame_are_listed() {
+        let mut man = m("x", 1, &[]);
+        assert!(man.note_started(segment_name(0)));
+        assert!(!man.note_started(segment_name(0)));
+        // seg_001 never produced a frame: never noted, never recovered.
+        assert!(man.note_started(segment_name(2)));
+        assert_eq!(man.segments, vec!["seg_000.mp4", "seg_002.mp4"]);
     }
 
     #[test]

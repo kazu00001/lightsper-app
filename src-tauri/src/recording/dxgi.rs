@@ -31,6 +31,16 @@ pub fn find_output<'a>(outputs: &'a [DxgiOutput], monitor_id: &str) -> Option<&'
         .find(|o| o.device_name.eq_ignore_ascii_case(monitor_id))
 }
 
+/// The cached outputs still describe the desktop: every monitor has an output
+/// with the same GDI name AND the same rectangle (rearranging or changing the
+/// resolution keeps the names but moves the rects, which would shift the
+/// region ddagrab captures).
+pub fn cache_is_current(outputs: &[DxgiOutput], monitors: &[(String, Rect)]) -> bool {
+    monitors
+        .iter()
+        .all(|(id, rect)| find_output(outputs, id).is_some_and(|o| o.rect == *rect))
+}
+
 /// Every output attached to the desktop, across all adapters.
 #[cfg(windows)]
 pub fn enumerate() -> Vec<DxgiOutput> {
@@ -102,6 +112,19 @@ mod tests {
         let outs = [o(0, 0, r"\\.\DISPLAY1"), o(1, 0, r"\\.\DISPLAY2")];
         let f = find_output(&outs, r"\\.\DISPLAY2").unwrap();
         assert_eq!((f.adapter, f.output), (1, 0));
+    }
+
+    #[test]
+    fn cache_goes_stale_when_a_monitor_moves_or_resizes() {
+        let outs = [o(0, 0, r"\\.\DISPLAY1")];
+        let same = (r"\\.\DISPLAY1".to_string(), Rect::new(0, 0, 1920, 1080));
+        assert!(cache_is_current(&outs, &[same]));
+        let moved = (r"\\.\DISPLAY1".to_string(), Rect::new(1920, 0, 1920, 1080));
+        assert!(!cache_is_current(&outs, &[moved]));
+        let resized = (r"\\.\DISPLAY1".to_string(), Rect::new(0, 0, 2560, 1440));
+        assert!(!cache_is_current(&outs, &[resized]));
+        let missing = (r"\\.\DISPLAY2".to_string(), Rect::new(0, 0, 1920, 1080));
+        assert!(!cache_is_current(&outs, &[missing]));
     }
 
     #[test]

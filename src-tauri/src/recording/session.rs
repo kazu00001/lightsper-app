@@ -13,7 +13,7 @@ use tauri::{AppHandle, Emitter};
 use super::args::Profile;
 use super::audio::{self, Kind, WavTee};
 use super::logic::{clamp_area, EscDetector, EscOutcome, ESC_WINDOW_MS};
-use super::manifest::Manifest;
+use super::manifest::{segment_name, Manifest};
 use super::proc::Priority;
 use super::segment::{self, Event, Out, Outcome, Segment, Spec};
 use super::{dxgi, finish, tools, ui, StartTarget};
@@ -76,6 +76,12 @@ pub(super) struct Session {
     pub first_frame_logged: bool,
     /// Segment indexes that produced at least one frame.
     pub started: Vec<u32>,
+    /// Encoder for the next segments: the probed one until it fails in this
+    /// session; later segments then keep the one that worked.
+    pub encoder: super::encoder::Encoder,
+    /// Segments before the encoder switch used another encoder.
+    pub mixed_encoders: bool,
+    pub audio_warned: Arc<std::sync::atomic::AtomicBool>,
 }
 
 pub(super) static REC: Mutex<Option<Session>> = Mutex::new(None);
@@ -145,10 +151,7 @@ impl Session {
     /// Start the next segment with the current area.
     fn begin_segment(&mut self) -> Result<(), String> {
         let tools = tools::get().ok_or("El grabador de video todavía no está listo.")?;
-        let name = format!("seg_{:03}.mp4", self.seg_index);
-        let path = self.dir.join(&name);
-        self.manifest.segments.push(name);
-        let _ = self.manifest.save(&self.dir);
+        let path = self.dir.join(segment_name(self.seg_index));
         let rect = self.rect.even();
         let attempts = segment::attempts_with(
             self.dda,
@@ -157,9 +160,11 @@ impl Session {
             self.out_size,
             self.fps,
             self.cursor,
-            tools.encoder,
+            self.encoder,
             self.prefer_gdi,
         );
+        let app_err = self.app.clone();
+        let warned = self.audio_warned.clone();
         let spec = Spec {
             ffmpeg: tools.ffmpeg.clone(),
             attempts: attempts.clone(),
@@ -168,11 +173,20 @@ impl Session {
             priority: Priority::Normal,
             out: Out::Fmp4(path),
             mic_tee: self.mic_tee.clone(),
+            on_audio_error: Some(Arc::new(move |kind, why| {
+                log::warn!("recording audio {kind:?} unavailable: {why}");
+                if !warned.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    crate::toast::error(
+                        &app_err,
+                        "No se pudo usar el micrófono o el sonido del sistema. El video queda sin ese audio.",
+                    );
+                }
+            })),
         };
         let id = self.id.clone();
         let index = self.seg_index;
         let app = self.app.clone();
-        let probed = tools.encoder;
+        let probed = self.encoder;
         self.current = Some(Segment::start(spec, move |ev| {
             on_segment_event(&app, &id, index, &attempts, probed, ev)
         }));
@@ -202,13 +216,25 @@ fn on_segment_event(
             if let Some(a) = attempts.get(attempt) {
                 if attempt > 0 {
                     s.prefer_gdi = matches!(a.video.grabber, super::args::Grabber::Gdi);
-                    if a.encoder != probed {
-                        tools::demote_encoder(app, probed);
+                    if a.encoder != probed && !a.encoder.is_hardware() {
+                        // Per session: a transient GPU failure must not move
+                        // every future recording to the CPU encoder.
+                        log::warn!(
+                            "encoder {} failed in this recording; using {}",
+                            probed.name(),
+                            a.encoder.name()
+                        );
+                        s.mixed_encoders |= !s.started.is_empty();
+                        s.encoder = a.encoder;
                     }
                 }
             }
             s.seg_started = Some(at);
             s.started.push(index);
+            // Only now does the segment count for crash recovery.
+            if s.manifest.note_started(segment_name(index)) {
+                let _ = s.manifest.save(&s.dir);
+            }
             if s.phase == Phase::Starting {
                 s.phase = Phase::Recording;
             }
@@ -370,6 +396,9 @@ pub fn start_with(app: &AppHandle, target: StartTarget) {
         requested_at: t0,
         first_frame_logged: false,
         started: Vec::new(),
+        encoder: tools::get().map(|t| t.encoder).unwrap_or(super::encoder::Encoder::X264),
+        mixed_encoders: false,
+        audio_warned: Arc::new(std::sync::atomic::AtomicBool::new(false)),
     };
     if let Err(e) = sess.begin_segment() {
         crate::toast::error(app, &e);
@@ -377,7 +406,20 @@ pub fn start_with(app: &AppHandle, target: StartTarget) {
         return;
     }
     let state = sess.state();
-    *REC.lock() = Some(sess);
+    {
+        // Reserve the slot under the lock: two concurrent starts must not
+        // both keep a capturing ffmpeg.
+        let mut g = REC.lock();
+        if g.is_some() {
+            drop(g);
+            log::warn!("recording: another session started first; discarding this one");
+            let dir = sess.dir.clone();
+            drop(sess); // Segment::drop stops its ffmpeg
+            let _ = std::fs::remove_dir_all(dir);
+            return;
+        }
+        *g = Some(sess);
+    }
     let _ = app.emit(EVENT_STATE, state);
     ui::show(app, &monitor, rect, target.full_screen);
     crate::status::set_video(app, true);
@@ -525,39 +567,51 @@ fn install_escape(app: &AppHandle) {
             if ev.vk != 0x1B {
                 return false;
             }
-            let outcome = {
-                let mut g = REC.lock();
-                match g.as_mut() {
-                    Some(s)
-                        if matches!(
-                            s.phase,
-                            Phase::Recording | Phase::Paused | Phase::Starting
-                        ) =>
-                    {
-                        s.esc.key(ev.down, now_ms())
-                    }
-                    _ => EscOutcome::Ignored,
-                }
-            };
-            match outcome {
-                EscOutcome::Stop => {
-                    let app = app.clone();
-                    std::thread::spawn(move || stop(&app));
-                }
-                EscOutcome::Armed => {
+            // Never wait on the recording lock inside the keyboard hook: a
+            // slow hook makes Windows drop it silently. Busy lock → handle
+            // the key on a worker instead.
+            let (down, at) = (ev.down, now_ms());
+            match REC.try_lock() {
+                Some(mut g) => dispatch_esc(&app, esc_outcome(g.as_mut(), down, at)),
+                None => {
                     let app = app.clone();
                     std::thread::spawn(move || {
-                        emit_now(&app);
-                        std::thread::sleep(Duration::from_millis(ESC_WINDOW_MS + 20));
-                        emit_now(&app);
+                        let o = esc_outcome(REC.lock().as_mut(), down, at);
+                        dispatch_esc(&app, o);
                     });
                 }
-                EscOutcome::Ignored => {}
             }
             // Never swallow Escape: other apps still get it.
             false
         })),
     );
+}
+
+fn esc_outcome(s: Option<&mut Session>, down: bool, at: u64) -> EscOutcome {
+    match s {
+        Some(s) if matches!(s.phase, Phase::Recording | Phase::Paused | Phase::Starting) => {
+            s.esc.key(down, at)
+        }
+        _ => EscOutcome::Ignored,
+    }
+}
+
+fn dispatch_esc(app: &AppHandle, outcome: EscOutcome) {
+    match outcome {
+        EscOutcome::Stop => {
+            let app = app.clone();
+            std::thread::spawn(move || stop(&app));
+        }
+        EscOutcome::Armed => {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                emit_now(&app);
+                std::thread::sleep(Duration::from_millis(ESC_WINDOW_MS + 20));
+                emit_now(&app);
+            });
+        }
+        EscOutcome::Ignored => {}
+    }
 }
 
 fn remove_escape() {
@@ -582,6 +636,8 @@ pub(super) struct Finished {
     /// Segments that produced frames (a segment stopped before its first
     /// frame holds only an MP4 header and would break the join).
     pub segments: Vec<PathBuf>,
+    /// Segments were encoded by different encoders: join with a re-encode.
+    pub reencode: bool,
     pub out_size: (u32, u32),
     pub duration_ms: u64,
     pub has_audio: bool,
@@ -610,12 +666,9 @@ fn take_for_finish(
         id: s.id.clone(),
         dir: s.dir.clone(),
         manifest: s.manifest.clone(),
-        segments: s
-            .started
-            .iter()
-            .filter_map(|i| s.manifest.segments.get(*i as usize))
-            .map(|n| s.dir.join(n))
-            .collect(),
+        // The manifest lists exactly the segments that produced a frame.
+        segments: s.manifest.segments.iter().map(|n| s.dir.join(n)).collect(),
+        reencode: s.mixed_encoders,
         out_size: s.out_size,
         duration_ms: s.accumulated_ms,
         has_audio: !s.audio.is_empty(),
@@ -664,8 +717,15 @@ pub fn stop(app: &AppHandle) {
                 t0.elapsed().as_millis()
             );
             let id = f.id.clone();
-            finish::finalize_recording(&app, f, t0);
-            clear(&app, &id);
+            let mut released = false;
+            let mut release = || {
+                if !released {
+                    released = true;
+                    clear(&app, &id);
+                }
+            };
+            finish::finalize_recording(&app, f, t0, &mut release);
+            release();
         })
         .ok();
 }
@@ -680,6 +740,7 @@ fn cancel_inner(app: &AppHandle, notify: bool) {
         return;
     };
     let app = app.clone();
+    log::info!("recording cancelled (notify={notify}); discarding {}", f.id);
     std::thread::spawn(move || {
         wait_segments(closing, current);
         if let Some(t) = &f.mic_tee {
@@ -695,5 +756,8 @@ fn cancel_inner(app: &AppHandle, notify: bool) {
 
 /// Delete leftover partial files of a session dir (used by recover/discard).
 pub fn remove_dir(dir: &Path) {
-    let _ = std::fs::remove_dir_all(dir);
+    log::info!("discarding pending recording {}", dir.display());
+    if let Err(e) = std::fs::remove_dir_all(dir) {
+        log::warn!("discard {}: {e}", dir.display());
+    }
 }

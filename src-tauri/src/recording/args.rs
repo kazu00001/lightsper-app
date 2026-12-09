@@ -343,6 +343,12 @@ pub fn concat_list(files: &[impl AsRef<Path>]) -> String {
 
 /// Join segments without re-encoding.
 pub fn concat_args(list: &Path, out: &Path) -> Vec<String> {
+    concat_args_with(list, out, false)
+}
+
+/// Join segments; `reencode` = they were encoded with different encoders, so
+/// a stream copy could produce a broken part after the switch.
+pub fn concat_args_with(list: &Path, out: &Path, reencode: bool) -> Vec<String> {
     let mut a: Vec<String> = [
         "-y",
         "-hide_banner",
@@ -357,7 +363,17 @@ pub fn concat_args(list: &Path, out: &Path) -> Vec<String> {
     .map(String::from)
     .to_vec();
     a.push(path(list));
-    a.extend(["-map", "0", "-c", "copy"].map(String::from));
+    if reencode {
+        a.extend(
+            [
+                "-map", "0", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt",
+                "yuv420p", "-c:a", "aac",
+            ]
+            .map(String::from),
+        );
+    } else {
+        a.extend(["-map", "0", "-c", "copy"].map(String::from));
+    }
     a.push(path(out));
     a
 }
@@ -596,6 +612,12 @@ mod tests {
             l,
             "ffconcat version 1.0\nfile 'C:/a b/seg_000.mp4'\nfile 'C:/it'\\''s/seg_001.mp4'\n"
         );
+    }
+
+    #[test]
+    fn mixed_encoders_join_by_reencoding() {
+        let j = joined(&concat_args_with(Path::new("l.txt"), Path::new("o.mp4"), true));
+        assert!(j.contains("-c:v libx264") && j.contains("-c:a aac") && !j.contains("-c copy"));
     }
 
     #[test]

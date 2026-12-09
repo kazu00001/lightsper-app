@@ -22,8 +22,8 @@ pub const EVENT_TOOLS: &str = "recording:tools";
 const PINNED_URL: &str =
     "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip";
 const PINNED_SHA256: &str = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd";
-/// Fallback: the always-current release build, checked against its published `.sha256`.
-const FALLBACK_URL: &str = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
+// No fallback host: a checksum fetched from the same server as the archive
+// proves nothing, so only the pinned URL + pinned SHA-256 is accepted.
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -223,37 +223,6 @@ fn probe_encoder(ffmpeg: &Path, cache: &Path) -> Encoder {
     enc
 }
 
-/// A GPU encoder failed at runtime: use the CPU encoder from now on (and
-/// remember it until ffmpeg changes).
-pub fn demote_encoder(app: &AppHandle, failed: Encoder) {
-    let next = failed
-        .runtime_chain()
-        .get(1)
-        .copied()
-        .unwrap_or(Encoder::X264);
-    let mut changed = false;
-    if let Some(t) = STATE.lock().tools.as_mut() {
-        if t.encoder == failed {
-            t.encoder = next;
-            changed = true;
-            let cache = dir(app).join("encoder.json");
-            let _ = std::fs::write(
-                cache,
-                serde_json::json!({ "ffmpeg": fingerprint(&t.ffmpeg), "encoder": next.name() })
-                    .to_string(),
-            );
-        }
-    }
-    if changed {
-        log::warn!(
-            "encoder {} failed at runtime; using {}",
-            failed.name(),
-            next.name()
-        );
-        set(app, |s| s.encoder = Some(next.name().into()));
-    }
-}
-
 /// Retry from the UI ("Reintentar").
 pub fn install(app: &AppHandle) {
     if get().is_none() {
@@ -264,53 +233,10 @@ pub fn install(app: &AppHandle) {
 // --------------------------------------------------------------- download ----
 
 async fn download(app: &AppHandle) -> Result<(), String> {
-    let mut last_err = String::new();
-    for (url, sha) in [
-        (PINNED_URL, Some(PINNED_SHA256.to_string())),
-        (FALLBACK_URL, None),
-    ] {
-        let sha = match sha {
-            Some(s) => s,
-            None => match fetch_sha(&format!("{url}.sha256")).await {
-                Ok(s) => s,
-                Err(e) => {
-                    last_err = e;
-                    continue;
-                }
-            },
-        };
-        match download_one(app, url, &sha).await {
-            Ok(()) => return Ok(()),
-            Err(e) => {
-                log::warn!("ffmpeg download from {url} failed: {e}");
-                last_err = e;
-            }
-        }
-    }
-    Err(format!("No se pudo descargar el grabador de video. Revisá tu conexión y tocá Reintentar. ({last_err})"))
-}
-
-async fn fetch_sha(url: &str) -> Result<String, String> {
-    let body = crate::net::client()
-        .get(url)
-        .timeout(Duration::from_secs(15))
-        .send()
-        .await
-        .and_then(|r| r.error_for_status())
-        .map_err(|e| e.to_string())?
-        .text()
-        .await
-        .map_err(|e| e.to_string())?;
-    let h = body
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    if h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()) {
-        Ok(h)
-    } else {
-        Err("checksum inválido".into())
-    }
+    download_one(app, PINNED_URL, PINNED_SHA256).await.map_err(|e| {
+        log::warn!("ffmpeg download from {PINNED_URL} failed: {e}");
+        format!("No se pudo descargar el grabador de video. Revisá tu conexión y tocá Reintentar. ({e})")
+    })
 }
 
 async fn download_one(app: &AppHandle, url: &str, sha: &str) -> Result<(), String> {
