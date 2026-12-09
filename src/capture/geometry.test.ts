@@ -9,7 +9,10 @@ import {
   normRect,
   resizeRect,
   sizeLabelPos,
+  tipAlign,
   toImagePx,
+  fromImagePx,
+  windowAt,
   type Rect,
   type Size,
 } from "./geometry";
@@ -143,6 +146,21 @@ describe("fitImage", () => {
     expect(f.frame.x).toBe(50);
     expect(f.scale).toBeCloseTo(4000 / 900, 6);
   });
+  it("keeps one image pixel per device pixel at a fractional scale", () => {
+    // 1000 px at 175 %: 571.43 CSS px; rounding to 571 would paint 999 device px.
+    const f = fitImage({ w: 1000, h: 600 }, { w: 1097, h: 617 }, 1.75, { x: 48, top: 64, bottom: 96 });
+    expect(f.frame.w * 1.75).toBeCloseTo(1000, 6);
+    expect(f.frame.h * 1.75).toBeCloseTo(600, 6);
+    expect(f.scale).toBeCloseTo(1.75, 6);
+    // The origin sits on a device pixel.
+    expect(f.frame.x * 1.75).toBeCloseTo(Math.round(f.frame.x * 1.75), 6);
+    expect(f.frame.y * 1.75).toBeCloseTo(Math.round(f.frame.y * 1.75), 6);
+  });
+  it("snaps a scaled-down image to device pixels at a fractional scale", () => {
+    const f = fitImage({ w: 4000, h: 2000 }, { w: 1097, h: 617 }, 1.25, { x: 48, top: 64, bottom: 96 });
+    for (const v of [f.frame.x, f.frame.y, f.frame.w, f.frame.h]) expect(v * 1.25).toBeCloseTo(Math.round(v * 1.25), 6);
+    expect(f.frame.w).toBeLessThanOrEqual(1097 - 96);
+  });
 });
 
 describe("selection geometry", () => {
@@ -218,5 +236,40 @@ describe("screenFrame", () => {
   it("stretches to the window when the image does not match this monitor", () => {
     // e.g. the monitor's scale changed after the screen was frozen.
     expect(screenFrame({ w: 3840, h: 2160 }, { w: 1920, h: 1080 }, 1)).toEqual({ frame: { x: 0, y: 0, w: 1920, h: 1080 }, scale: 2 });
+  });
+});
+
+describe("tipAlign", () => {
+  const BAR = { w: 220, h: 44 };
+  it("anchors the end tooltips of a bar near the right edge", () => {
+    expect(tipAlign({ x: SCREEN.w - 8 - BAR.w, y: 500 }, BAR, SCREEN)).toBe("end");
+  });
+  it("anchors the start tooltips of a bar near the left edge", () => {
+    expect(tipAlign({ x: 8, y: 500 }, BAR, SCREEN)).toBe("start");
+  });
+  it("keeps centered tooltips away from the edges or before the bar is placed", () => {
+    expect(tipAlign({ x: 800, y: 500 }, BAR, SCREEN)).toBeUndefined();
+    expect(tipAlign(undefined, BAR, SCREEN)).toBeUndefined();
+  });
+});
+
+describe("window detection (S4)", () => {
+  it("maps image pixels back to CSS px and survives the round trip at a fractional zoom", () => {
+    const frame = { x: 0, y: 0, w: 1745.4545, h: 981.8182 };
+    const r = { x: 100, y: 40, w: 800, h: 600 };
+    const css = fromImagePx(r, frame, 1.1);
+    expect(css.x).toBeCloseTo(90.909, 2);
+    expect(toImagePx(css, frame, 1.1)).toEqual(r);
+  });
+
+  it("picks the topmost window under the pointer (the list is front to back)", () => {
+    const wins: Rect[] = [
+      { x: 100, y: 100, w: 200, h: 200 },
+      { x: 0, y: 0, w: 800, h: 600 },
+    ];
+    expect(windowAt(wins, { x: 150, y: 150 })).toEqual(wins[0]);
+    expect(windowAt(wins, { x: 500, y: 500 })).toEqual(wins[1]);
+    expect(windowAt(wins, { x: 900, y: 700 })).toBeNull();
+    expect(windowAt([], { x: 1, y: 1 })).toBeNull();
   });
 });

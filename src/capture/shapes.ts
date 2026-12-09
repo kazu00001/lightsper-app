@@ -12,7 +12,10 @@ export type Ann =
   | { id: string; kind: "line" | "arrow"; color: string; stroke: number; a: Point; b: Point }
   | { id: string; kind: ShapeKind; color: string; stroke: number; box: Rect }
   | { id: string; kind: "text"; color: string; size: number; at: Point; text: string; w: number; h: number }
-  | { id: string; kind: "blur"; box: Rect };
+  | { id: string; kind: "blur"; box: Rect }
+  /** Numbered step (S7): a filled circle of radius `r` centered on `at`. Its
+   *  number is its place among the steps (see stepNumbers), not stored. */
+  | { id: string; kind: "step"; color: string; r: number; at: Point };
 
 export const SHAPE_KINDS: ShapeKind[] = ["rect", "ellipse", "triangle", "rhombus", "hexagon", "star"];
 
@@ -131,6 +134,8 @@ export function hitAnn(ann: Ann, p: Point, tol: number): boolean {
       return inBox(p, { x: ann.at.x - tol, y: ann.at.y - tol, w: ann.w + 2 * tol, h: ann.h + 2 * tol });
     case "blur":
       return inBox(p, ann.box);
+    case "step":
+      return Math.hypot(p.x - ann.at.x, p.y - ann.at.y) <= ann.r + tol;
   }
 }
 
@@ -144,6 +149,7 @@ export function translateAnn(ann: Ann, dx: number, dy: number): Ann {
     case "arrow":
       return { ...ann, a: mv(ann.a), b: mv(ann.b) };
     case "text":
+    case "step":
       return { ...ann, at: mv(ann.at) };
     default:
       return { ...ann, box: { ...ann.box, x: ann.box.x + dx, y: ann.box.y + dy } };
@@ -167,6 +173,8 @@ export function annBounds(ann: Ann): Rect {
       return fromPts([ann.a, ann.b], ann.stroke * 2);
     case "text":
       return { x: ann.at.x, y: ann.at.y, w: ann.w, h: ann.h };
+    case "step":
+      return { x: ann.at.x - ann.r, y: ann.at.y - ann.r, w: ann.r * 2, h: ann.r * 2 };
     default:
       return ann.box;
   }
@@ -178,9 +186,29 @@ export function strokeWidth(ann: { kind: string; stroke: number }): number {
 }
 
 export const TEXT_FONT = `600 {size}px "Onest Variable", "Segoe UI", sans-serif`;
+const STEP_FONT = `700 {size}px "Onest Variable", "Segoe UI", sans-serif`;
 export const textFont = (size: number) => TEXT_FONT.replace("{size}", String(size));
 export const textSizeFor = (stroke: number) => Math.round(14 + stroke * 2.5);
 export const TEXT_LINE = 1.25;
+
+/** Step circle radius (CSS px) for a stroke width: 13, 16, 19, 25. */
+export const stepRadiusFor = (stroke: number) => Math.round(10 + stroke * 1.5);
+
+/** Number of every step, 1-based, in the order the steps were placed.
+ *  Deleting one renumbers the rest. */
+export function stepNumbers(anns: readonly Ann[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const a of anns) if (a.kind === "step") out.set(a.id, out.size + 1);
+  return out;
+}
+
+/** Dark digits on light fills (white, yellow, green), white on the rest. */
+function stepInk(color: string): string {
+  const m = /^#?([\da-f]{2})([\da-f]{2})([\da-f]{2})/i.exec(color);
+  if (!m) return "#ffffff";
+  const [r, g, b] = m.slice(1).map((h) => parseInt(h, 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6 ? "#1c1c1e" : "#ffffff";
+}
 
 // -------------------------------------------------------------- drawing ----
 
@@ -212,13 +240,21 @@ function pixelate(ctx: CanvasRenderingContext2D, box: Rect, src: ImageSource) {
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(scratch, 0, 0, tw, th, box.x, box.y, box.w, box.h);
   // Deterministic per-block brightness noise so the block averages cannot be
-  // matched back to glyph shapes.
+  // matched back to glyph shapes. Runs on every redraw: the color is set
+  // (and parsed) only when the sign flips; the strength goes in globalAlpha.
   const bw = box.w / tw;
   const bh = box.h / th;
+  const base = ctx.globalAlpha;
+  let white: boolean | null = null;
   for (let iy = 0; iy < th; iy++) {
     for (let ix = 0; ix < tw; ix++) {
       const j = blockJitter(ix, iy);
-      ctx.fillStyle = j >= 0 ? `rgba(255,255,255,${j * 0.16})` : `rgba(0,0,0,${-j * 0.16})`;
+      const up = j >= 0;
+      if (up !== white) {
+        white = up;
+        ctx.fillStyle = up ? "#fff" : "#000";
+      }
+      ctx.globalAlpha = base * Math.abs(j) * 0.16;
       ctx.fillRect(box.x + ix * bw, box.y + iy * bh, bw + 0.5, bh + 0.5);
     }
   }
@@ -261,7 +297,8 @@ function smoothPath(ctx: CanvasRenderingContext2D, pts: Point[]) {
   ctx.lineTo(last.x, last.y);
 }
 
-export function drawAnn(ctx: CanvasRenderingContext2D, ann: Ann, src: ImageSource) {
+/** `num`: the number a step shows (see stepNumbers); other kinds ignore it. */
+export function drawAnn(ctx: CanvasRenderingContext2D, ann: Ann, src: ImageSource, num = 1) {
   ctx.save();
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
@@ -328,6 +365,26 @@ export function drawAnn(ctx: CanvasRenderingContext2D, ann: Ann, src: ImageSourc
       ctx.textBaseline = "top";
       const lh = ann.size * TEXT_LINE;
       ann.text.split("\n").forEach((line, i) => ctx.fillText(line, ann.at.x, ann.at.y + i * lh + (lh - ann.size) / 2));
+      break;
+    }
+    case "step": {
+      const { at, r } = ann;
+      ctx.fillStyle = ann.color;
+      ctx.beginPath();
+      ctx.arc(at.x, at.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      // A thin dark rim keeps light circles visible on light screenshots.
+      ctx.strokeStyle = "rgba(0,0,0,0.35)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      const label = String(num);
+      ctx.fillStyle = stepInk(ann.color);
+      ctx.font = STEP_FONT.replace("{size}", String(Math.round(r * (label.length > 1 ? 0.95 : 1.15))));
+      ctx.textAlign = "center";
+      ctx.textBaseline = "alphabetic";
+      // Center the digits' ink on the circle, not the font's em box.
+      const m = ctx.measureText(label);
+      ctx.fillText(label, at.x, at.y + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
       break;
     }
   }
