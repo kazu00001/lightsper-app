@@ -117,6 +117,10 @@ async function begin(patch: Partial<Begin> = {}) {
   await act(() => new Promise((r) => setTimeout(r, 0)));
 }
 
+/** Editor session of a 1200×800 image: the selection is the image, at (360, 124). */
+const EDITOR_SEL = { x: 360, y: 124, w: 1200, h: 800 };
+const beginEditor = () => begin({ mode: "editor", image: [1200, 800], sourceName: "foto.png" });
+
 const capRoot = () => host.querySelector<HTMLElement>(".cap-root")!;
 const docks = () => host.querySelectorAll<HTMLElement>(".cap-dock");
 const toolsDock = () => docks()[0];
@@ -137,6 +141,11 @@ async function drag(from: Element, a: { x: number; y: number }, b: { x: number; 
   await act(async () => runFrames());
   await act(async () => void pointer(capRoot(), "pointerup", b.x, b.y));
 }
+
+const key = (k: string, init: KeyboardEventInit = {}) =>
+  act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...init })));
+
+const button = (scope: Element, label: string) => scope.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 
 describe("selection drag", () => {
   it("puts the new selection on screen within the animation frame that applied it", async () => {
@@ -172,5 +181,25 @@ describe("selection drag", () => {
     await act(async () => void pointer(capRoot(), "pointerup", 360, 300));
     expect(pos(actionsDock()).x).toBeGreaterThan(0);
     expect(renders).toEqual({ tools: 0, actions: 0 });
+  });
+});
+
+describe("toolbars", () => {
+  it("keeps a dragged bar and its return key inside the screen margin", async () => {
+    await beginEditor();
+    await drag(actionsDock().querySelector(".cap-grip")!, { x: 1500, y: 950 }, { x: 5000, y: 950 });
+    expect(button(actionsDock(), "Devolver a su lugar")).toBeTruthy();
+    expect(pos(actionsDock()).x + actionsDock().offsetWidth).toBe(VW - 8);
+  });
+
+  it("docks a returned bar flush with the selection again", async () => {
+    await beginEditor();
+    await drag(toolsDock().querySelector(".cap-grip")!, { x: 1590, y: 200 }, { x: 1700, y: 300 });
+    await key("p"); // re-measures while the return key is shown
+    await act(async () => button(toolsDock(), "Devolver a su lugar")!.click());
+    expect(button(toolsDock(), "Devolver a su lugar")).toBeNull();
+    const p = pos(toolsDock());
+    expect(p.x).toBe(EDITOR_SEL.x + EDITOR_SEL.w + 8);
+    expect(p.y + toolsDock().offsetHeight).toBe(EDITOR_SEL.y + EDITOR_SEL.h);
   });
 });

@@ -792,6 +792,9 @@ export function CaptureApp() {
   // ------------------------------------------------------------ toolbars ----
 
   const showBars = !!session && session.mode !== "video" && phase === "edit" && !!sel && !busy;
+  // A moved bar shows an extra "Devolver a su lugar" key: re-measure on both changes.
+  const toolsMoved = !!free.tools;
+  const actionsMoved = !!free.actions;
 
   useLayoutEffect(() => {
     if (!showBars) return;
@@ -804,7 +807,7 @@ export function CaptureApp() {
         ? cur
         : next,
     );
-  }, [showBars, orientation, collapsed, tool, phase, selectedId, canUndo, canRedo, session]);
+  }, [showBars, orientation, collapsed, tool, phase, selectedId, canUndo, canRedo, session, toolsMoved, actionsMoved]);
 
   const measured = barSizes.tools.w > 0 && barSizes.actions.w > 0;
   const dock = showBars && sel && measured ? dockToolbars(sel, viewport, barSizes, { toolsOrientation: orientation }) : null;
@@ -971,7 +974,7 @@ export function CaptureApp() {
               canRedo={canRedo}
               canDelete={!!selectedId}
               canClear={anns.length > 0}
-              moved={!!free.tools}
+              moved={toolsMoved}
               tipSide={toolsTip}
               popSide={toolsTip}
               outsideTick={outsideTick}
@@ -996,7 +999,7 @@ export function CaptureApp() {
             onPointerDown={(e) => e.stopPropagation()}
           >
             <ActionsBar
-              moved={!!free.actions}
+              moved={actionsMoved}
               busy={busy}
               tipSide={actionsTip}
               onCopy={copy}
