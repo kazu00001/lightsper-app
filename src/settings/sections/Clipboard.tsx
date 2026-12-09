@@ -1,8 +1,8 @@
 import { ClipboardList, PanelTop, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { app, clipboard } from "../../shared/api";
+import { app, clipboard, settingsApi } from "../../shared/api";
 import type { DeepPartial, Settings } from "../../shared/types";
-import { Button, ConfirmButton, Field, Group, Select, Slider, Toggle, formatBytes } from "../../shared/ui";
+import { Button, ConfirmButton, Field, Group, Select, Slider, TextField, Toggle, formatBytes } from "../../shared/ui";
 import { ColorField, Notice, SectionHeader, themeHex, useEvent } from "../parts";
 import { pruneWarning } from "../prune";
 import { errorText, useSectionSave } from "../useSectionSave";
@@ -15,7 +15,10 @@ const PANEL_PALETTE = ["#1d141f", "#0e1627", "#121e18", "#191a1d", "#2a1f12", "#
 export function ClipboardSection() {
   const sv = useSectionSave();
   const c = sv.settings.clipboard;
-  const set = (p: DeepPartial<CB>) => sv.save({ clipboard: p });
+  const set = (p: DeepPartial<CB>) => {
+    setError(null);
+    return sv.save({ clipboard: p });
+  };
   const [max, setMax] = useState(c.maxItems);
   const [stats, setStats] = useState<{ count: number; pinned: number; sizeBytes: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -25,6 +28,7 @@ export function ClipboardSection() {
   // A lower limit deletes history at once: count it first and ask.
   const setLimits = async (patch: Limits) => {
     setPending(null);
+    setError(null);
     // A pending capacity change that this replaces was never saved.
     if (patch.maxItems === undefined) setMax(c.maxItems);
     try {
@@ -47,6 +51,7 @@ export function ClipboardSection() {
 
   const clearAll = async () => {
     try {
+      setError(null);
       const n = await clipboard.clearAll();
       void app.toast(n === 1 ? "Se borró 1 elemento" : `Se borraron ${n} elementos`).catch(() => {});
       loadStats();
@@ -54,7 +59,24 @@ export function ClipboardSection() {
       setError(errorText(e, "No se pudo vaciar el historial."));
     }
   };
-  const run = (fn: () => Promise<unknown>) => () => void fn().catch((e) => setError(errorText(e)));
+  // A later success clears the notice of an earlier failure.
+  const run = (fn: () => Promise<unknown>) => () =>
+    void fn()
+      .then(() => setError(null))
+      .catch((e) => setError(errorText(e)));
+
+  const [newApp, setNewApp] = useState("");
+  const addApp = () => {
+    const name = newApp.trim().toLowerCase();
+    if (!name) return;
+    if (!c.excludedApps.includes(name)) set({ excludedApps: [...c.excludedApps, name] });
+    setNewApp("");
+  };
+  const restoreApps = () =>
+    void settingsApi
+      .defaults()
+      .then((d) => set({ excludedApps: d.clipboard.excludedApps }))
+      .catch((e) => setError(errorText(e)));
 
   return (
     <>
@@ -128,6 +150,40 @@ export function ClipboardSection() {
         )}
         <Field label="Vaciar el historial" hint="Borra todo menos lo fijado. No se puede deshacer.">
           <ConfirmButton size="m" icon={<Trash2 size={16} />} label="Vaciar" confirmLabel="¿Vaciar el historial?" onConfirm={() => void clearAll()} />
+        </Field>
+      </Group>
+
+      <Group title="Apps excluidas">
+        <p className="sec-intro muted">
+          Lo que copiás desde estas apps no se guarda en el historial. Se reconocen por el nombre del programa (por ejemplo{" "}
+          <code>1password.exe</code>). Las extensiones del navegador copian desde el navegador, así que no se pueden distinguir de él.
+        </p>
+        {c.excludedApps.length === 0 && <p className="muted">No hay apps excluidas.</p>}
+        {c.excludedApps.map((name) => (
+          <Field key={name} label={name}>
+            <Button size="s" variant="ghost" onClick={() => set({ excludedApps: c.excludedApps.filter((n) => n !== name) })}>
+              Quitar
+            </Button>
+          </Field>
+        ))}
+        <Field label="Agregar app" hint="Nombre del programa, como aparece en el Administrador de tareas.">
+          <span className="row-gap">
+            <TextField
+              aria-label="Nombre del programa a excluir"
+              placeholder="miapp.exe"
+              value={newApp}
+              onChange={(e) => setNewApp(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && addApp()}
+            />
+            <Button size="s" onClick={addApp} disabled={!newApp.trim()}>
+              Agregar
+            </Button>
+          </span>
+        </Field>
+        <Field label="Restaurar la lista" hint="Vuelve a los gestores de contraseñas que vienen de fábrica.">
+          <Button size="s" variant="ghost" onClick={restoreApps}>
+            Restaurar
+          </Button>
         </Field>
       </Group>
 

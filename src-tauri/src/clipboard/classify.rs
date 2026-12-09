@@ -157,6 +157,21 @@ pub fn is_image_path(p: &Path) -> bool {
     IMAGE_EXT.contains(&ext_of(p).as_str())
 }
 
+/// Executable name as compared by the exclusion list: file name only,
+/// lowercase, no `.exe` suffix.
+fn exe_key(exe: &str) -> String {
+    let name = exe.trim().rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+    name.strip_suffix(".exe").unwrap_or(&name).trim().to_string()
+}
+
+/// Is any of the apps behind this copy on the user's exclusion list?
+/// Entries match by executable name, with or without `.exe` and any case.
+pub fn is_excluded_app(apps: &[&str], excluded: &[String]) -> bool {
+    apps.iter().map(|a| exe_key(a)).any(|key| {
+        !key.is_empty() && excluded.iter().any(|e| exe_key(e) == key)
+    })
+}
+
 /// `chrome.exe` → `Chrome`, `WINWORD.EXE` → `Word`.
 pub fn friendly_app_name(exe: &str) -> String {
     let base = exe.trim();
@@ -294,6 +309,22 @@ mod tests {
         assert!(is_image_path(Path::new("C:/x/foto.JPG")));
         assert!(!is_image_path(Path::new("C:/x/doc.pdf")));
         assert!(!is_image_path(Path::new("C:/x/noext")));
+    }
+
+    #[test]
+    fn excluded_apps_match_by_executable_name() {
+        let list: Vec<String> = ["1password.exe", "KeePassXC", "Proton Pass.exe"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert!(is_excluded_app(&["1Password.EXE"], &list));
+        assert!(is_excluded_app(&["keepassxc.exe"], &list), "entry without .exe");
+        assert!(is_excluded_app(&["C:\\Apps\\Proton Pass.exe"], &list), "full path");
+        assert!(is_excluded_app(&["chrome.exe", "1password.exe"], &list), "any candidate");
+        assert!(!is_excluded_app(&["chrome.exe"], &list));
+        assert!(!is_excluded_app(&["1password2.exe"], &list), "no substring match");
+        assert!(!is_excluded_app(&[""], &["".to_string()]), "empty never matches");
+        assert!(!is_excluded_app(&["chrome.exe"], &[]));
     }
 
     #[test]

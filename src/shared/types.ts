@@ -64,6 +64,8 @@ export interface Settings {
     panelColor: string | null;
     transcribeVideoVoice: boolean;
     includeTranscriptOnCopy: boolean;
+    /** Executable names (`1password.exe`) whose copies are never recorded. */
+    excludedApps: string[];
   };
   app: { autostart: boolean };
   updates: { autoCheck: boolean };
