@@ -27,6 +27,17 @@ describe("Timer", () => {
     expect(off).toContain("En pausa");
   });
 
+  // The pill fades out after a transcription with the face it had: its style
+  // follows the face (not the phase) and it keeps its X, so it neither
+  // changes font nor shrinks on the way out.
+  it("keeps the transcribing face and its X while it fades out", () => {
+    for (const phase of ["done", "error", "idle"] as const) {
+      const html = render({ phase, face: "transcribing" });
+      expect(html).toMatch(/<div class="dw-timer" data-phase="[a-z]+" data-face="transcribing">/);
+      expect(html).toContain('aria-label="Descartar"');
+    }
+  });
+
   it("reserves nothing once the recording is over", () => {
     const html = render({ phase: "transcribing", face: "transcribing" });
     expect(html).not.toContain("dw-timer--ghost");
