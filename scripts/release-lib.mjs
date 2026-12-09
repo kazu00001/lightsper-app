@@ -1,0 +1,87 @@
+// Pure helpers for scripts/release.mjs (unit-tested in release-lib.test.mjs).
+
+/** Files `release.mjs` may find modified before it starts (tooling caches). */
+export const ALLOWED_DIRTY = [/^\.atl\//];
+
+/** Parse CLI args: `<x.y.z> [notes] [--promote] [--push] [--skip-checks]`. */
+export function parseArgs(argv) {
+  const flags = new Set();
+  const positional = [];
+  for (const a of argv) {
+    if (a.startsWith("--")) flags.add(a.slice(2));
+    else positional.push(a);
+  }
+  const known = new Set(["promote", "push", "skip-checks"]);
+  const unknown = [...flags].filter((f) => !known.has(f));
+  const [version, notes = ""] = positional;
+  return {
+    version,
+    notes,
+    promote: flags.has("promote"),
+    push: flags.has("push"),
+    skipChecks: flags.has("skip-checks"),
+    unknown,
+    versionOk: /^\d+\.\d+\.\d+$/.test(version ?? ""),
+  };
+}
+
+/** Paths reported by `git status --porcelain` that are not allowed to be dirty. */
+export function unexpectedDirtyFiles(porcelain) {
+  return porcelain
+    .split(/\r?\n/)
+    .filter((l) => l.trim() !== "")
+    .map((l) => l.slice(3).replace(/^"|"$/g, "").split(String.fromCharCode(92)).join("/"))
+    .filter((f) => !ALLOWED_DIRTY.some((re) => re.test(f)));
+}
+
+/** Compare dotted versions: negative when a < b. */
+export function compareVersions(a, b) {
+  const pa = a.split(".").map(Number);
+  const pb = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i];
+  return 0;
+}
+
+/**
+ * Every reason the release must not start. `facts` are gathered by the caller:
+ * { porcelain, ghAuthOk, tagExists, remoteTagExists, currentVersion, keyExists, version }
+ */
+export function preflightProblems(facts) {
+  const problems = [];
+  const dirty = unexpectedDirtyFiles(facts.porcelain ?? "");
+  if (dirty.length) problems.push(`Working tree is not clean: ${dirty.join(", ")}`);
+  if (!facts.ghAuthOk) problems.push("`gh` is not authenticated (run `gh auth login`).");
+  if (facts.tagExists) problems.push(`Tag v${facts.version} already exists locally.`);
+  if (facts.remoteTagExists) problems.push(`Release v${facts.version} already exists in the releases repo.`);
+  if (facts.currentVersion && compareVersions(facts.version, facts.currentVersion) <= 0)
+    problems.push(`Version ${facts.version} must be higher than the current ${facts.currentVersion}.`);
+  if (!facts.keyExists) problems.push("Signing key file not found.");
+  return problems;
+}
+
+/** `target_directory` from `cargo metadata --format-version 1 --no-deps` output. */
+export function targetDirFromMetadata(json) {
+  const dir = JSON.parse(json).target_directory;
+  if (typeof dir !== "string" || dir === "") throw new Error("cargo metadata returned no target_directory");
+  return dir;
+}
+
+/** The updater feed (latest.json) for one Windows installer. */
+export function buildFeed({ version, notes, signature, repo, tag, exeName, now = new Date() }) {
+  return {
+    version,
+    notes,
+    pub_date: now.toISOString(),
+    platforms: {
+      "windows-x86_64": {
+        signature: signature.trim(),
+        url: `https://github.com/${repo}/releases/download/${tag}/${exeName}`,
+      },
+    },
+  };
+}
+
+/** Asset names a release must have before it is promoted. */
+export function missingAssets(assetNames, expected) {
+  return expected.filter((n) => !assetNames.includes(n));
+}
