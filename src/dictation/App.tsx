@@ -4,7 +4,7 @@
 // no per-frame JavaScript.
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Copy, Mic, MicOff, Pause, Play, RotateCcw, Settings, Square, X } from "lucide-react";
+import { Mic, MicOff, Pause, Play, Square } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { app, dictation } from "../shared/api";
 import { useSettings } from "../shared/bootstrap";
@@ -12,9 +12,10 @@ import { on } from "../shared/rpc";
 import { playSound, warmUpSounds } from "../shared/sounds";
 import type { DictationPhase, DictationState, FolderModel } from "../shared/types";
 import { dictInternal, EV, type DeliveryEvent } from "./api";
+import { Bubble } from "./Bubble";
 import { Folder } from "./Folder";
 import { Timer } from "./Timer";
-import { deliveryNote, timerFace, elapsedNow, errorActions, isUndoDiscard, retryLabel, preview, showDoneBubble, showErrorBubble, soundFor, toVisual, type DeliveryOutcome } from "./logic";
+import { timerFace, elapsedNow, showDoneBubble, showErrorBubble, soundFor, toVisual, type DeliveryOutcome } from "./logic";
 import "./dictation.css";
 
 const IDLE: DictationState = { phase: "idle", elapsedMs: 0, muted: false, text: null, error: null, sessionId: null };
@@ -145,7 +146,6 @@ export function App() {
   const now = useNow(phase === "recording");
   const elapsed = elapsedNow(st, receivedAt, now);
   const showBubble = (phase === "done" && showDoneBubble(delivery)) || (phase === "error" && showErrorBubble(st.error?.code));
-  const actions = errorActions(st.error?.code);
 
   const startDrag = (e: PointerEvent) => {
     if (e.button !== 0) return;
@@ -156,61 +156,22 @@ export function App() {
   return (
     <div ref={rootRef} className={`dw ${phase === "idle" ? "ct-hidden" : ""}`} data-phase={phase} data-pos={ap.controlsPosition}>
       {showBubble && (
-        <div
-          className={`dw-bubble dw-bubble--${phase}`}
-          onPointerEnter={() => void dictInternal.hold(true).catch(() => {})}
-          onPointerLeave={() => void dictInternal.hold(false).catch(() => {})}
-        >
-          {phase === "done" ? (
-            <>
-              <div className="dw-bubble__text">
-                <strong>{preview(st.text) || "Listo"}</strong>
-                <span>{deliveryNote(delivery)}</span>
-              </div>
-              <div className="dw-bubble__actions">
-                <button type="button" className="dw-chip dw-chip--primary" onClick={() => void dictation.copyLast().catch(() => {})}>
-                  <Copy size={14} /> Copiar transcripción
-                </button>
-                <button type="button" className="dw-x" aria-label="Cerrar" title="Cerrar" onClick={() => void dictation.dismiss()}>
-                  <X size={14} />
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <button type="button" className="dw-bubble__text dw-bubble__text--btn" onClick={() => setDetails((d) => !d)} title="Ver detalles">
-                <strong>{st.error?.message ?? "Algo salió mal"}</strong>
-                {details ? (
-                  <span className="dw-detail">{st.error?.detail ?? "Sin más detalles."}</span>
-                ) : (
-                  st.error?.detail && <span>Tocá para ver detalles</span>
-                )}
-              </button>
-              <div className="dw-bubble__actions">
-                {(actions.retry || isUndoDiscard(st.error?.code)) && (
-                  <button type="button" className="dw-chip dw-chip--primary" onClick={() => void dictInternal.retryLast().catch(() => {})}>
-                    <RotateCcw size={14} /> {retryLabel(st.error?.code)}
-                  </button>
-                )}
-                {actions.settings && (
-                  <button
-                    type="button"
-                    className="dw-chip"
-                    onClick={() => {
-                      void app.openSettings("transcription");
-                      void dictation.dismiss();
-                    }}
-                  >
-                    <Settings size={14} /> Configuración
-                  </button>
-                )}
-                <button type="button" className="dw-x" aria-label="Cerrar" title="Cerrar" onClick={() => void dictation.dismiss()}>
-                  <X size={14} />
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+        <Bubble
+          phase={phase === "done" ? "done" : "error"}
+          text={st.text}
+          delivery={delivery}
+          error={st.error}
+          details={details}
+          onToggleDetails={() => setDetails((d) => !d)}
+          onHold={(on) => void dictInternal.hold(on).catch(() => {})}
+          onCopy={() => void dictation.copyLast().catch(() => {})}
+          onRetry={() => void dictInternal.retryLast().catch(() => {})}
+          onSettings={() => {
+            void app.openSettings("transcription");
+            void dictation.dismiss();
+          }}
+          onDismiss={() => void dictation.dismiss()}
+        />
       )}
 
       <div className="dw-stage">
