@@ -514,7 +514,8 @@
   background: var(--well);
   border: 1px solid var(--key-border);
   box-shadow: 0 1px 0 var(--key-drop);
-  color: #e3d4c0;
+  /* About #e3d6c4 on walnut; turns dark with a bright custom background. */
+  color: color-mix(in srgb, var(--text) 70%, var(--text-2));
   line-height: 1.2;
 }
 .ct-keycaps--s kbd {
