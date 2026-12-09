@@ -44,6 +44,11 @@ describe("Bubble", () => {
     expect(html).toContain("Deshacer");
   });
 
+  it("marks the bubble while it fades out with the folder", () => {
+    expect(render({ leaving: true })).toMatch(/<div class="dw-bubble dw-bubble--error" data-leaving="">/);
+    expect(render()).not.toContain("data-leaving");
+  });
+
   it("offers the details of an error behind a button", () => {
     const error = { code: "offline", message: "Sin conexión.", detail: "dns error" };
     const closed = render({ error });

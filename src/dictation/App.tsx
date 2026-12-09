@@ -12,7 +12,7 @@ import { on } from "../shared/rpc";
 import { playSound, warmUpSounds } from "../shared/sounds";
 import type { DictationPhase, DictationState, FolderModel } from "../shared/types";
 import { dictInternal, EV, type DeliveryEvent } from "./api";
-import { Bubble } from "./Bubble";
+import { Bubble, type BubblePhase } from "./Bubble";
 import { Folder } from "./Folder";
 import { Timer } from "./Timer";
 import { timerFace, elapsedNow, folderVisual, showDoneBubble, showErrorBubble, soundFor, type DeliveryOutcome } from "./logic";
@@ -69,6 +69,11 @@ export function App() {
   const [delivery, setDelivery] = useState<DeliveryOutcome | null>(null);
   const [details, setDetails] = useState(false);
   const prev = useRef<DictationPhase | null>(null);
+  // The bubble on screen, and the one fading out with the folder after the
+  // session went back to idle (idle snapshots keep their text and error).
+  const shownBubble = useRef<BubblePhase | null>(null);
+  const [leaving, setLeaving] = useState<BubblePhase | null>(null);
+  const leaveTimer = useRef(0);
   const soundsRef = useRef(settings.sounds);
   soundsRef.current = settings.sounds;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -84,6 +89,15 @@ export function App() {
         setDetails(false);
       }
       if (s.phase !== "recording") setLevel(0);
+      if (s.phase !== "idle") {
+        window.clearTimeout(leaveTimer.current);
+        setLeaving(null);
+      } else if (shownBubble.current) {
+        // Under the 220 ms Rust waits before hiding the window.
+        setLeaving(shownBubble.current);
+        window.clearTimeout(leaveTimer.current);
+        leaveTimer.current = window.setTimeout(() => setLeaving(null), 140);
+      }
       prev.current = s.phase;
       setSt(s);
       setReceivedAt(Date.now());
@@ -94,7 +108,10 @@ export function App() {
       on<number>(EV.level, (v) => setLevel(v)),
       on<DeliveryEvent>(EV.delivery, (e) => setDelivery(e.outcome)),
     ];
-    return () => offs.forEach((f) => f());
+    return () => {
+      offs.forEach((f) => f());
+      window.clearTimeout(leaveTimer.current);
+    };
   }, []);
 
   // Window size follows the content (Rust anchors it at the bottom-center).
@@ -146,6 +163,8 @@ export function App() {
   const now = useNow(phase === "recording");
   const elapsed = elapsedNow(st, receivedAt, now);
   const showBubble = (phase === "done" && showDoneBubble(delivery)) || (phase === "error" && showErrorBubble(st.error?.code));
+  shownBubble.current = showBubble ? (phase === "done" ? "done" : "error") : null;
+  const bubble = shownBubble.current ?? leaving;
 
   const startDrag = (e: PointerEvent) => {
     if (e.button !== 0) return;
@@ -155,9 +174,10 @@ export function App() {
 
   return (
     <div ref={rootRef} className={`dw ${phase === "idle" ? "ct-hidden" : ""}`} data-phase={phase} data-pos={ap.controlsPosition}>
-      {showBubble && (
+      {bubble && (
         <Bubble
-          phase={phase === "done" ? "done" : "error"}
+          phase={bubble}
+          leaving={!showBubble}
           text={st.text}
           delivery={delivery}
           error={st.error}

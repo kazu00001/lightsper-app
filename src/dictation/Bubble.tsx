@@ -2,8 +2,12 @@ import { Copy, RotateCcw, Settings, X } from "lucide-react";
 import type { AppError } from "../shared/types";
 import { deliveryNote, errorActions, isUndoDiscard, preview, retryLabel, type DeliveryOutcome } from "./logic";
 
+export type BubblePhase = "done" | "error";
+
 interface Props {
-  phase: "done" | "error";
+  phase: BubblePhase;
+  /** Fading out with the folder: the session went back to idle. */
+  leaving?: boolean;
   text: string | null;
   delivery: DeliveryOutcome | null;
   error: AppError | null;
@@ -20,12 +24,17 @@ interface Props {
 
 /** The bubble above the folder: the transcript when it was not pasted, or
  *  what went wrong. */
-export function Bubble({ phase, text, delivery, error, details, onToggleDetails, onHold, onCopy, onRetry, onSettings, onDismiss }: Props) {
+export function Bubble({ phase, leaving = false, text, delivery, error, details, onToggleDetails, onHold, onCopy, onRetry, onSettings, onDismiss }: Props) {
   const actions = errorActions(error?.code);
   // A discard on purpose reads as a notice (no red), with "Deshacer".
   const tone = isUndoDiscard(error?.code) ? "notice" : phase;
   return (
-    <div className={`dw-bubble dw-bubble--${tone}`} onPointerEnter={() => onHold(true)} onPointerLeave={() => onHold(false)}>
+    <div
+      className={`dw-bubble dw-bubble--${tone}`}
+      data-leaving={leaving ? "" : undefined}
+      onPointerEnter={() => onHold(true)}
+      onPointerLeave={() => onHold(false)}
+    >
       {phase === "done" ? (
         <>
           <div className="dw-bubble__text">
