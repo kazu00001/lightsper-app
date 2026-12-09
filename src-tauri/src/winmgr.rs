@@ -264,6 +264,33 @@ pub fn onboarding_opts() -> WinOpts {
     o
 }
 
+static SETTINGS_POS: Mutex<Option<(i32, i32)>> = Mutex::new(None);
+
+/// Settings is destroyed on close: remember where it was.
+pub fn remember_position(w: &tauri::Window) {
+    if let Ok(p) = w.outer_position() {
+        *SETTINGS_POS.lock() = Some((p.x, p.y));
+    }
+}
+
+/// Where a newly built settings window goes: its last position if still on a
+/// monitor, else centered.
+pub fn initial_position(saved: Option<(i32, i32)>, on_screen: impl Fn(i32, i32) -> bool) -> Option<(i32, i32)> {
+    saved.filter(|(x, y)| on_screen(*x + 40, *y + 40))
+}
+
+fn place_settings(w: &WebviewWindow) {
+    let saved = *SETTINGS_POS.lock();
+    match initial_position(saved, |x, y| platform::monitor_at(x, y).is_some()) {
+        Some((x, y)) => {
+            let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+        }
+        None => {
+            let _ = w.center();
+        }
+    }
+}
+
 /// Open (or focus) the settings window, optionally on a section id.
 pub fn open_settings(app: &AppHandle, section: Option<String>) {
     let mut opts = settings_opts();
@@ -279,7 +306,9 @@ pub fn open_settings(app: &AppHandle, section: Option<String>) {
             if let Some(s) = section.filter(|_| !fresh) {
                 let _ = tauri::Emitter::emit_to(&w, "settings", "settings:navigate", s);
             }
-            let _ = w.center();
+            if fresh {
+                place_settings(&w);
+            }
             show_when_ready(&w);
         }
         Err(e) => log::error!("settings window: {e}"),
@@ -293,5 +322,17 @@ pub fn open_onboarding(app: &AppHandle) {
             show_when_ready(&w);
         }
         Err(e) => log::error!("onboarding window: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_returns_to_its_last_position_when_still_on_screen() {
+        assert_eq!(initial_position(Some((300, 200)), |_, _| true), Some((300, 200)));
+        assert_eq!(initial_position(Some((9000, 200)), |x, _| x < 2000), None);
+        assert_eq!(initial_position(None, |_, _| true), None);
     }
 }
