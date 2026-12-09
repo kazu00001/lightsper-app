@@ -12,6 +12,7 @@
 //! background. Stopping only uploads the tail.
 
 use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -677,16 +678,25 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
     if let Ok(Some(text)) = result {
         let cfg = crate::settings::get(app).transcription;
         let t0 = Instant::now();
-        let outcome = tokio::task::spawn_blocking(move || paste::deliver(&text, target.as_ref(), cfg.auto_copy, cfg.auto_paste))
+        // The folder closes as soon as Ctrl+V is sent; checking that the
+        // paste landed (and resending it) goes on, on the worker.
+        let sent = Arc::new(AtomicBool::new(false));
+        let on_sent = {
+            let (app, sent) = (app.clone(), sent.clone());
+            move || {
+                sent.store(true, Ordering::SeqCst);
+                emit_delivery(&app, paste::Outcome::Pasted);
+                to_idle(&app, gen);
+            }
+        };
+        let outcome = tokio::task::spawn_blocking(move || paste::deliver(&text, target.as_ref(), cfg.auto_copy, cfg.auto_paste, on_sent))
             .await
             .unwrap_or(paste::Outcome::None);
         log::info!("dictation: delivery {:?} in {} ms", outcome, t0.elapsed().as_millis());
-        let name = match outcome {
-            paste::Outcome::Pasted => "pasted",
-            paste::Outcome::Copied => "copied",
-            paste::Outcome::None => "none",
-        };
-        let _ = app.emit_to(window::FOLDER, "dictation:delivery", json!({ "outcome": name }));
+        if sent.load(Ordering::SeqCst) {
+            return; // already closed when the paste was sent
+        }
+        emit_delivery(app, outcome);
         hide_after = done_hide_after(outcome);
     }
     if hide_after == 0 {
@@ -694,6 +704,15 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
     } else {
         schedule_hide(app, gen, hide_after);
     }
+}
+
+fn emit_delivery(app: &AppHandle, outcome: paste::Outcome) {
+    let name = match outcome {
+        paste::Outcome::Pasted => "pasted",
+        paste::Outcome::Copied => "copied",
+        paste::Outcome::None => "none",
+    };
+    let _ = app.emit_to(window::FOLDER, "dictation:delivery", json!({ "outcome": name }));
 }
 
 /// Nothing was heard: the folder just closes, with no error bubble.
