@@ -77,7 +77,7 @@ export const SECTIONS: SectionDef[] = [
     group: "prefs",
     title: "Funciones opcionales",
     subtitle: "Extras que prendés si los querés",
-    keywords: ["opcional", "opcionales", "extras", "mantener apretado", "comandos de voz", "enviar", "enter", "ventana", "texto", "ocr", "pasos", "números", "espera", "temporizador", "gif", "clics", "pegado rápido", "pausar atajos", "jugar", "transcripciones"],
+    keywords: ["opcional", "opcionales", "extras", "números", "espera", "temporizador", "pegado rápido", "pausar atajos", "jugar"],
   },
   {
     id: "dictionary",

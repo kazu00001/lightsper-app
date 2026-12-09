@@ -521,47 +521,6 @@ body {
 [data-custom-bg="true"] .sec-intro {
   text-shadow: 0 1px 10px color-mix(in srgb, var(--bg) 80%, transparent);
 }
-/* A bright image switches the page to dark ink, but keys, wells and raised
-   chips stay walnut: give them the default light ink back. Onboarding
-   imports this sheet, so its notes and keycaps are covered too. */
-[data-custom-bg="true"][data-ink="dark"]
-  :is(
-    .ct-btn--secondary,
-    .ct-btn--danger,
-    .ct-icon-btn:hover,
-    .titlebar__buttons button:hover,
-    .ct-select select,
-    .ct-select__chev,
-    .ct-seg,
-    .ct-field-input,
-    .textarea,
-    .side-search,
-    .hotkey__field,
-    .notice:not(.notice--error),
-    .ob-note,
-    .model-card,
-    .sound-card,
-    .media-card,
-    .dock-key.is-active,
-    .logs,
-    .side-tip,
-    .ob-done__keys
-  ) {
-  --text: #f1e6d6;
-  --text-2: #c2b09b;
-  --text-3: #a8957f;
-}
-/* The stylable picker paints its list on the light page ground: options
-   take the dark ink again, except the hovered one on its walnut chip. */
-@supports (appearance: base-select) {
-  [data-custom-bg="true"][data-ink="dark"] .ct-select select option {
-    --text: #1f1813;
-    --text-2: rgba(31, 24, 19, 0.76);
-  }
-  [data-custom-bg="true"][data-ink="dark"] .ct-select select option:is(:hover, :focus-visible) {
-    --text: #f1e6d6;
-  }
-}
 .sec-head__aside {
   display: flex;
   align-items: center;
@@ -782,6 +741,10 @@ body {
   padding: 16px 0;
   color: var(--text-2);
   font-size: var(--fs-s);
+}
+/* A follow-up line (an empty state) sits under its intro, not apart. */
+.group-text + .group-text {
+  padding-top: 0;
 }
 .field-error {
   color: var(--danger);
@@ -2002,6 +1965,11 @@ body {
   :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card, .folder-editor__models > .model-card):nth-child(6) {
     animation-delay: 125ms;
   }
+  /* Not when the window opens: it is shown mid-rise, like the page fade. */
+  .settings__content.is-initial
+    :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card, .folder-editor__models > .model-card):not(.is-skeleton) {
+    animation: none;
+  }
   /* Skeletons keep their own loading blink; the swapped-in edit row its rise. */
   .media-grid > .media-card.is-skeleton {
     animation: ct-blink 1.4s ease-in-out infinite;
@@ -2026,6 +1994,12 @@ body {
 }
 
 /* The content column, not the window: the sidebar can collapse. */
+@container (max-width: 600px) {
+  /* Narrow column: the field gives the label room; recording may widen it. */
+  .hotkey__field {
+    min-width: 240px;
+  }
+}
 @container (max-width: 560px) {
   .sound-lab,
   .folder-editor__models {

@@ -83,12 +83,15 @@ export function SettingsApp() {
   // New section: back to the top, then a short fade that drifts the way you
   // moved in the list (down the list → the page rises, up → it drops). Not
   // on mount: the window is shown mid-fade, so the page would appear faded.
+  // The card and row stagger waits for the first move too (`is-initial`).
   const prevSection = useRef(section);
+  const [moved, setMoved] = useState(false);
   useLayoutEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 });
     const order = (id: SectionId) => SECTIONS.findIndex((s) => s.id === id);
     const dir = Math.sign(order(section) - order(prevSection.current));
     prevSection.current = section;
+    if (dir !== 0) setMoved(true);
     if (dir !== 0 && !reducedMotion()) {
       scrollRef.current?.firstElementChild?.animate([{ opacity: 0, transform: `translateY(${dir > 0 ? 6 : -6}px)` }, { opacity: 1, transform: "none" }], {
         duration: 200,
@@ -150,7 +153,7 @@ export function SettingsApp() {
         <Sidebar ref={sidebarRef} bgRef={bgRef} searchRef={searchRef} active={section} collapsed={collapsed} update={updateState} onSelect={go} onToggle={toggle} />
         <main ref={mainRef} className="settings__main">
           <div ref={scrollRef} className="settings__scroll">
-            <div className="settings__content" key={section}>
+            <div className={`settings__content${moved ? "" : " is-initial"}`} key={section}>
               <View />
             </div>
           </div>
