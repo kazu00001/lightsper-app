@@ -252,13 +252,16 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Lightsper");
 
-    app.run(|_app, event| {
+    app.run(|app, event| match event {
         // Tray app: closing every window must not quit. Only app.exit() does.
-        if let RunEvent::ExitRequested { api, code, .. } = event {
+        RunEvent::ExitRequested { api, code, .. } => {
             if code.is_none() {
                 api.prevent_exit();
             }
         }
+        // Stop the replay buffer and delete its ring so no screen footage stays on disk (R3).
+        RunEvent::Exit => recording::on_exit(app),
+        _ => {}
     });
 }
 
