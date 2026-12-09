@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFeed, compareVersions, missingAssets, parseArgs, preflightProblems, targetDirFromMetadata, unexpectedDirtyFiles } from "./release-lib.mjs";
+import { buildFeed, compareVersions, missingAssets, needsShell, parseArgs, preflightProblems, targetDirFromMetadata, unexpectedDirtyFiles } from "./release-lib.mjs";
 
 const ok = { porcelain: "", ghAuthOk: true, tagExists: false, remoteTagExists: false, currentVersion: "0.1.7", keyExists: true, version: "0.2.0" };
 
@@ -60,5 +60,16 @@ describe("buildFeed / missingAssets", () => {
   });
   it("finds missing assets", () => {
     expect(missingAssets(["a", "b"], ["a", "c"])).toEqual(["c"]);
+  });
+});
+
+describe("needsShell", () => {
+  // npm and npx are .cmd shims on Windows: spawning them without a shell fails with ENOENT.
+  it("runs npm and npx through a shell on Windows only", () => {
+    expect(needsShell("npm", "win32")).toBe(true);
+    expect(needsShell("npx", "win32")).toBe(true);
+    expect(needsShell("git", "win32")).toBe(false);
+    expect(needsShell("cargo", "win32")).toBe(false);
+    expect(needsShell("npm", "linux")).toBe(false);
   });
 });
