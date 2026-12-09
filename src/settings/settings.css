@@ -313,15 +313,9 @@ body {
   justify-content: center;
   padding: 0;
 }
-.is-collapsed .nav-item__label,
-.settings__body:not(.is-collapsed) .nav-item__label {
-  animation: side-label-in 260ms 90ms var(--ease-out) both;
-}
-@keyframes side-label-in {
-  from {
-    opacity: 0;
-    transform: translateX(-4px);
-  }
+/* The rail shows icons only; the names fade back in from App's toggle(). */
+.is-collapsed .nav-item__label {
+  display: none;
 }
 .nav-dot {
   position: absolute;

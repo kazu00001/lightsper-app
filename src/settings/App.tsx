@@ -106,6 +106,18 @@ export function SettingsApp() {
       bgRef.current?.animate([{ transform: `scaleX(${before / after})` }, { transform: "scaleX(1)" }], { duration: 460, easing: SPRING });
       mainRef.current?.animate([{ transform: `translateX(${before - after}px)` }, { transform: "none" }], { duration: 460, easing: SPRING });
       sidebarRef.current?.animate([{ opacity: 0.92 }, { opacity: 1 }], { duration: 260 });
+      // Expanding: the names slide in after the rail opens. Not on window
+      // open, so the sidebar is already labelled when Settings appears.
+      if (!next) {
+        sidebarRef.current?.querySelectorAll<HTMLElement>(".nav-item__label").forEach((el) =>
+          el.animate([{ opacity: 0, transform: "translateX(-4px)" }, { opacity: 1, transform: "none" }], {
+            duration: 260,
+            delay: 90,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            fill: "backwards",
+          }),
+        );
+      }
     }
     void update({ uiState: { sidebarCollapsed: next } }).catch(() => {});
   }, [collapsed, update]);
