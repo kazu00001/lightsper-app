@@ -9,6 +9,7 @@ export type SectionId =
   | "hotkeys"
   | "capture"
   | "sounds"
+  | "extras"
   | "dictionary"
   | "history"
   | "clipboard"
@@ -72,6 +73,13 @@ export const SECTIONS: SectionDef[] = [
     keywords: ["sonido", "sonidos", "audio", "laboratorio", "volumen", "pares", "pitido", "silenciar"],
   },
   {
+    id: "extras",
+    group: "prefs",
+    title: "Funciones opcionales",
+    subtitle: "Extras que prendés si los querés",
+    keywords: ["opcional", "opcionales", "extras", "mantener apretado", "comandos de voz", "enviar", "enter", "ventana", "texto", "ocr", "pasos", "números", "espera", "temporizador", "gif", "clics", "pegado rápido", "pausar atajos", "jugar", "transcripciones"],
+  },
+  {
     id: "dictionary",
     group: "space",
     title: "Diccionario personal",
@@ -130,6 +138,7 @@ const ALIASES: Record<string, SectionId> = {
   autostart: "app",
   update: "updates",
   logs: "diagnostics",
+  optional: "extras",
   diagnostic: "diagnostics",
 };
 
