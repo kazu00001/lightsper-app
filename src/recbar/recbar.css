@@ -98,7 +98,9 @@
 }
 
 .rb__clock {
-  min-width: 62px;
+  /* Fits 00:00 in fixed-width digit cells (Digits), so the bar keeps one
+     width from the first second until 1:00:00. */
+  min-width: 2.05em;
   text-align: center;
   font-family: var(--font-display);
   font-size: 32px;
