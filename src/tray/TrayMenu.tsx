@@ -213,8 +213,10 @@ export function TrayMenu() {
         <BigButton
           {...bind("dictation")}
           lit={dictating}
-          icon={<Mic size={20} />}
-          label={dictating ? "Terminar dictado" : transcribing ? "Transcribiendo…" : "Dictado"}
+          // "Transcribiendo…" does not fit the key: the spinner says it and
+          // the status pill names it.
+          icon={transcribing ? <Spinner size={20} /> : <Mic size={20} />}
+          label={dictating ? "Terminar dictado" : "Dictado"}
           accel={hk.dictation}
         />
         <BigButton
