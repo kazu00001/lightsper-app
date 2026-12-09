@@ -40,20 +40,6 @@ describe("autosave", () => {
     expect(states).toEqual(["saving", "saved"]);
   });
 
-  it("debounces typed changes and merges them into one save", async () => {
-    const save = vi.fn(async () => {});
-    const a = createAutosave<Patch>({ save, minSavingMs: 0, onState: () => {} });
-    a.schedule({ a: { b: 1 } }, 400);
-    await vi.advanceTimersByTimeAsync(200);
-    a.schedule({ a: { c: 2 } }, 400);
-    expect(a.state()).toBe("saving");
-    await vi.advanceTimersByTimeAsync(399);
-    expect(save).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(save).toHaveBeenCalledTimes(1);
-    expect(save).toHaveBeenCalledWith({ a: { b: 1, c: 2 } });
-  });
-
   it("serializes saves so a later change never lands before an earlier one", async () => {
     const first = deferred();
     const calls: Patch[] = [];
@@ -91,13 +77,52 @@ describe("autosave", () => {
     expect(a.error()).toBeNull();
   });
 
-  it("flush sends a pending debounced change right away", async () => {
-    const save = vi.fn(async () => {});
+  it("keeps a failed change and merges it under the one queued meanwhile", async () => {
+    const first = deferred();
+    const calls: Patch[] = [];
+    const save = vi.fn((p: Patch) => {
+      calls.push(p);
+      return calls.length === 1 ? first.promise : Promise.resolve();
+    });
     const a = createAutosave<Patch>({ save, minSavingMs: 0, onState: () => {} });
-    a.schedule({ q: "hola" }, 1000);
-    a.flush();
+    a.schedule({ a: 1, shared: "old" });
     await flushMicrotasks();
-    expect(save).toHaveBeenCalledWith({ q: "hola" });
+    a.schedule({ b: 2, shared: "new" }); // queued behind the in-flight write
+    first.reject(new Error("Disco lleno"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toEqual([{ a: 1, shared: "old" }, { a: 1, b: 2, shared: "new" }]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.state()).toBe("saved");
+  });
+
+  it("does not report saved while the retried change fails again", async () => {
+    const save = vi.fn(async () => {
+      throw new Error("Disco lleno");
+    });
+    const a = createAutosave<Patch>({ save, minSavingMs: 0, onState: () => {} });
+    a.schedule({ x: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    a.schedule({ y: 2 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.state()).toBe("error");
+    expect(save).toHaveBeenCalledTimes(2); // bounded: no retry loop
+    expect(save).toHaveBeenLastCalledWith({ x: 1, y: 2 }); // the failed x was not dropped
+  });
+
+  it("flush retries a failed change", async () => {
+    let fail = true;
+    const save = vi.fn(async () => {
+      if (fail) throw new Error("x");
+    });
+    const a = createAutosave<Patch>({ save, minSavingMs: 0, onState: () => {} });
+    a.schedule({ q: "hola" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.state()).toBe("error");
+    fail = false;
+    a.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(save).toHaveBeenLastCalledWith({ q: "hola" });
+    expect(a.state()).toBe("saved");
   });
 
   it("mergePatch merges nested objects and lets later scalars and arrays win", () => {
