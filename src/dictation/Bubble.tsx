@@ -1,0 +1,89 @@
+import { Copy, RotateCcw, Settings, X } from "lucide-react";
+import type { AppError } from "../shared/types";
+import { deliveryNote, errorActions, isUndoDiscard, preview, retryLabel, type DeliveryOutcome } from "./logic";
+
+export type BubblePhase = "done" | "error";
+
+interface Props {
+  phase: BubblePhase;
+  /** Fading out with the folder: the session went back to idle. */
+  leaving?: boolean;
+  text: string | null;
+  delivery: DeliveryOutcome | null;
+  error: AppError | null;
+  /** The error's details are open. */
+  details: boolean;
+  onToggleDetails: () => void;
+  /** The pointer is over the bubble: keep it up while it is. */
+  onHold: (on: boolean) => void;
+  onCopy: () => void;
+  onRetry: () => void;
+  onSettings: () => void;
+  onDismiss: () => void;
+}
+
+/** The bubble above the folder: the transcript when it was not pasted, or
+ *  what went wrong. */
+export function Bubble({ phase, leaving = false, text, delivery, error, details, onToggleDetails, onHold, onCopy, onRetry, onSettings, onDismiss }: Props) {
+  const actions = errorActions(error?.code);
+  // A discard on purpose reads as a notice (no red), with "Deshacer".
+  const tone = isUndoDiscard(error?.code) ? "notice" : phase;
+  return (
+    <div
+      className={`dw-bubble dw-bubble--${tone}`}
+      data-leaving={leaving ? "" : undefined}
+      onPointerEnter={() => onHold(true)}
+      onPointerLeave={() => onHold(false)}
+    >
+      {phase === "done" ? (
+        <>
+          <div className="dw-bubble__text">
+            <strong>{preview(text) || "Listo"}</strong>
+            <span>{deliveryNote(delivery)}</span>
+          </div>
+          <div className="dw-bubble__actions">
+            <button type="button" className="dw-chip dw-chip--primary" onClick={onCopy}>
+              <Copy size={14} /> Copiar transcripción
+            </button>
+            <button type="button" className="dw-x" aria-label="Cerrar" title="Cerrar" onClick={onDismiss}>
+              <X size={14} />
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          {/* Only an error with details is a button; the open details sit
+              next to it, so selecting or scrolling them doesn't close them. */}
+          {error?.detail ? (
+            <div className="dw-bubble__text">
+              <button type="button" className="dw-bubble__text dw-bubble__text--btn" onClick={onToggleDetails} title={details ? "Ocultar detalles" : "Ver detalles"}>
+                <strong>{error.message}</strong>
+                {!details && <span>Tocá para ver detalles</span>}
+              </button>
+              {details && <span className="dw-detail">{error.detail}</span>}
+            </div>
+          ) : (
+            <div className="dw-bubble__text">
+              <strong>{error?.message ?? "Algo salió mal"}</strong>
+            </div>
+          )}
+          <div className="dw-bubble__actions">
+            {(actions.retry || isUndoDiscard(error?.code)) && (
+              <button type="button" className="dw-chip dw-chip--primary" onClick={onRetry}>
+                <RotateCcw size={14} /> {retryLabel(error?.code)}
+              </button>
+            )}
+            {actions.settings && (
+              <button type="button" className="dw-chip" onClick={onSettings}>
+                <Settings size={14} /> Configuración
+              </button>
+            )}
+            <button type="button" className="dw-x" aria-label="Cerrar" title="Cerrar" onClick={onDismiss}>
+              <X size={14} />
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

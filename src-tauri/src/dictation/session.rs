@@ -12,6 +12,7 @@
 //! background. Stopping only uploads the tail.
 
 use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -24,7 +25,7 @@ use tauri::{AppHandle, Emitter};
 use super::dict::{self, DictRule};
 use super::dsp::{self, ChunkCfg, Resampler, RATE};
 use super::state::{self, Clock, Cmd, Phase};
-use super::{capture, decode, groq, local, paste, store, window};
+use super::{capture, decode, groq, local, paste, store, voice, window};
 use crate::error::{AppError, AppResult};
 use crate::settings::Transcription;
 use crate::status;
@@ -102,6 +103,8 @@ struct Inner {
     waiter: Option<Waiter>,
     /// The user is reading the bubble: do not auto-hide.
     held: bool,
+    /// "Dictar y enviar": press Enter after the paste.
+    send: bool,
 }
 
 static S: Lazy<Mutex<Inner>> = Lazy::new(|| {
@@ -119,6 +122,7 @@ static S: Lazy<Mutex<Inner>> = Lazy::new(|| {
         target: None,
         waiter: None,
         held: false,
+        send: false,
     })
 });
 
@@ -148,6 +152,12 @@ pub fn is_busy() -> bool {
 }
 
 fn publish(app: &AppHandle) {
+    emit_state(app);
+    sync_status(app);
+}
+
+/// Send the session state to its window.
+fn emit_state(app: &AppHandle) {
     let (st, kind) = {
         let s = S.lock();
         (snapshot(&s), s.kind)
@@ -160,9 +170,16 @@ fn publish(app: &AppHandle) {
             let _ = app.emit_to(window::RECORDER, "dictation:recorder-state", &st);
         }
     }
+}
+
+/// Bring the app status (tray icon and tooltip) in line with the current
+/// phase. The tray update blocks on a main-thread round trip, so the hot
+/// paths run it after showing the folder or delivering the text.
+fn sync_status(app: &AppHandle) {
+    let phase = S.lock().phase;
     status::set_dictation(
         app,
-        match st.phase {
+        match phase {
             Phase::Recording => status::Dictation::Recording,
             Phase::Paused => status::Dictation::Paused,
             Phase::Transcribing => status::Dictation::Transcribing,
@@ -190,12 +207,31 @@ fn vocab(app: &AppHandle) -> Option<String> {
     dict::rules_prompt(&dict_rules(app), 300)
 }
 
+fn no_speech() -> AppError {
+    AppError::new("no_speech", "No escuchamos nada. Revisá el micrófono y probá de nuevo.")
+}
+
 fn finish_text(app: &AppHandle, raw: &str) -> AppResult<String> {
     let t = raw.trim();
     if t.is_empty() {
-        return Err(AppError::new("no_speech", "No escuchamos nada. Revisá el micrófono y probá de nuevo."));
+        return Err(no_speech());
     }
     Ok(dict::apply_rules(t, &dict_rules(app)))
+}
+
+/// A dictation's text after the dictionary: with "Comandos de voz" on, the
+/// spoken commands are applied. Nothing left (everything was deleted with
+/// "borrar eso") is like nothing heard.
+fn dictation_text(text: String, voice_commands: bool) -> AppResult<String> {
+    if !voice_commands {
+        return Ok(text);
+    }
+    let t = voice::apply(&text);
+    if t.trim().is_empty() {
+        Err(no_speech())
+    } else {
+        Ok(t)
+    }
 }
 
 // -------------------------------------------------------------- engine ----
@@ -328,6 +364,12 @@ fn busy_error(phase: Phase) -> AppError {
 /// Start a session. Blocking (waits for the mic stream): call from a
 /// worker thread, never the main thread.
 pub fn start(app: &AppHandle, kind: Kind) -> AppResult<()> {
+    start_with(app, kind, false).map(|_| ())
+}
+
+/// `start`, returning the new session's generation. `send`: "Dictar y
+/// enviar" (press Enter after the paste).
+fn start_with(app: &AppHandle, kind: Kind, send: bool) -> AppResult<u64> {
     // An update is replacing the app: starting now would be cut off mid-way.
     crate::busy::ensure_not_installing()?;
     let t0 = Instant::now();
@@ -348,6 +390,7 @@ pub fn start(app: &AppHandle, kind: Kind) -> AppResult<()> {
         s.text = None;
         s.error = None;
         s.held = false;
+        s.send = send && kind == Kind::Folder;
         s.waiter = None;
         s.task = None;
         s.target = if kind == Kind::Folder { paste::Target::foreground(s.gen) } else { None };
@@ -358,26 +401,27 @@ pub fn start(app: &AppHandle, kind: Kind) -> AppResult<()> {
     // The recorder can record without an engine ("Guardar sin transcribir").
     let preflight = if kind == Kind::Folder { engine_ready(app, &cfg) } else { Ok(()) };
     let open = preflight.is_ok().then(|| capture::begin(cfg.mic_device.clone()));
-    publish(app);
+    emit_state(app);
     if kind == Kind::Folder {
         window::show_folder(app);
         log::info!("latency: dictation hotkey->folder visible {}ms", t0.elapsed().as_millis());
     }
+    sync_status(app);
     if let Err(e) = preflight {
         fail(app, gen, e);
-        return Ok(());
+        return Ok(gen);
     }
     let rate = match open.expect("begin").recv_timeout(Duration::from_secs(3)) {
         Ok(Ok(rate)) => rate,
         Ok(Err(e)) => {
             capture::end();
             fail(app, gen, mic_error(e));
-            return Ok(());
+            return Ok(gen);
         }
         Err(_) => {
             capture::end();
             fail(app, gen, mic_error("el micrófono no respondió"));
-            return Ok(());
+            return Ok(gen);
         }
     };
     log::info!("latency: dictation hotkey->stream open {}ms", t0.elapsed().as_millis());
@@ -393,7 +437,7 @@ pub fn start(app: &AppHandle, kind: Kind) -> AppResult<()> {
     if let Err(e) = spawned {
         capture::end();
         fail(app, gen, AppError::internal(e));
-        return Ok(());
+        return Ok(gen);
     }
     if cfg.engine != "local" {
         crate::net::prewarm(groq::PREWARM_URL);
@@ -404,7 +448,7 @@ pub fn start(app: &AppHandle, kind: Kind) -> AppResult<()> {
     if let Some(t) = target {
         paste::remember_focus(&t);
     }
-    Ok(())
+    Ok(gen)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -423,6 +467,8 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
         Kind::Folder => (window::FOLDER, "dictation:level"),
         Kind::Recorder => (window::RECORDER, "dictation:recorder-level"),
     };
+    // "Mantener apretado para hablar": double Escape discards, while recording.
+    let _esc = (kind == Kind::Folder && cfg.hold_to_talk).then(|| EscGuard::install(&app, gen));
     loop {
         let msg = rx.recv_timeout(Duration::from_millis(50));
         rs.process(&capture::drain(), &mut pcm);
@@ -613,7 +659,7 @@ async fn finalize(app: AppHandle, gen: u64, sid: String, pcm: Vec<f32>, cut: usi
             Some(u) => u.finish(pcm[cut.min(pcm.len())..].to_vec()).await,
             None => transcribe_all(&app, &pcm, &cfg).await,
         };
-        let res = raw.and_then(|t| finish_text(&app, &t)).map(Some);
+        let res = raw.and_then(|t| finish_text(&app, &t)).and_then(|t| dictation_text(t, cfg.voice_commands)).map(Some);
         if let Err(e) = save.await.map_err(AppError::internal).and_then(|r| r) {
             log::warn!("dictation: could not keep audio: {e}");
         }
@@ -645,7 +691,7 @@ async fn finalize(app: AppHandle, gen: u64, sid: String, pcm: Vec<f32>, cut: usi
 
 /// Apply a transcription result to the session (and paste for the folder).
 async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) {
-    let (kind, target) = {
+    let (kind, target, send) = {
         let mut s = S.lock();
         if s.gen != gen || s.phase != Phase::Transcribing {
             return; // cancelled meanwhile
@@ -659,13 +705,14 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
             Err(e) => s.error = Some(e.clone()),
         }
         s.task = None;
-        (s.kind, s.target.clone())
+        (s.kind, s.target.clone(), s.send)
     };
     if let Err(e) = &result {
         log_failure("transcription", e);
     }
-    publish(app);
+    emit_state(app);
     if kind != Kind::Folder {
+        sync_status(app);
         return;
     }
     let mut hide_after = 12_000;
@@ -677,23 +724,61 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
     if let Ok(Some(text)) = result {
         let cfg = crate::settings::get(app).transcription;
         let t0 = Instant::now();
-        let outcome = tokio::task::spawn_blocking(move || paste::deliver(&text, target.as_ref(), cfg.auto_copy, cfg.auto_paste))
-            .await
-            .unwrap_or(paste::Outcome::None);
-        log::info!("dictation: delivery {:?} in {} ms", outcome, t0.elapsed().as_millis());
-        let name = match outcome {
-            paste::Outcome::Pasted => "pasted",
-            paste::Outcome::Copied => "copied",
-            paste::Outcome::None => "none",
+        // The folder closes as soon as Ctrl+V is sent; checking that the
+        // paste landed (and resending it) goes on, on the worker.
+        let sent = Arc::new(AtomicBool::new(false));
+        let on_sent = {
+            let (app, sent) = (app.clone(), sent.clone());
+            move || {
+                sent.store(true, Ordering::SeqCst);
+                emit_delivery(&app, paste::Outcome::Pasted);
+                to_idle(&app, gen);
+            }
         };
-        let _ = app.emit_to(window::FOLDER, "dictation:delivery", json!({ "outcome": name }));
+        let outcome = tokio::task::spawn_blocking(move || {
+            let outcome = paste::deliver(&text, target.as_ref(), cfg.auto_copy, pastes(cfg.auto_paste, send), on_sent);
+            if presses_enter(send, outcome) {
+                paste::send_enter();
+            }
+            outcome
+        })
+        .await
+        .unwrap_or(paste::Outcome::None);
+        log::info!("dictation: delivery {:?} in {} ms", outcome, t0.elapsed().as_millis());
+        if sent.load(Ordering::SeqCst) {
+            return; // already closed (state and status) when the paste was sent
+        }
+        emit_delivery(app, outcome);
         hide_after = done_hide_after(outcome);
     }
+    // After the delivery: the text doesn't wait for the tray to redraw.
+    sync_status(app);
     if hide_after == 0 {
         to_idle(app, gen);
     } else {
         schedule_hide(app, gen, hide_after);
     }
+}
+
+/// "Dictar y enviar" pastes even with "Pegar automáticamente" off: pasting
+/// and sending is what its hotkey is for.
+fn pastes(auto_paste: bool, send: bool) -> bool {
+    auto_paste || send
+}
+
+/// Enter goes only after a paste that was sent: text left on the clipboard
+/// is never "sent" to whatever has the focus.
+fn presses_enter(send: bool, outcome: paste::Outcome) -> bool {
+    send && outcome == paste::Outcome::Pasted
+}
+
+fn emit_delivery(app: &AppHandle, outcome: paste::Outcome) {
+    let name = match outcome {
+        paste::Outcome::Pasted => "pasted",
+        paste::Outcome::Copied => "copied",
+        paste::Outcome::None => "none",
+    };
+    let _ = app.emit_to(window::FOLDER, "dictation:delivery", json!({ "outcome": name }));
 }
 
 /// Nothing was heard: the folder just closes, with no error bubble.
@@ -787,27 +872,158 @@ fn to_idle(app: &AppHandle, gen: u64) {
 
 /// Hotkey: start when idle, stop + transcribe when recording or paused.
 pub fn toggle(app: &AppHandle) {
+    toggle_as(app, false);
+}
+
+/// "Dictar y enviar" hotkey: like `toggle`, and the dictation it starts or
+/// stops presses Enter after its paste.
+pub fn toggle_send(app: &AppHandle) {
+    toggle_as(app, true);
+}
+
+/// The generation of the session this press started, if it started one.
+fn toggle_as(app: &AppHandle, send: bool) -> Option<u64> {
     let (phase, kind) = {
         let s = S.lock();
         (s.phase, s.kind)
     };
     if kind == Kind::Recorder && phase.busy() {
         crate::toast::show(app, "La grabadora está en uso. Terminá esa grabación primero.", crate::toast::Kind::Info);
-        return;
+        return None;
     }
     match state::toggle_cmd(phase) {
-        Some(Cmd::Start) => {
-            if let Err(e) = start(app, Kind::Folder) {
-                crate::toast::error(app, &e.message);
-            }
-        }
+        Some(Cmd::Start) => match start_with(app, Kind::Folder, send) {
+            Ok(gen) => return Some(gen),
+            Err(e) => crate::toast::error(app, &e.message),
+        },
         Some(Cmd::Stop) => {
+            if send {
+                S.lock().send = true;
+            }
             stop(app, true);
         }
         _ => {
             // Transcribing: the folder shows it; say why the key did nothing.
             crate::toast::show(app, "Todavía estoy transcribiendo.", crate::toast::Kind::Info);
         }
+    }
+    None
+}
+
+// -------------------------------------------------------- hold to talk ----
+
+/// "Mantener apretado para hablar" (S1), kept in step with the setting.
+static HOLD_TO_TALK: AtomicBool = AtomicBool::new(false);
+/// A press held at least this long is a hold: releasing the key stops and
+/// transcribes. A shorter one is a tap and works like the plain hotkey.
+const HOLD_MIN: Duration = Duration::from_millis(400);
+/// The press that started the current dictation: when, and its generation.
+static HOLD_PRESS: Mutex<Option<(Instant, u64)>> = Mutex::new(None);
+/// A press may wait for the microphone; its release waits for it.
+static HOLD_SEQ: Mutex<()> = Mutex::new(());
+
+pub fn set_hold_to_talk(on: bool) {
+    HOLD_TO_TALK.store(on, Ordering::SeqCst);
+}
+
+pub fn holds_to_talk() -> bool {
+    HOLD_TO_TALK.load(Ordering::SeqCst)
+}
+
+fn is_hold(pressed: Instant, released: Instant) -> bool {
+    released.saturating_duration_since(pressed) >= HOLD_MIN
+}
+
+/// The dictation hotkey went down (`down`) or up at `at`, with hold to talk
+/// on. Down works like `toggle`; up after a hold stops the dictation that
+/// press started and transcribes it.
+pub fn hold_key(app: &AppHandle, down: bool, at: Instant) {
+    let _seq = HOLD_SEQ.lock();
+    if down {
+        let started = toggle_as(app, false);
+        *HOLD_PRESS.lock() = started.map(|gen| (at, gen));
+        return;
+    }
+    let press = HOLD_PRESS.lock().take();
+    if let Some((pressed, gen)) = press {
+        if is_hold(pressed, at) && S.lock().gen == gen {
+            stop(app, true);
+        }
+    }
+}
+
+// ------------------------------------------------------- double escape ----
+
+/// Two Escape presses this close discard a hold-to-talk dictation.
+const ESC_WINDOW: Duration = Duration::from_millis(700);
+const VK_ESCAPE: u16 = 0x1B;
+const ESC_HOOK: &str = "dictation-esc";
+/// The session whose Escape handler is installed.
+static ESC_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// Double Escape: a held key (auto-repeat) is one press; a second press
+/// needs a release in between.
+#[derive(Debug, Default)]
+struct EscPresses {
+    held: bool,
+    last: Option<Instant>,
+}
+
+impl EscPresses {
+    /// True on the second press within `ESC_WINDOW`.
+    fn key(&mut self, down: bool, at: Instant) -> bool {
+        if !down {
+            self.held = false;
+            return false;
+        }
+        if self.held {
+            return false;
+        }
+        self.held = true;
+        match self.last.take() {
+            Some(prev) if at.saturating_duration_since(prev) <= ESC_WINDOW => true,
+            _ => {
+                self.last = Some(at);
+                false
+            }
+        }
+    }
+}
+
+/// Watches Escape (never swallowing it) while one session records.
+struct EscGuard {
+    gen: u64,
+}
+
+impl EscGuard {
+    fn install(app: &AppHandle, gen: u64) -> Self {
+        ESC_GEN.store(gen, Ordering::SeqCst);
+        let app = app.clone();
+        let presses = Mutex::new(EscPresses::default());
+        crate::platform::kbhook::set_handler(
+            ESC_HOOK,
+            Some(Arc::new(move |ev: crate::platform::kbhook::KeyEvent| {
+                if ev.vk == VK_ESCAPE && presses.lock().key(ev.down, Instant::now()) {
+                    // Never wait inside the keyboard hook.
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        if S.lock().gen == gen {
+                            cancel(&app);
+                        }
+                    });
+                }
+                false
+            })),
+        );
+        Self { gen }
+    }
+}
+
+impl Drop for EscGuard {
+    fn drop(&mut self) {
+        let gen = self.gen;
+        // A newer session may already watch Escape: leave its handler.
+        crate::platform::kbhook::remove_handler_unless(ESC_HOOK, move || ESC_GEN.load(Ordering::SeqCst) != gen);
     }
 }
 
@@ -998,7 +1214,10 @@ pub async fn retry_session(app: &AppHandle, sid: &str) -> AppResult<String> {
     let _ = store::session_set_status(&crate::db::conn(app), sid, "pending", None);
     let cfg = crate::settings::get(app).transcription;
     let res = match engine_ready(app, &cfg) {
-        Ok(()) => transcribe_all(app, &pcm, &cfg).await.and_then(|t| finish_text(app, &t)),
+        Ok(()) => transcribe_all(app, &pcm, &cfg)
+            .await
+            .and_then(|t| finish_text(app, &t))
+            .and_then(|t| dictation_text(t, cfg.voice_commands)),
         Err(e) => Err(e),
     };
     let c = crate::db::conn(app);
@@ -1156,6 +1375,69 @@ mod tests {
         assert!(!keeps_discarded(Duration::from_secs(9)));
         assert!(keeps_discarded(Duration::from_secs(10)));
         assert_eq!(discarded_message(65), "Descartaste la grabación de 1:05.");
+    }
+
+    #[test]
+    fn a_hold_stops_on_release_but_a_short_tap_keeps_recording() {
+        let t0 = Instant::now();
+        assert!(!is_hold(t0, t0 + Duration::from_millis(150)), "a tap works like today");
+        assert!(!is_hold(t0, t0 + Duration::from_millis(399)));
+        assert!(is_hold(t0, t0 + Duration::from_millis(400)));
+        assert!(is_hold(t0, t0 + Duration::from_secs(20)));
+        // A release reported before its press is never a hold.
+        assert!(!is_hold(t0 + Duration::from_secs(1), t0));
+    }
+
+    #[test]
+    fn hold_to_talk_is_off_until_its_setting_turns_it_on() {
+        assert!(!holds_to_talk());
+    }
+
+    #[test]
+    fn double_escape_discards_but_one_or_a_held_escape_does_not() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut e = EscPresses::default();
+        assert!(!e.key(true, ms(0)), "one press arms");
+        assert!(!e.key(true, ms(100)), "auto-repeat of a held key is the same press");
+        assert!(!e.key(false, ms(150)));
+        assert!(e.key(true, ms(600)), "second press within the window discards");
+
+        let mut e = EscPresses::default();
+        assert!(!e.key(true, ms(0)));
+        assert!(!e.key(false, ms(50)));
+        assert!(!e.key(true, ms(800)), "too late: arms again");
+        assert!(!e.key(false, ms(850)));
+        assert!(e.key(true, ms(1200)));
+    }
+
+    #[test]
+    fn dictate_and_send_pastes_then_presses_enter_only_after_a_paste() {
+        assert!(pastes(false, true), "its hotkey pastes even with auto paste off");
+        assert!(presses_enter(true, paste::Outcome::Pasted));
+        assert!(!presses_enter(true, paste::Outcome::Copied));
+        assert!(!presses_enter(true, paste::Outcome::None));
+    }
+
+    #[test]
+    fn a_plain_dictation_never_presses_enter_and_keeps_its_paste_setting() {
+        assert!(!pastes(false, false));
+        assert!(pastes(true, false));
+        assert!(!presses_enter(false, paste::Outcome::Pasted));
+    }
+
+    #[test]
+    fn voice_commands_apply_only_when_they_are_on() {
+        let said = "Hola. Nueva línea. Esto no. Borrar eso. Chau.".to_string();
+        assert_eq!(dictation_text(said.clone(), false).unwrap(), said);
+        assert_eq!(dictation_text(said, true).unwrap(), "Hola.\r\nChau.");
+    }
+
+    #[test]
+    fn deleting_everything_with_voice_commands_is_like_nothing_heard() {
+        let e = dictation_text("Hola. Borrar eso.".into(), true).unwrap_err();
+        assert_eq!(e.code, "no_speech");
+        assert!(closes_silently(&e));
     }
 
     #[test]

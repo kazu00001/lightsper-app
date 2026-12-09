@@ -1,6 +1,7 @@
 import { Clock, MessageSquareText, Search, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { dictation } from "../../shared/api";
+import { retentionEmptyHint, retentionNotice, type TranscriptRetention } from "../../dictation/logic";
 import type { DictationState, TranscriptItem } from "../../shared/types";
 import { Button, ConfirmButton, Group, IconButton, Segmented, Spinner, TextField, formatDuration, formatWhen } from "../../shared/ui";
 import { appendPage } from "../historyList";
@@ -28,7 +29,7 @@ export function HistorySection() {
         />
       </div>
       {tab === "transcripts" ? (
-        <Transcripts track={sv.track} />
+        <Transcripts track={sv.track} retention={sv.settings.transcription.transcriptRetention} />
       ) : (
         <>
           <PendingVideos />
@@ -43,7 +44,7 @@ export function HistorySection() {
   );
 }
 
-function Transcripts({ track }: { track: <T>(p: Promise<T>) => Promise<T | undefined> }) {
+function Transcripts({ track, retention }: { track: <T>(p: Promise<T>) => Promise<T | undefined>; retention: TranscriptRetention }) {
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<TranscriptItem[] | null>(null);
   const [total, setTotal] = useState(0);
@@ -89,7 +90,7 @@ function Transcripts({ track }: { track: <T>(p: Promise<T>) => Promise<T | undef
   return (
     <>
       <Notice tone="info" icon={<Clock size={16} />}>
-        Las sesiones de audio y las transcripciones se borran solas a las 48 horas.
+        {retentionNotice(retention)}
       </Notice>
       <Group
         aside={
@@ -125,7 +126,7 @@ function Transcripts({ track }: { track: <T>(p: Promise<T>) => Promise<T | undef
           query.trim() ? (
             <EmptyState icon={<Search size={22} />} title={`Nada coincide con «${query.trim()}»`} action={<Button size="s" onClick={() => setQuery("")}>Limpiar búsqueda</Button>} />
           ) : (
-            <EmptyState icon={<MessageSquareText size={22} />} title="Todavía no hay transcripciones" hint="Lo que dictes aparece acá durante 48 horas." />
+            <EmptyState icon={<MessageSquareText size={22} />} title="Todavía no hay transcripciones" hint={retentionEmptyHint(retention)} />
           )
         ) : (
           <div className="list">

@@ -14,16 +14,21 @@ interface Props {
  *
  * The bubble window is sized to its content and re-anchored whenever that size
  * changes, so a tag that pops in by growing the content makes the whole bubble
- * jump. While capturing, an invisible copy with every tag on reserves the
- * widest size up front; the visible pill then grows and shrinks inside that
- * space with a CSS transition, and the window never resizes. */
+ * jump. An invisible copy with every tag on reserves the widest size up front;
+ * the visible pill then grows and shrinks inside that space with a CSS
+ * transition, and the window never resizes.
+ *
+ * The reserve stays at idle (the hidden window already has the capture size
+ * when the hotkey shows it) and while transcribing (the control keys don't
+ * slide as they retract). It goes at done and error: the transparent window
+ * would otherwise stay wider and block clicks under it while the bubble is up. */
 export function Timer({ phase, face, elapsedMs, muted, onDiscard }: Props) {
   const capturing = phase === "recording" || phase === "paused";
-  const showDiscard = capturing || phase === "transcribing";
-  const clock = (paused: boolean, isMuted: boolean) => (
+  const reserve = phase !== "done" && phase !== "error";
+  const clock = (ms: number, paused: boolean, isMuted: boolean) => (
     <>
       <i className="dw-timer__dot" />
-      <span className="dw-timer__time">{formatDuration(elapsedMs)}</span>
+      <span className="dw-timer__time">{formatDuration(ms)}</span>
       <span className="dw-timer__tag" data-on={paused}>
         En pausa
       </span>
@@ -40,15 +45,18 @@ export function Timer({ phase, face, elapsedMs, muted, onDiscard }: Props) {
 
   return (
     <div className="dw-timer-cell">
-      {capturing && (
+      {reserve && (
         <div className="dw-timer dw-timer--ghost" aria-hidden="true">
-          {clock(true, true)}
+          {/* At idle it matches the "0:00" a new recording starts with. */}
+          {clock(phase === "idle" ? 0 : elapsedMs, true, true)}
           {discard}
         </div>
       )}
-      <div className="dw-timer" data-phase={phase}>
-        {face === "transcribing" ? <span>Transcribiendo…</span> : clock(phase === "paused", muted && capturing)}
-        {showDiscard && discard}
+      {/* The X stays while the pill fades out (done, error, idle) so its width
+          doesn't snap; the faded pill takes no pointer events. */}
+      <div className="dw-timer" data-phase={phase} data-face={face}>
+        {face === "transcribing" ? <span>Transcribiendo…</span> : clock(elapsedMs, phase === "paused", muted && capturing)}
+        {discard}
       </div>
     </div>
   );
