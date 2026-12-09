@@ -40,6 +40,8 @@
 
 .toast__text {
   min-width: 0;
+  /* Countdown steps ("Captura en 3…") keep one width, so the pill holds still. */
+  font-variant-numeric: tabular-nums;
   /* The window ignores the cursor, so a tooltip never shows: wrap instead. */
   display: -webkit-box;
   -webkit-box-orient: vertical;

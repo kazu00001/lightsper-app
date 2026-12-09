@@ -71,4 +71,21 @@ describe("toast page", () => {
     await show({ id: 7, text: "", kind: "info", durationMs: 0 });
     expect(host.querySelector(".toast")).toBeNull();
   });
+
+  // A live region mounted together with its first text is often not read, so
+  // the next countdown's first step would be silent.
+  it("keeps the live region mounted between toasts", async () => {
+    const { Toast } = await import("./Toast");
+    await act(async () => root.render(<Toast />));
+    const stage = host.querySelector(".toast-stage")!;
+    expect(stage.getAttribute("aria-live")).toBe("polite");
+    expect(stage.textContent).toBe("");
+    const show = (payload: unknown) => act(async () => handlers.get("toast:show")!({ payload }));
+    await show({ id: 3, text: "Captura en 3…", kind: "info", durationMs: 1600 });
+    expect(host.querySelector(".toast-stage")).toBe(stage);
+    await show({ id: 3, text: "", kind: "info", durationMs: 0 });
+    expect(host.querySelector(".toast-stage")).toBe(stage);
+    await show({ id: 4, text: "Error", kind: "error", durationMs: 1600 });
+    expect(stage.getAttribute("aria-live")).toBe("assertive");
+  });
 });

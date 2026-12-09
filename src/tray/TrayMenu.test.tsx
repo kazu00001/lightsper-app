@@ -135,6 +135,17 @@ describe("tray menu", () => {
     const key = host.querySelector("#tray-dictation")!;
     expect(key.querySelector(".tray-big__label")!.textContent).toBe("Dictado");
     expect(key.querySelector(".tray-big__icon .ct-spinner")).not.toBeNull();
+    // The spinner is aria-hidden: the busy state reaches screen readers here.
+    expect(key.getAttribute("aria-busy")).toBe("true");
+    expect(key.querySelector(".sr-only")!.textContent).toBe(", transcribiendo");
+  });
+
+  it("drops the busy state once the transcription ends", async () => {
+    await act(async () => listeners.get("status:changed")!({ dictation: "transcribing", video: false, replay: false, label: "transcribing" }));
+    await act(async () => listeners.get("status:changed")!({ dictation: "idle", video: false, replay: false, label: "ready" }));
+    const key = host.querySelector("#tray-dictation")!;
+    expect(key.hasAttribute("aria-busy")).toBe(false);
+    expect(key.querySelector(".sr-only")).toBeNull();
   });
 
   it("turns the update item into 'Actualizar Lightsper vX' when a version is available", async () => {

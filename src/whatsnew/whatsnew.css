@@ -425,13 +425,14 @@
 }
 .wn-dots {
   display: flex;
-  gap: 2px;
+  /* The hit boxes touch; the drawn dot inside stays 6 px. */
+  margin-block: -5px;
 }
 .wn-dot {
   display: grid;
   place-items: center;
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 24px;
   padding: 0;
   border: 0;
   background: none;
@@ -449,7 +450,7 @@
   background: var(--text-3);
 }
 .wn-dot[aria-current="step"] {
-  width: 24px;
+  width: 28px;
 }
 .wn-dot[aria-current="step"]::before {
   width: 18px;

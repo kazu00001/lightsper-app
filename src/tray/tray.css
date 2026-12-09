@@ -123,6 +123,11 @@ body,
 .tray-big .ct-keycaps {
   flex-wrap: wrap;
 }
+/* One stroke weight per row: lucide draws 2 on a 24 viewBox, the shared
+   spinner 3. */
+.tray-big__icon .ct-spinner > * {
+  stroke-width: 2;
+}
 
 .tray-big.is-lit .tray-big__icon {
   color: var(--accent);
@@ -242,9 +247,16 @@ body,
 .tray-row--paused .tray-row__aside {
   color: var(--accent);
 }
-/* Hotkeys paused: their keycaps fade, they do nothing until resumed. */
+/* Raw amber is ~1.5:1 on the light (bright custom background) panel; the
+   dark-ink --focus is the amber tuned for that ground. */
+[data-ink="dark"] .tray-row--paused .tray-row__icon,
+[data-ink="dark"] .tray-row--paused .tray-row__aside {
+  color: var(--focus);
+}
+/* Hotkeys paused: their keycaps fade, they do nothing until resumed. Faded,
+   not illegible: the shortcut still names the action. */
 .tray.is-hk-paused .ct-keycaps {
-  opacity: 0.45;
+  opacity: 0.65;
 }
 
 .tray-badge {

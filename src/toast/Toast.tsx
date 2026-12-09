@@ -53,12 +53,15 @@ export function Toast() {
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  if (!toast) return null;
+  // The live region stays mounted (empty between toasts): screen readers often
+  // skip text inserted together with its region, e.g. a countdown's first step.
   return (
-    <div className="toast-stage" aria-live={toast.kind === "error" ? "assertive" : "polite"}>
-      <div key={toast.id} className={`toast toast--${toast.kind} ${leaving ? "is-leaving" : ""}`} role="status">
-        <span className="toast__text">{toast.text}</span>
-      </div>
+    <div className="toast-stage" aria-live={toast?.kind === "error" ? "assertive" : "polite"}>
+      {toast && (
+        <div key={toast.id} className={`toast toast--${toast.kind} ${leaving ? "is-leaving" : ""}`} role="status">
+          <span className="toast__text">{toast.text}</span>
+        </div>
+      )}
     </div>
   );
 }
