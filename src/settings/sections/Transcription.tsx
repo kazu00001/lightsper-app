@@ -10,11 +10,14 @@ import { errorText, useSectionSave } from "../useSectionSave";
 
 type T = Settings["transcription"];
 
-const LOCAL_MODELS: { value: T["localModel"]; label: string; size: string }[] = [
-  { value: "base", label: "Base — el más rápido", size: "unos 150 MB" },
-  { value: "small", label: "Small — equilibrado", size: "unos 490 MB" },
-  { value: "large-v3-turbo", label: "Large v3 Turbo — el más preciso", size: "unos 1,6 GB" },
+const LOCAL_MODELS: { value: T["localModel"]; name: string; label: string; size: string }[] = [
+  { value: "base", name: "Base", label: "Base — el más rápido", size: "unos 150 MB" },
+  { value: "small", name: "Small", label: "Small — equilibrado", size: "unos 490 MB" },
+  { value: "large-v3-turbo", name: "Large v3 Turbo", label: "Large v3 Turbo — el más preciso", size: "unos 1,6 GB" },
 ];
+
+/** Friendly model name for copy ("Large v3 Turbo", not "large-v3-turbo"). */
+const modelName = (id: string) => LOCAL_MODELS.find((m) => m.value === id)?.name ?? id;
 
 export function TranscriptionSection() {
   const sv = useSectionSave();
@@ -169,13 +172,13 @@ function LocalModel({ selected, onSelect }: { selected: T["localModel"]; onSelec
           </>
         ) : (
           <Button variant="primary" icon={<Download size={16} />} onClick={install}>
-            {st?.installed ? `Instalar ${selected}` : "Instalar modelo"}
+            {st?.installed ? `Instalar ${info.name}` : "Instalar modelo"}
           </Button>
         )}
       </Field>
       {st?.installed && !installedHere && !st.installing && (
         <Notice tone="info">
-          Tenés instalado el modelo «{st.model}». Instalá «{selected}» para usarlo, o volvé a elegir «{st.model}».
+          Tenés instalado el modelo «{modelName(st.model)}». Instalá «{info.name}» para usarlo, o volvé a elegir «{modelName(st.model)}».
         </Notice>
       )}
       {err && (
