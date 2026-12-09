@@ -32,7 +32,7 @@ interface Props {
   fullText: string | undefined;
   /** Clock for "hace 3 min" (changes when the panel opens). */
   now: number;
-  onHover: (index: number) => void;
+  onHover: (index: number, x: number, y: number) => void;
   onAction: (action: RowAction, item: ClipRow) => void;
 }
 
@@ -132,6 +132,7 @@ function RowImpl({ item, index, selected, armed, fullText, now, onHover, onActio
   return (
     <div
       role="option"
+      id={`cb-row-${item.id}`}
       aria-selected={selected}
       className={`cb-row ${selected ? "is-selected" : ""} ${item.pinned ? "is-pinned" : ""}`}
       style={{ transform: `translateY(${index * ROW_H}px)` }}
@@ -140,7 +141,7 @@ function RowImpl({ item, index, selected, armed, fullText, now, onHover, onActio
       onDragStart={onDragStart}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onMouseMove={() => !selected && onHover(index)}
+      onMouseMove={(e) => !selected && onHover(index, e.clientX, e.clientY)}
       onClick={() => {
         if (dragged.current) return;
         onAction("paste", item);
@@ -171,22 +172,22 @@ function RowImpl({ item, index, selected, armed, fullText, now, onHover, onActio
             <IconPin filled={item.pinned} />
           </IconButton>
           {item.kind === "image" && (
-            <IconButton size="s" label="Editar en el editor de capturas" onClick={() => onAction("edit", item)}>
+            <IconButton size="s" label="Editar en el editor de capturas (Ctrl+E)" onClick={() => onAction("edit", item)}>
               <IconPencil />
             </IconButton>
           )}
           {item.kind === "video" && (
-            <IconButton size="s" label="Recortar video" onClick={() => onAction("trim", item)}>
+            <IconButton size="s" label="Recortar video (Ctrl+T)" onClick={() => onAction("trim", item)}>
               <IconScissors />
             </IconButton>
           )}
           {item.kind === "link" && (
-            <IconButton size="s" label="Abrir enlace" onClick={() => onAction("open", item)}>
+            <IconButton size="s" label="Abrir enlace (Ctrl+O)" onClick={() => onAction("open", item)}>
               <IconExternal />
             </IconButton>
           )}
           {fileLike && (
-            <IconButton size="s" label="Abrir ubicación" onClick={() => onAction("reveal", item)}>
+            <IconButton size="s" label="Abrir ubicación (Ctrl+Mayús+O)" onClick={() => onAction("reveal", item)}>
               <IconFolder />
             </IconButton>
           )}

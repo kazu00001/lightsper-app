@@ -940,11 +940,17 @@ fn dibv5(bmp: &Bitmap) -> Vec<u8> {
 
 pub fn clipboard_set_image(bmp: &Bitmap, transient: bool) -> Result<()> {
     let dib = dibv5(bmp);
+    // Registered "PNG" format too: apps that paste transparency read it
+    // instead of the DIB. Failing to encode it must not fail the copy.
+    let png = bmp.encode_png().ok();
     open_clipboard()?;
     let _g = ClipboardGuard;
     unsafe {
         EmptyClipboard()?;
         put_bytes(CF_DIBV5.0 as u32, &dib)?;
+        if let Some(png) = &png {
+            let _ = put_bytes(register_format("PNG"), png);
+        }
         if transient {
             mark_transient()?;
         }
