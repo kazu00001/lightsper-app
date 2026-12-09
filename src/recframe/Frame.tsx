@@ -70,10 +70,13 @@ export function Frame() {
 
   const area = info ? (local ?? toCss(info.rect, info.monitor, window.devicePixelRatio || info.scale)) : null;
 
-  // Keep the canvas backing store in device pixels.
+  // Keep the canvas backing store in device pixels. The canvas unmounts while
+  // the frame is hidden, so every show sizes the fresh one, even when the area
+  // is the same as last time. A grip drag only changes the CSS size; the store
+  // is sized once when the drag settles (no drawing happens while dragging).
   useEffect(() => {
     const c = canvas.current;
-    if (!c || !area) return;
+    if (!c || !area || local) return;
     const dpr = window.devicePixelRatio || 1;
     const w = Math.round(area.w * dpr);
     const h = Math.round(area.h * dpr);
@@ -82,7 +85,7 @@ export function Frame() {
       c.height = h;
       redraw();
     }
-  }, [area?.w, area?.h]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [area?.w, area?.h, info?.visible, local === null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!info || !info.visible || !area) return null;
 

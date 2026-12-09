@@ -1,0 +1,72 @@
+// The frame window is prewarmed and reused across recordings; its page
+// unmounts the canvas while hidden and mounts a fresh one on the next show.
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FrameInfo } from "../recbar/recApi";
+
+const listeners = new Map<string, (p: unknown) => void>();
+const INFO: FrameInfo = {
+  visible: true,
+  rect: { x: 100, y: 100, w: 400, h: 300 },
+  monitor: { x: 0, y: 0, w: 1920, h: 1080 },
+  scale: 1,
+  fullScreen: false,
+  drawMode: false,
+};
+
+vi.mock("../shared/rpc", () => ({
+  RpcError: class extends Error {},
+  call: vi.fn((_module: string, method: string) => Promise.resolve(method === "frameInfo" ? INFO : true)),
+  on: (event: string, cb: (p: unknown) => void) => {
+    listeners.set(event, cb);
+    return () => listeners.delete(event);
+  },
+}));
+
+let root: Root;
+let host: HTMLDivElement;
+
+beforeEach(async () => {
+  listeners.clear();
+  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  HTMLCanvasElement.prototype.getContext = (() => null) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+  HTMLElement.prototype.setPointerCapture = () => {};
+  const { Frame } = await import("./Frame");
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () => root.render(<Frame />));
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+const frame = (info: Partial<FrameInfo>) => act(() => listeners.get("recording:frame")!({ ...INFO, ...info }));
+const canvas = () => host.querySelector("canvas")!;
+const pointer = (el: Element, type: string, clientX: number, clientY = 0) =>
+  act(() => void el.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX, clientY })));
+
+describe("Frame drawing layer", () => {
+  it("sizes the backing store to the area on every show, even with the same area", () => {
+    expect([canvas().width, canvas().height]).toEqual([400, 300]);
+    frame({ visible: false });
+    expect(host.querySelector("canvas")).toBeNull();
+    frame({ visible: true });
+    expect([canvas().width, canvas().height]).toEqual([400, 300]);
+  });
+
+  it("keeps the backing store while a grip drags and sizes it once after", () => {
+    const grip = host.querySelector(".rf-grip--e")!;
+    pointer(grip, "pointerdown", 0);
+    pointer(grip, "pointermove", 50);
+    expect(canvas().style.width).toBe("450px");
+    expect(canvas().width).toBe(400);
+    pointer(grip, "pointerup", 50);
+    frame({ rect: { ...INFO.rect, w: 450 } });
+    expect([canvas().width, canvas().height]).toEqual([450, 300]);
+  });
+});
