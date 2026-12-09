@@ -77,9 +77,11 @@
   visibility: visible;
   animation: rb-fade 140ms var(--ease-out) backwards;
 }
+/* A deeper red than --danger, so the white "¿Descartar?" stays legible
+   (about 4.9:1). */
 .rb__onair.is-esc {
   color: #fff4ef;
-  background: var(--danger);
+  background: #c93426;
 }
 .rb__onair.is-on {
   color: #fff4ef;
@@ -176,9 +178,10 @@
   background: var(--key-hover);
   color: var(--danger);
 }
-/* Armed discard: the close key stays sunk, in the danger color. */
-.rb .ct-icon-btn--m.is-danger.is-active,
-.rb .ct-icon-btn--m.is-danger.is-active:hover:not(:disabled) {
+/* Armed discard: the close key stays sunk, in the danger color. A one-shot
+   action, not a toggle, so a class and no aria-pressed. */
+.rb .ct-icon-btn--m.is-danger.is-armed,
+.rb .ct-icon-btn--m.is-danger.is-armed:hover:not(:disabled) {
   background: var(--well);
   color: var(--danger);
 }
@@ -232,7 +235,8 @@
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border-radius: 9px;
+  /* Concentric: the 7px keys + 2px padding + 1px border. */
+  border-radius: 10px;
   /* A well, like the recorder's tab well; the chosen tool is a raised key. */
   background: var(--well);
   border: 1px solid var(--line);

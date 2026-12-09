@@ -245,7 +245,11 @@ body {
   .rf-size {
     animation-name: rf-fade;
   }
+  /* The global reduced-motion rule cuts every animation to 1ms, which would
+     drop the ring before the video catches it: keep the plain fade's length
+     (RING_MS in rings.ts). The class outranks the universal selector. */
   .rf-click {
     animation-name: rf-click-fade;
+    animation-duration: 560ms !important;
   }
 }

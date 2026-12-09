@@ -66,6 +66,14 @@ describe("RecBar clock", () => {
     expect(clock.textContent).toBe("1:05");
     expect(clock.querySelectorAll(".ct-dg")).toHaveLength(3);
   });
+
+  it("ticks outside the live region; only the lamp announces", () => {
+    push({ phase: "paused" });
+    const clock = host.querySelector(".rb__clock")!;
+    expect(clock.getAttribute("role")).toBe("timer");
+    expect(clock.closest("[aria-live]")).toBeNull();
+    expect(host.querySelector(".rb__onair")!.getAttribute("aria-live")).toBe("polite");
+  });
 });
 
 describe("RecBar discard", () => {
@@ -86,7 +94,9 @@ describe("RecBar discard", () => {
     click(key);
     expect(closeKey()).toBe(key);
     expect(key.getAttribute("aria-label")).toBe("Tocá otra vez para descartar");
-    expect(key.classList.contains("is-active")).toBe(true);
+    expect(key.classList.contains("is-armed")).toBe(true);
+    // A one-shot destructive action, not a pressed toggle.
+    expect(key.hasAttribute("aria-pressed")).toBe(false);
     expect(host.querySelector(".rb__discard")).toBeNull();
     expect(shownLamp()).toBe("¿Descartar?");
     expect(host.querySelector(".rb__onair")!.classList.contains("is-esc")).toBe(true);

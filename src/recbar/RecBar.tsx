@@ -139,8 +139,10 @@ export function RecBar() {
 
   return (
     <div className="rb" ref={root} data-phase={s.phase}>
-      <div className="rb__time" aria-live="polite">
+      {/* Only the lamp is live: the ticking clock would bury its state changes. */}
+      <div className="rb__time">
         <span
+          aria-live="polite"
           className={`rb__onair ${s.phase === "recording" && !starting && !armed ? "is-on" : ""} ${armed ? "is-esc" : ""}`}
           title={confirmCancel ? "Tocá la X otra vez para descartar" : s.escArmed ? "Apretá Escape otra vez para terminar" : undefined}
         >
@@ -150,7 +152,7 @@ export function RecBar() {
             </span>
           ))}
         </span>
-        <span className={`rb__clock ${paused ? "is-paused" : ""}`}>
+        <span role="timer" className={`rb__clock ${paused ? "is-paused" : ""}`}>
           <Digits text={formatDuration(elapsed)} />
         </span>
       </div>
@@ -226,7 +228,7 @@ export function RecBar() {
           <IconButton
             label={confirmCancel ? "Tocá otra vez para descartar" : "Cancelar y descartar"}
             tone="danger"
-            active={confirmCancel || undefined}
+            className={confirmCancel ? "is-armed" : undefined}
             disabled={!live}
             onClick={() => (confirmCancel ? act("cancel", recording.cancel) : setConfirmCancel(true))}
           >

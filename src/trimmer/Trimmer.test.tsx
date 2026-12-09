@@ -10,6 +10,7 @@ const rpc = vi.hoisted(() => ({
   call: vi.fn((_module: string, method: string) => {
     if (method === "probe") return Promise.resolve({ durationMs: 75_000, width: 1280, height: 720, hasAudio: true });
     if (method === "gifCopy") return Promise.resolve({ path: "C:\\v\\clip.gif" });
+    if (method === "trim") return Promise.resolve({ path: "C:\\v\\clip-trim.mp4" });
     return Promise.resolve(true);
   }),
 }));
@@ -56,6 +57,15 @@ describe("Trimmer readouts", () => {
     expect(host.querySelector(".tr__len")!.querySelectorAll(".ct-dg")).toHaveLength(4);
   });
 
+  it("dim only the total: the current time's digit cells are not inside it", () => {
+    const time = host.querySelector(".tr__time")!;
+    const total = time.querySelector(":scope > .tr__total")!;
+    expect(total.textContent).toBe("/ 1:15.0");
+    // The current time's cells sit directly in the readout, outside the total.
+    expect(time.querySelectorAll(":scope > .ct-dg")).toHaveLength(4);
+    expect([...time.children].filter((c) => !c.classList.contains("ct-dg"))).toEqual([total]);
+  });
+
   it("keep each mark's digits in one grid item", () => {
     const marks = [...host.querySelectorAll(".tr__mark")];
     expect(marks.map((m) => m.textContent)).toEqual(["0:00.0", "1:15.0"]);
@@ -87,5 +97,34 @@ describe("Copiar como GIF (optional)", () => {
     const ok = host.querySelector(".tr__ok")!;
     expect(ok.textContent).toContain("GIF copiado para pegar");
     expect(ok.querySelector(".tr__ok-text")!.getAttribute("title")).toBe("C:\\v\\clip.gif");
+  });
+});
+
+describe("Keyboard shortcuts", () => {
+  const trims = () => rpc.call.mock.calls.filter((c) => c[1] === "trim").length;
+  const press = (target: EventTarget, key: string) =>
+    act(async () => void target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+
+  it("Enter saves the span when focus is on the page", async () => {
+    await press(document.body, "Enter");
+    expect(trims()).toBe(1);
+  });
+
+  it("Enter on a focused button leaves it to the button: no save", async () => {
+    opts.gif = true;
+    await render();
+    const gif = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Copiar como GIF"))!;
+    gif.focus();
+    const ev = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    await act(async () => void gif.dispatchEvent(ev));
+    expect(trims()).toBe(0);
+    expect(ev.defaultPrevented).toBe(false);
+  });
+
+  it("Space on a focused button is not taken for playback", async () => {
+    const mark = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Marcar inicio"))!;
+    const ev = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    await act(async () => void mark.dispatchEvent(ev));
+    expect(ev.defaultPrevented).toBe(false);
   });
 });

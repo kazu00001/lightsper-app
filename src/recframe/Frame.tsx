@@ -8,6 +8,7 @@ import { recording } from "../shared/api";
 import { on } from "../shared/rpc";
 import type { Rect } from "../shared/types";
 import { EVENT_FRAME, EVENT_PEN, recInternal, type FrameInfo, type PenEvent } from "../recbar/recApi";
+import { Digits } from "../recbar/Digits";
 import { addPoint, paint, startShape, undo, type Shape, type Tool } from "./draw";
 import { dragRect, MIN_AREA, toCss, toPhysical, type Handle } from "./geometry";
 
@@ -176,7 +177,7 @@ export function Frame() {
               leaves a hole. Below only at the top of the screen. */}
           {local && (
             <span className={`rf-size ${area.y < SIZE_ROOM ? "rf-size--below" : ""}`}>
-              {Math.round(local.w * px)} × {Math.round(local.h * px)}
+              <Digits text={`${Math.round(local.w * px)} × ${Math.round(local.h * px)}`} />
             </span>
           )}
         </div>

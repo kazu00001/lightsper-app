@@ -57,21 +57,49 @@ fn recording_monitor() -> Option<Rect> {
     ui::frame_info().filter(|i| i.visible).map(|i| i.monitor)
 }
 
+/// One `sync` at a time: a quick ON→OFF toggle must not let the ON pass,
+/// still building the window, finish after the OFF pass.
+static SYNC: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 /// App start and every change of the option: create or drop the overlay, and
 /// start or stop listening when a recording is on screen.
 pub fn sync(app: &AppHandle) {
+    // Never wait for the lock here: this may be the main thread, and the
+    // holder may be waiting on it to build the window. Queue behind it
+    // instead; the queued pass reads the option fresh.
+    if let Some(_guard) = SYNC.try_lock() {
+        sync_locked(app);
+    } else {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let _guard = SYNC.lock();
+            sync_locked(&app);
+        });
+    }
+}
+
+fn sync_locked(app: &AppHandle) {
     let monitor = recording_monitor();
     let p = plan(enabled(app), monitor.is_some());
     if !p.window {
-        hook::stop();
-        if let Some(w) = app.get_webview_window(LABEL) {
-            let _ = w.destroy();
-        }
+        drop_overlay(app);
         return;
     }
     let Some(w) = ensure_window(app) else { return };
+    // Turned off while the window was being built: undo, do not cover.
+    if !enabled(app) {
+        drop_overlay(app);
+        return;
+    }
     if let (true, Some(m)) = (p.hook, monitor) {
         cover(app, &w, m);
+    }
+}
+
+fn drop_overlay(app: &AppHandle) {
+    hook::stop();
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.destroy();
     }
 }
 
@@ -145,7 +173,8 @@ fn cover(app: &AppHandle, w: &WebviewWindow, monitor: Rect) {
 /// One press seen by the hook (on its worker thread, never in the hook).
 #[cfg_attr(not(windows), allow(dead_code))]
 fn on_press(app: &AppHandle, at: (i32, i32)) {
-    if session::state().phase != Phase::Recording {
+    // A hook left behind by a late toggle never draws while the option is off.
+    if !enabled(app) || session::state().phase != Phase::Recording {
         return;
     }
     let Some(i) = ui::frame_info().filter(|i| i.visible && !i.draw_mode) else {
