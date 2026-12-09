@@ -7,6 +7,7 @@ import { Button, IconButton } from "../shared/ui";
 import { clipInternal, EV_CHANGED, listRows } from "./api";
 import { inkFor } from "./display";
 import { IconClose, IconEyeOff, IconGear, IconSearch, IconShelf } from "./icons";
+import { boundedPut, createHoverGate, mergeFirstPage, rowShortcut, SEARCH_DEBOUNCE_MS, selectionAfterRefresh } from "./listLogic";
 import { FILTERS, moveSelection, nextFilter } from "./nav";
 import { Row, ROW_H, type RowAction } from "./Row";
 import type { ClipRow, Filter } from "./types";
@@ -14,6 +15,23 @@ import { revealScrollTop, visibleRange } from "./virtual";
 import "./panel.css";
 
 const PAGE = 120;
+/** Full texts kept for dragging long items: only the latest few. */
+const FULL_TEXT_CACHE = 3;
+const LIST_ID = "cb-list";
+
+/** `value`, delayed while it is being typed; an empty value applies at once. */
+function useDebounced(value: string, ms: number): string {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    if (value === "") {
+      setV("");
+      return;
+    }
+    const t = window.setTimeout(() => setV(value), ms);
+    return () => window.clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}
 
 interface View {
   filter: Filter;
@@ -60,7 +78,9 @@ function playEntrance(panel: HTMLElement | null, list: HTMLElement | null) {
 export function Panel() {
   const [settings, update] = useSettings();
   const [filter, setFilter] = useState<Filter>("all");
-  const [query, setQuery] = useState("");
+  const [typed, setQuery] = useState("");
+  // The input stays instant; the search runs once typing pauses.
+  const query = useDebounced(typed, SEARCH_DEBOUNCE_MS);
   const [view, setView] = useState<View | null>(null);
   const [selected, setSelected] = useState(0);
   const [armed, setArmed] = useState<string | null>(null);
@@ -94,6 +114,20 @@ export function Panel() {
   const errTimer = useRef(0);
   const current = useRef({ filter, query });
   current.current = { filter, query };
+  const hoverGate = useRef(createHoverGate());
+  // Latest list and selection, for refreshes that run outside a render.
+  const live = useRef<{ view: View | null; selected: number }>({ view: null, selected: 0 });
+  live.current = { view, selected };
+
+  /** Selection index after `next` replaced the shown rows: follow the item. */
+  const followSelection = useCallback((next: ClipRow[]) => {
+    const { view: v, selected: s } = live.current;
+    const id = v?.items[s]?.id ?? null;
+    const idx = selectionAfterRefresh(id, s, next);
+    if (idx !== s) requestAnimationFrame(() => reveal(idx));
+    return idx;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const flashError = useCallback((msg: string) => {
     setError(msg);
@@ -107,16 +141,18 @@ export function Panel() {
       const id = ++reqId.current;
       try {
         const res = await listRows(f, q, 0, limit);
-        const v: View = { filter: f, query: q, ...res };
-        if (f === "all" && q === "") defaultView.current = v;
         if (id !== reqId.current) return;
+        const prev = live.current.view;
+        const same = prev !== null && prev.filter === f && prev.query === q;
+        const v: View = { filter: f, query: q, ...res, items: same ? mergeFirstPage(prev.items, res.items) : res.items };
+        if (f === "all" && q === "") defaultView.current = v;
         setView(v);
-        setSelected((s) => Math.min(s, Math.max(0, v.items.length - 1)));
+        setSelected(same ? followSelection(v.items) : (s) => Math.min(s, Math.max(0, v.items.length - 1)));
       } catch (e) {
         if (id === reqId.current) flashError(errorText(e));
       }
     },
-    [flashError],
+    [flashError, followSelection],
   );
 
   // Keep the default view ("Todos", no search) fresh even while hidden, so
@@ -125,16 +161,18 @@ export function Panel() {
     try {
       const keep = Math.max(PAGE, defaultView.current?.items.length ?? 0);
       const res = await listRows("all", "", 0, Math.min(keep, 500));
-      defaultView.current = { filter: "all", query: "", ...res };
+      // Merge, never truncate: rows loaded below the refreshed page stay.
+      const items = mergeFirstPage(defaultView.current?.items ?? [], res.items);
+      defaultView.current = { filter: "all", query: "", ...res, items };
       const c = current.current;
       if (c.filter === "all" && c.query === "") {
         setView(defaultView.current);
-        setSelected((s) => Math.min(s, Math.max(0, res.items.length - 1)));
+        setSelected(followSelection(items));
       }
     } catch {
       /* next change retries */
     }
-  }, []);
+  }, [followSelection]);
 
   useEffect(() => {
     if (filter === "all" && query === "" && defaultView.current) {
@@ -162,6 +200,8 @@ export function Panel() {
     setSelected(0);
     setArmed(null);
     setError(null);
+    setFullTexts({});
+    hoverGate.current.reset();
     if (listRef.current) listRef.current.scrollTop = 0;
     setScrollTop(0);
     if (defaultView.current) setView(defaultView.current);
@@ -246,7 +286,7 @@ export function Panel() {
     const id = sel.id;
     clipInternal
       .get(id)
-      .then((r) => setFullTexts((m) => ({ ...m, [id]: r.text ?? "" })))
+      .then((r) => setFullTexts((m) => boundedPut(m, id, r.text ?? "", FULL_TEXT_CACHE)))
       .catch(() => {});
   }, [sel, fullTexts]);
 
@@ -268,6 +308,10 @@ export function Panel() {
     },
     [reveal],
   );
+
+  const onHover = useCallback((i: number, x: number, y: number) => {
+    if (hoverGate.current.accept(x, y)) setSelected(i);
+  }, []);
 
   const act = useCallback(
     async (action: RowAction, item: ClipRow) => {
@@ -352,6 +396,11 @@ export function Panel() {
         if (sel) void act("pin", sel);
         break;
       }
+      case rowShortcut(e, sel) !== null: {
+        e.preventDefault();
+        void act(rowShortcut(e, sel) as RowAction, sel as ClipRow);
+        break;
+      }
       case e.key === "Delete" && caretAtEnd && !ctrl: {
         e.preventDefault();
         if (sel) void act("delete", sel);
@@ -367,7 +416,7 @@ export function Panel() {
       case e.key === "Escape": {
         e.preventDefault();
         if (armed) setArmed(null);
-        else if (query) setQuery("");
+        else if (typed) setQuery("");
         else void clipboard.hidePanel();
         break;
       }
@@ -398,7 +447,7 @@ export function Panel() {
         armed={armed === it.id}
         fullText={fullTexts[it.id]}
         now={now}
-        onHover={setSelected}
+        onHover={onHover}
         onAction={act}
       />,
     );
@@ -406,7 +455,7 @@ export function Panel() {
 
   let empty: { title: string; hint: string } | null = null;
   if (view && items.length === 0) {
-    if (query) empty = { title: `Sin resultados para “${query}”`, hint: "Probá con otra palabra o cambiá el filtro." };
+    if (view.query) empty = { title: `Sin resultados para “${view.query}”`, hint: "Probá con otra palabra o cambiá el filtro." };
     else if (filter !== "all") empty = { title: filterMeta.empty, hint: "Cambiá el filtro con Tab para ver el resto." };
     else if (incognito) empty = { title: "Modo incógnito activo", hint: "No se guarda nada de lo que copies hasta que lo desactives." };
     else empty = { title: "Todavía no copiaste nada", hint: "Copiá un texto, una imagen o un archivo en cualquier app y va a aparecer acá." };
@@ -419,7 +468,12 @@ export function Panel() {
           <IconSearch />
           <input
             ref={inputRef}
-            value={query}
+            value={typed}
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={LIST_ID}
+            aria-autocomplete="list"
+            aria-activedescendant={sel ? `cb-row-${sel.id}` : undefined}
             autoFocus
             spellCheck={false}
             placeholder={countAll > 0 ? `Buscar en ${countAll} ${countAll === 1 ? "elemento" : "elementos"}` : "Buscar"}
@@ -430,7 +484,7 @@ export function Panel() {
               if (listRef.current) listRef.current.scrollTop = 0;
             }}
           />
-          {query && (
+          {typed && (
             <button type="button" className="cb-search__clear" aria-label="Borrar búsqueda" onClick={() => setQuery("")}>
               <IconClose />
             </button>
@@ -474,7 +528,7 @@ export function Panel() {
         </div>
       )}
 
-      <div className="cb-list" ref={listRef} role="listbox" aria-label="Historial" onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
+      <div className="cb-list" id={LIST_ID} ref={listRef} role="listbox" aria-label="Historial" onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
         {/* Keyed by the view being shown: a new filter or search mounts
             fresh rows instead of sliding shared ones across the list (rows
             only slide when the same view's data changes). */}

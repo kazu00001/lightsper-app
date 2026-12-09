@@ -42,8 +42,64 @@ pub fn create_tables(conn: &Connection) -> rusqlite::Result<()> {
             path TEXT,
             name TEXT NOT NULL,
             added_at INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS clipboard_meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
          );",
-    )
+    )?;
+    migrate(conn)
+}
+
+const IMAGE_SEARCH_MIGRATION: &str = "image_search_without_paths";
+
+/// One-time fixes of stored rows. Each step is idempotent and recorded in
+/// `clipboard_meta`, so it runs once per database.
+fn migrate(conn: &Connection) -> rusqlite::Result<()> {
+    let done: Option<String> = conn
+        .query_row(
+            "SELECT value FROM clipboard_meta WHERE key = ?1",
+            [IMAGE_SEARCH_MIGRATION],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if done.is_none() {
+        rebuild_image_search(conn)?;
+        conn.execute(
+            "INSERT OR REPLACE INTO clipboard_meta (key, value) VALUES (?1, '1')",
+            [IMAGE_SEARCH_MIGRATION],
+        )?;
+    }
+    Ok(())
+}
+
+/// Image rows used to index their saved file path, so searching "users" or
+/// "png" matched every image. Rewrites only the `search` column of image
+/// rows, from the same fields `upsert` uses. Returns the rows it changed.
+pub fn rebuild_image_search(conn: &Connection) -> rusqlite::Result<usize> {
+    let rows: Vec<(String, Option<String>, Option<String>, Option<String>, String)> = {
+        let mut st = conn.prepare(
+            "SELECT id, text, source_app, transcript, search FROM clipboard_items WHERE kind = 'image'",
+        )?;
+        let v = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        v
+    };
+    let tx = conn.unchecked_transaction()?;
+    let mut changed = 0;
+    for (id, text, app, transcript, old) in rows {
+        let search = search_key("image", text.as_deref(), &[], app.as_deref(), transcript.as_deref());
+        if search != old {
+            tx.execute(
+                "UPDATE clipboard_items SET search = ?2 WHERE id = ?1",
+                params![id, search],
+            )?;
+            changed += 1;
+        }
+    }
+    tx.commit()?;
+    Ok(changed)
 }
 
 /// A new capture, ready to store.
@@ -104,7 +160,10 @@ impl Upsert {
     }
 }
 
+/// Folded text a row is searched by. Image paths are not indexed: they are
+/// the app's own saved files, so every image would match "users" or "png".
 pub fn search_key(
+    kind: &str,
     text: Option<&str>,
     paths: &[String],
     source_app: Option<&str>,
@@ -115,7 +174,7 @@ pub fn search_key(
         s.extend(t.chars().take(SEARCH_CHARS));
         s.push('\n');
     }
-    for p in paths {
+    for p in paths.iter().filter(|_| kind != "image") {
         s.push_str(p);
         s.push('\n');
     }
@@ -151,6 +210,7 @@ pub fn upsert(conn: &Connection, item: &NewItem, now: i64) -> rusqlite::Result<U
     let id = uuid::Uuid::new_v4().to_string();
     let paths = serde_json::to_string(&item.paths).unwrap_or_else(|_| "[]".into());
     let search = search_key(
+        &item.kind,
         item.text.as_deref(),
         &item.paths,
         item.source_app.as_deref(),
@@ -251,21 +311,31 @@ pub fn list(
     } else {
         format!("WHERE {}", wh.join(" AND "))
     };
-    let total: u32 = conn.query_row(
-        &format!("SELECT COUNT(*) FROM clipboard_items {where_sql}"),
-        rusqlite::params_from_iter(args.iter()),
-        |r| r.get(0),
-    )?;
+    // One scan: the total rides along on every row of the page (window
+    // function), instead of a separate COUNT(*) over the same filter.
     let sql = format!(
-        "SELECT {} FROM clipboard_items {where_sql} ORDER BY pinned DESC, last_used_at DESC LIMIT {} OFFSET {}",
+        "SELECT {}, COUNT(*) OVER () FROM clipboard_items {where_sql} ORDER BY pinned DESC, last_used_at DESC LIMIT {} OFFSET {}",
         preview_cols(),
         limit.clamp(1, 500),
         offset
     );
     let mut st = conn.prepare(&sql)?;
+    let mut total: Option<u32> = None;
     let rows = st
-        .query_map(rusqlite::params_from_iter(args.iter()), row)?
+        .query_map(rusqlite::params_from_iter(args.iter()), |r| {
+            total = Some(r.get::<_, u32>(16)?);
+            row(r)
+        })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let total = match total {
+        Some(t) => t,
+        // An empty page (offset past the end) carries no total: count it.
+        None => conn.query_row(
+            &format!("SELECT COUNT(*) FROM clipboard_items {where_sql}"),
+            rusqlite::params_from_iter(args.iter()),
+            |r| r.get(0),
+        )?,
+    };
     Ok((rows, total))
 }
 
@@ -310,7 +380,7 @@ pub fn update_text(
         )
         .optional()?
         .flatten();
-    let search = search_key(Some(text), &[], source.as_deref(), None);
+    let search = search_key(kind, Some(text), &[], source.as_deref(), None);
     Ok(conn.execute(
         "UPDATE clipboard_items SET text = ?2, text_kind = ?3, kind = ?4, hash = ?5, search = ?6, size_bytes = ?7
          WHERE id = ?1 AND kind IN ('text', 'link')",
@@ -322,6 +392,7 @@ pub fn set_transcript(conn: &Connection, id: &str, transcript: &str) -> rusqlite
     let row = get(conn, id)?;
     if let Some(r) = row {
         let search = search_key(
+            &r.kind,
             r.text.as_deref(),
             &r.paths,
             r.source_app.as_deref(),
@@ -365,18 +436,60 @@ pub fn delete(conn: &Connection, id: &str) -> rusqlite::Result<Option<ClipRow>> 
     Ok(r)
 }
 
-fn delete_ids(conn: &Connection, ids: &[String]) -> rusqlite::Result<Vec<ClipRow>> {
-    let mut out = Vec::new();
-    for id in ids {
-        if let Some(r) = delete(conn, id)? {
-            out.push(r);
+/// What the history needs to know about a deleted row to remove the files
+/// it owns: no text, no transcript.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnedFiles {
+    pub kind: String,
+    pub paths: Vec<String>,
+    pub thumb: Option<String>,
+}
+
+impl From<&ClipRow> for OwnedFiles {
+    fn from(r: &ClipRow) -> Self {
+        Self {
+            kind: r.kind.clone(),
+            paths: r.paths.clone(),
+            thumb: r.thumb.clone(),
         }
+    }
+}
+
+/// Ids per `DELETE ... WHERE id IN (...)` (SQLite caps bound variables).
+const DELETE_BATCH: usize = 400;
+
+/// Delete rows by id in batches: reads only the columns the file cleanup
+/// needs (never the text) and issues one DELETE per batch.
+fn delete_ids(conn: &Connection, ids: &[String]) -> rusqlite::Result<Vec<OwnedFiles>> {
+    let mut out = Vec::new();
+    for chunk in ids.chunks(DELETE_BATCH) {
+        let marks = vec!["?"; chunk.len()].join(",");
+        {
+            let mut st = conn.prepare(&format!(
+                "SELECT kind, paths, thumb FROM clipboard_items WHERE id IN ({marks})"
+            ))?;
+            let rows = st.query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
+                let paths: String = r.get(1)?;
+                Ok(OwnedFiles {
+                    kind: r.get(0)?,
+                    paths: serde_json::from_str(&paths).unwrap_or_default(),
+                    thumb: r.get(2)?,
+                })
+            })?;
+            for r in rows {
+                out.push(r?);
+            }
+        }
+        conn.execute(
+            &format!("DELETE FROM clipboard_items WHERE id IN ({marks})"),
+            rusqlite::params_from_iter(chunk.iter()),
+        )?;
     }
     Ok(out)
 }
 
 /// Remove everything except pinned items.
-pub fn clear_unpinned(conn: &Connection) -> rusqlite::Result<Vec<ClipRow>> {
+pub fn clear_unpinned(conn: &Connection) -> rusqlite::Result<Vec<OwnedFiles>> {
     let ids: Vec<String> = {
         let mut st = conn.prepare("SELECT id FROM clipboard_items WHERE pinned = 0")?;
         let v = st
@@ -443,7 +556,7 @@ pub fn prune(
     now: i64,
     max_age: Option<i64>,
     max_items: usize,
-) -> rusqlite::Result<Vec<ClipRow>> {
+) -> rusqlite::Result<Vec<OwnedFiles>> {
     let ids = select_prunable(&prune_items(conn)?, now, max_age, max_items);
     if ids.is_empty() {
         return Ok(Vec::new());
@@ -775,5 +888,92 @@ mod tests {
         assert_eq!(shelf_list(&c).unwrap().len(), 1);
         assert_eq!(shelf_clear(&c).unwrap().len(), 1);
         assert!(shelf_list(&c).unwrap().is_empty());
+    }
+
+    fn image(path: &str, hash: &str) -> NewItem {
+        NewItem {
+            kind: "image".into(),
+            paths: vec![path.into()],
+            hash: hash.into(),
+            source_app: Some("Chrome".into()),
+            thumb: Some(format!("{path}.thumb")),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn images_are_not_searched_by_their_file_path() {
+        let c = db();
+        upsert(&c, &image("C:/Users/bob/AppData/clip/abc.png", "i1"), 1).unwrap();
+        upsert(&c, &text("users manual"), 2).unwrap();
+        assert_eq!(list(&c, "all", "users", 0, 50).unwrap().1, 1, "only the text matches");
+        assert_eq!(list(&c, "all", "png", 0, 50).unwrap().1, 0);
+        assert_eq!(list(&c, "image", "chrome", 0, 50).unwrap().1, 1, "source app still matches");
+    }
+
+    #[test]
+    fn existing_image_rows_are_rebuilt_once_without_touching_the_rest() {
+        let c = db();
+        let id = upsert(&c, &image("C:/Users/bob/x.png", "i1"), 1).unwrap();
+        upsert(&c, &text("hola"), 2).unwrap();
+        let file = NewItem {
+            kind: "file".into(),
+            paths: vec!["C:/Users/bob/informe.pdf".into()],
+            hash: "f".into(),
+            ..Default::default()
+        };
+        upsert(&c, &file, 3).unwrap();
+        // Legacy state: the path was indexed and the migration never ran.
+        c.execute(
+            "UPDATE clipboard_items SET search = 'c:/users/bob/x.png'||char(10)||'chrome'||char(10) WHERE id = ?1",
+            [id.id()],
+        )
+        .unwrap();
+        c.execute("DELETE FROM clipboard_meta", []).unwrap();
+        assert_eq!(list(&c, "all", "users", 0, 50).unwrap().1, 2);
+
+        create_tables(&c).unwrap(); // runs the migration
+        assert_eq!(list(&c, "image", "users", 0, 50).unwrap().1, 0);
+        assert_eq!(list(&c, "image", "chrome", 0, 50).unwrap().1, 1);
+        assert_eq!(list(&c, "file", "users", 0, 50).unwrap().1, 1, "file rows are left alone");
+        assert_eq!(list(&c, "text", "hola", 0, 50).unwrap().1, 1);
+        // Idempotent: nothing left to change, and it does not run again.
+        assert_eq!(rebuild_image_search(&c).unwrap(), 0);
+        create_tables(&c).unwrap();
+        assert_eq!(list(&c, "image", "users", 0, 50).unwrap().1, 0);
+    }
+
+    #[test]
+    fn list_total_comes_from_the_same_query() {
+        let c = db();
+        for i in 0..7 {
+            upsert(&c, &text(&format!("nota {i}")), i).unwrap();
+        }
+        upsert(&c, &text("otra cosa"), 100).unwrap();
+        let (page, total) = list(&c, "all", "nota", 0, 3).unwrap();
+        assert_eq!((page.len(), total), (3, 7));
+        let (page, total) = list(&c, "all", "nota", 6, 3).unwrap();
+        assert_eq!((page.len(), total), (1, 7));
+        let (page, total) = list(&c, "all", "nota", 50, 3).unwrap();
+        assert_eq!((page.len(), total), (0, 7), "past the end still reports the total");
+        assert_eq!(list(&c, "all", "nada", 0, 3).unwrap(), (vec![], 0));
+    }
+
+    #[test]
+    fn prune_deletes_in_batches_and_reports_owned_files() {
+        let c = db();
+        let keep = upsert(&c, &image("C:/clip/keep.png", "ik"), 100_000).unwrap();
+        for i in 0..(DELETE_BATCH * 2 + 50) {
+            upsert(&c, &text(&format!("t{i}")), i as i64).unwrap();
+        }
+        upsert(&c, &image("C:/clip/old.png", "io"), 0).unwrap();
+        let gone = prune(&c, 200_000, None, 1).unwrap();
+        assert_eq!(gone.len(), DELETE_BATCH * 2 + 51);
+        let old = gone.iter().find(|g| g.kind == "image").expect("old image reported");
+        assert_eq!(old.paths, vec!["C:/clip/old.png".to_string()]);
+        assert_eq!(old.thumb.as_deref(), Some("C:/clip/old.png.thumb"));
+        let (rows, total) = list(&c, "all", "", 0, 10).unwrap();
+        assert_eq!((rows.len(), total), (1, 1));
+        assert_eq!(rows[0].id, keep.id());
     }
 }

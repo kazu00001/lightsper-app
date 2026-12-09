@@ -249,7 +249,29 @@ pub struct ClipboardSettings {
     pub panel_color: Option<String>,
     pub transcribe_video_voice: bool,
     pub include_transcript_on_copy: bool,
+    /// Executable names (`1password.exe`) whose copies never reach the
+    /// history. Matched against the clipboard owner and the foreground app.
+    pub excluded_apps: Vec<String>,
 }
+
+/// Password managers whose desktop apps copy secrets: excluded by default.
+/// Process names (lowercase). A browser extension copies from the browser
+/// process, so those copies cannot be told apart by executable.
+pub const DEFAULT_EXCLUDED_APPS: &[&str] = &[
+    "1password.exe",
+    "bitwarden.exe",
+    "keepass.exe",
+    "keepassxc.exe",
+    "lastpass.exe",
+    "dashlane.exe",
+    "keeper.exe",
+    "keeperpasswordmanager.exe",
+    "nordpass.exe",
+    "enpass.exe",
+    "roboform.exe",
+    "proton pass.exe",
+    "protonpass.exe",
+];
 
 impl Default for ClipboardSettings {
     fn default() -> Self {
@@ -261,6 +283,7 @@ impl Default for ClipboardSettings {
             panel_color: None,
             transcribe_video_voice: true,
             include_transcript_on_copy: true,
+            excluded_apps: DEFAULT_EXCLUDED_APPS.iter().map(|s| s.to_string()).collect(),
         }
     }
 }
@@ -324,6 +347,23 @@ fn hex_or_none(v: &mut Option<String>) {
     }
 }
 
+/// Lowercase, trimmed, unique, bounded executable names, in the user's order.
+fn normalize_app_list(list: &mut Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(list.len().min(200));
+    for name in list.drain(..) {
+        let name = name.trim().to_lowercase();
+        if name.is_empty() || name.chars().count() > 120 || !seen.insert(name.clone()) {
+            continue;
+        }
+        out.push(name);
+        if out.len() == 200 {
+            break;
+        }
+    }
+    *list = out;
+}
+
 pub fn is_hex_color(s: &str) -> bool {
     let s = s.strip_prefix('#').unwrap_or("");
     (s.len() == 6 || s.len() == 8) && s.chars().all(|c| c.is_ascii_hexdigit())
@@ -376,6 +416,7 @@ impl Settings {
         one_of(&mut cb.retention, &["never", "24h", "48h", "7d", "30d"], "7d");
         cb.max_items = cb.max_items.clamp(50, 5000);
         hex_or_none(&mut cb.panel_color);
+        normalize_app_list(&mut cb.excluded_apps);
 
         if let Some(o) = &mut self.ui_state.capture_toolbar_orientation {
             if o != "vertical" && o != "horizontal" {
@@ -624,6 +665,22 @@ mod tests {
         let s = parse(r#"{"version":2,"clipboard":{"transcribeVideoVoice":false,"includeTranscriptOnCopy":false}}"#).unwrap();
         assert!(!s.clipboard.transcribe_video_voice);
         assert!(!s.clipboard.include_transcript_on_copy);
+    }
+
+    #[test]
+    fn password_managers_are_excluded_by_default() {
+        let s = parse(r#"{"clipboard":{"retention":"7d"}}"#).unwrap();
+        assert!(s.clipboard.excluded_apps.iter().any(|a| a == "1password.exe"));
+        assert!(s.clipboard.excluded_apps.iter().any(|a| a == "keepassxc.exe"));
+        // An explicit empty list is the user's choice and stays empty.
+        let s = parse(r#"{"clipboard":{"excludedApps":[]}}"#).unwrap();
+        assert!(s.clipboard.excluded_apps.is_empty());
+    }
+
+    #[test]
+    fn excluded_apps_are_cleaned_up() {
+        let s = parse(r#"{"clipboard":{"excludedApps":["  KeePass.EXE ","","keepass.exe","Mi App.exe"]}}"#).unwrap();
+        assert_eq!(s.clipboard.excluded_apps, vec!["keepass.exe", "mi app.exe"]);
     }
 
     #[test]
