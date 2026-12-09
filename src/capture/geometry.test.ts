@@ -3,6 +3,7 @@ import {
   clampRect,
   dockToolbars,
   fitImage,
+  screenFrame,
   hitHandle,
   moveRect,
   normRect,
@@ -193,5 +194,29 @@ describe("selection geometry", () => {
     expect(sizeLabelPos({ x: 100, y: 100, w: 50, h: 50 }, label, SCREEN)).toEqual({ x: 100, y: 72 });
     expect(sizeLabelPos({ x: 100, y: 0, w: 50, h: 50 }, label, SCREEN)).toEqual({ x: 106, y: 6 });
     expect(sizeLabelPos({ x: 1900, y: 100, w: 20, h: 50 }, label, SCREEN).x).toBe(1920 - 80 - 6);
+  });
+});
+
+describe("screenFrame", () => {
+  // Windows text size 110 % zooms web content by 1.1 on a 100 % monitor: the
+  // frozen screen must still land one image pixel on one screen pixel.
+  it("maps the frozen screen 1:1 to device pixels under a fractional zoom", () => {
+    const { frame, scale } = screenFrame({ w: 3440, h: 1440 }, { w: 3127, h: 1309 }, 1.1);
+    expect(scale).toBe(1.1);
+    expect(frame.x).toBe(0);
+    expect(frame.y).toBe(0);
+    expect(frame.w * scale).toBeCloseTo(3440, 6);
+    expect(frame.h * scale).toBeCloseTo(1440, 6);
+    expect(toImagePx(frame, frame, scale)).toEqual({ x: 0, y: 0, w: 3440, h: 1440 });
+  });
+
+  it("is the plain viewport when the zoom divides evenly", () => {
+    expect(screenFrame({ w: 1920, h: 1080 }, { w: 1920, h: 1080 }, 1)).toEqual({ frame: { x: 0, y: 0, w: 1920, h: 1080 }, scale: 1 });
+    expect(screenFrame({ w: 2880, h: 1620 }, { w: 1920, h: 1080 }, 1.5)).toEqual({ frame: { x: 0, y: 0, w: 1920, h: 1080 }, scale: 1.5 });
+  });
+
+  it("stretches to the window when the image does not match this monitor", () => {
+    // e.g. the monitor's scale changed after the screen was frozen.
+    expect(screenFrame({ w: 3840, h: 2160 }, { w: 1920, h: 1080 }, 1)).toEqual({ frame: { x: 0, y: 0, w: 1920, h: 1080 }, scale: 2 });
   });
 });
