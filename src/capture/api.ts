@@ -53,6 +53,9 @@ export const captureApi = {
   /** Flattened RGBA (w × h × 4) of an annotated capture. */
   outputPixels: (body: Uint8Array, gen: number, action: OutputAction, w: number, h: number, keyMs: number) =>
     callBin<OutputResult>("capture", "outputPixels", body, { gen, action, w, h, keyMs }),
+  /** Optional "Copiar texto" (S5): read the selection's text offline and copy
+   *  it; "done" closes the capture, "empty" leaves it open. `rect` in image px. */
+  ocr: (gen: number, monitor: number, rect: Rect) => call<{ status: "done" | "empty" }>("capture", "ocr", { gen, monitor, rect }),
   /** Video picker result. `rect` in physical px relative to the monitor. */
   pickVideo: (gen: number, monitor: number, rect: Rect | null, fullScreen: boolean) =>
     call<boolean>("capture", "pickVideo", { gen, monitor, rect, fullScreen }),

@@ -145,6 +145,8 @@ export function CaptureApp() {
   const [busy, setBusy] = useState(false);
   const [outsideTick, setOutsideTick] = useState(0);
   const [videoHover, setVideoHover] = useState(false);
+  /** "Copiar texto" (S5) is reading the selection. */
+  const [reading, setReading] = useState(false);
   /** Window detection (S4): the window under the mouse while nothing is selected. */
   const [hoverWin, setHoverWin] = useState<Rect | null>(null);
   const [{ canUndo, canRedo }, setUndoState] = useState({ canUndo: false, canRedo: false });
@@ -154,6 +156,7 @@ export function CaptureApp() {
   // Optional extras (off by default), read live from the settings.
   const stepOn = !!settings.capture.stepTool;
   const winOn = !!settings.capture.windowDetect;
+  const ocrOn = !!settings.capture.ocr;
 
   const rootRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
@@ -203,6 +206,7 @@ export function CaptureApp() {
       resetEditing();
       setFree({ tools: null, actions: null });
       setBusy(false);
+      setReading(false);
       setImgReady(false);
       setVideoHover(b.focused);
       const vp = viewportSize();
@@ -237,6 +241,7 @@ export function CaptureApp() {
       resetEditing();
       setSession(null);
       setBusy(false);
+      setReading(false);
       setImgReady(false);
       imgRef.current?.removeAttribute("src");
       // Report once the empty state is on screen, so the next show never
@@ -437,6 +442,33 @@ export function CaptureApp() {
       void appApi.toast(friendlyMessage(e), "error");
     }
   }, [commitText]);
+
+  // Optional "Copiar texto" (S5): Rust reads the frozen frame inside the
+  // selection (annotations aside), copies the text and closes the capture.
+  const readText = useCallback(async () => {
+    const s = sessionRef.current;
+    if (live.current.textEdit) commitText();
+    const { sel, layout, busy } = live.current;
+    if (!s || !sel || busy || s.mode === "video") return;
+    const clip = intersectRect(sel, layout.frame);
+    if (!clip) return;
+    setBusy(true);
+    setReading(true);
+    try {
+      const res = await captureApi.ocr(s.gen, monitorIndex, toImagePx(clip, layout.frame, layout.scale));
+      if (res.status === "done") return;
+      setBusy(false);
+      setReading(false);
+      void appApi.toast("No encontré texto en el recuadro.", "info");
+    } catch (e) {
+      setBusy(false);
+      setReading(false);
+      if (sessionRef.current?.gen !== s.gen) return;
+      void captureApi.pageError("ocr", describeError(e)).catch(() => {});
+      void appApi.toast(friendlyMessage(e), "error");
+    }
+  }, [commitText]);
+  const readTextKey = useCallback(() => void readText(), [readText]);
 
   const close = useCallback(() => {
     const s = sessionRef.current;
@@ -859,7 +891,7 @@ export function CaptureApp() {
         ? cur
         : next,
     );
-  }, [showBars, orientation, collapsed, tool, phase, selectedId, canUndo, canRedo, session, toolsMoved, actionsMoved, stepOn]);
+  }, [showBars, orientation, collapsed, tool, phase, selectedId, canUndo, canRedo, session, toolsMoved, actionsMoved, stepOn, ocrOn]);
 
   const measured = barSizes.tools.w > 0 && barSizes.actions.w > 0;
   const dock = showBars && sel && measured ? dockToolbars(sel, viewport, barSizes, { toolsOrientation: orientation }) : null;
@@ -954,7 +986,12 @@ export function CaptureApp() {
           <span className="cap-hint-sep">·</span> <kbd>Esc</kbd> salir
         </div>
       )}
-      {visible && mode === "editor" && session?.sourceName && <div className="cap-hint cap-hint--editor">{session.sourceName}</div>}
+      {visible && mode === "editor" && session?.sourceName && !reading && <div className="cap-hint cap-hint--editor">{session.sourceName}</div>}
+      {visible && reading && (
+        <div className="cap-hint" role="status">
+          Leyendo el texto…
+        </div>
+      )}
 
       {/* Video: dragging an area is the default; this panel adds "record a whole monitor". */}
       {visible && mode === "video" && session && !drag.current && phase === "idle" && !sel && (
@@ -1078,6 +1115,7 @@ export function CaptureApp() {
               onCopy={copy}
               onSave={save}
               onPrint={print}
+              onReadText={ocrOn ? readTextKey : undefined}
               onReselect={reselect}
               onClose={close}
               onGripDown={gripActions}
