@@ -33,11 +33,21 @@ export function soundFor(prev: DictationPhase | null, next: DictationPhase): "st
 }
 
 const RETRYABLE = new Set(["offline", "timeout", "groq_unavailable", "groq_rate_limit", "groq_error", "groq_bad_response", "groq_bad_request", "local_failed"]);
-const NEEDS_SETTINGS = new Set(["groq_key_missing", "groq_key_invalid", "local_model_missing", "mic_unavailable"]);
+const NEEDS_SETTINGS = new Set(["groq_key_missing", "groq_key_invalid", "local_model_missing", "mic_unavailable", "mic_silent"]);
 
 /** Buttons the error bubble offers for an error code. */
 export function errorActions(code: string | undefined): { retry: boolean; settings: boolean } {
   return { retry: !!code && RETRYABLE.has(code), settings: !!code && NEEDS_SETTINGS.has(code) };
+}
+
+/** A long recording was discarded but its audio was kept: the bubble offers
+ *  to bring it back instead of retrying a failure. */
+export function isUndoDiscard(code: string | undefined): boolean {
+  return code === "discarded";
+}
+
+export function retryLabel(code: string | undefined): string {
+  return isUndoDiscard(code) ? "Deshacer" : "Reintentar";
 }
 
 export type DeliveryOutcome = "pasted" | "copied" | "none";
