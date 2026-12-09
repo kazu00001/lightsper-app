@@ -210,21 +210,48 @@ pub fn capture_rect(r: Rect) -> Result<Bitmap> {
         };
         let old = SelectObject(mem, HGDIOBJ(dib.0));
         let blt = BitBlt(mem, 0, 0, r.w, r.h, Some(screen), r.x, r.y, SRCCOPY | CAPTUREBLT);
-        let len = (r.w * r.h * 4) as usize;
-        let mut bgra = vec![0u8; len];
-        if blt.is_ok() && !bits.is_null() {
-            std::ptr::copy_nonoverlapping(bits as *const u8, bgra.as_mut_ptr(), len);
-        }
+        let len = (r.w as usize) * (r.h as usize) * 4;
+        // One pass: copy and make opaque in the same loop (no zero-filled
+        // buffer, no second walk over ~45 MB).
+        let bgra = if blt.is_ok() && !bits.is_null() {
+            opaque_copy(std::slice::from_raw_parts(bits as *const u8, len))
+        } else {
+            Vec::new()
+        };
         SelectObject(mem, old);
         let _ = DeleteObject(HGDIOBJ(dib.0));
         let _ = DeleteDC(mem);
         ReleaseDC(None, screen);
         blt.map_err(|e| anyhow!("BitBlt: {e}"))?;
-        // GDI leaves alpha at 0; make it opaque.
-        for px in bgra.chunks_exact_mut(4) {
-            px[3] = 255;
-        }
         Ok(Bitmap { w: r.w as u32, h: r.h as u32, bgra })
+    }
+}
+
+/// Copy GDI pixels (BGRA, alpha left at 0) into a fresh buffer with alpha
+/// forced to 255, in a single pass over the data.
+fn opaque_copy(src: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::with_capacity(src.len());
+    let dst = out.spare_capacity_mut();
+    for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+        d[0].write(s[0]);
+        d[1].write(s[1]);
+        d[2].write(s[2]);
+        d[3].write(255);
+    }
+    // SAFETY: the zip above initialized every 4-byte pixel, i.e. `src.len() / 4 * 4` bytes.
+    unsafe { out.set_len(src.len() / 4 * 4) };
+    out
+}
+
+#[cfg(test)]
+mod grab_tests {
+    use super::opaque_copy;
+
+    #[test]
+    fn copies_pixels_and_sets_alpha() {
+        let src = [1u8, 2, 3, 0, 4, 5, 6, 7, 8, 9, 10, 0];
+        assert_eq!(opaque_copy(&src), vec![1, 2, 3, 255, 4, 5, 6, 255, 8, 9, 10, 255]);
+        assert!(opaque_copy(&[]).is_empty());
     }
 }
 
