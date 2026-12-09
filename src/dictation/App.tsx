@@ -15,7 +15,7 @@ import { dictInternal, EV, type DeliveryEvent } from "./api";
 import { Bubble } from "./Bubble";
 import { Folder } from "./Folder";
 import { Timer } from "./Timer";
-import { timerFace, elapsedNow, showDoneBubble, showErrorBubble, soundFor, toVisual, type DeliveryOutcome } from "./logic";
+import { timerFace, elapsedNow, folderVisual, showDoneBubble, showErrorBubble, soundFor, type DeliveryOutcome } from "./logic";
 import "./dictation.css";
 
 const IDLE: DictationState = { phase: "idle", elapsedMs: 0, muted: false, text: null, error: null, sessionId: null };
@@ -176,7 +176,7 @@ export function App() {
 
       <div className="dw-stage">
         <div className="dw-folder" onPointerDown={startDrag} title="Arrastrá para mover">
-          <Folder model={model} color={ap.folderColor} scale={ap.folderScale} motion={ap.papersMotion} state={toVisual(phase)} level={level} />
+          <Folder model={model} color={ap.folderColor} scale={ap.folderScale} motion={ap.papersMotion} state={folderVisual(phase, st.error?.code)} level={level} />
         </div>
 
         <div className="dw-ctl" data-open={capturing}>

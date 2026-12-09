@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deliveryNote, timerFace, elapsedNow, errorActions, folderColor, MODEL_COLORS, preview, showDoneBubble, showErrorBubble, soundFor, toVisual, isUndoDiscard, retryLabel } from "./logic";
+import { deliveryNote, timerFace, elapsedNow, errorActions, folderColor, MODEL_COLORS, preview, showDoneBubble, showErrorBubble, soundFor, toVisual, isUndoDiscard, retryLabel, folderVisual } from "./logic";
 
 describe("folderColor", () => {
   it("uses the model's original color when none is set or it is invalid", () => {
@@ -111,5 +111,10 @@ describe("discarded recordings (undo)", () => {
   });
   it("keeps the old error actions unchanged", () => {
     expect(errorActions("discarded")).toEqual({ retry: false, settings: false });
+  });
+  it("leaves the folder calm: a discard on purpose is not a failure", () => {
+    expect(folderVisual("error", "discarded")).toBe("idle");
+    expect(folderVisual("error", "offline")).toBe("error");
+    expect(folderVisual("recording", undefined)).toBe("listening");
   });
 });
