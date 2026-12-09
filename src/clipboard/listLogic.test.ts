@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { boundedPut, createHoverGate, mergeFirstPage, rowShortcut, selectionAfterRefresh } from "./listLogic";
+
+const ids = (...s: string[]) => s.map((id) => ({ id }));
+
+describe("selection follows the item", () => {
+  it("keeps the same item when a pin moves it", () => {
+    expect(selectionAfterRefresh("c", 2, ids("c", "a", "b"))).toBe(0);
+  });
+  it("falls back to the clamped index when the item is gone", () => {
+    expect(selectionAfterRefresh("x", 5, ids("a", "b"))).toBe(1);
+    expect(selectionAfterRefresh(null, 1, ids("a", "b", "c"))).toBe(1);
+    expect(selectionAfterRefresh("a", 3, [])).toBe(0);
+  });
+});
+
+describe("merging the refreshed first page", () => {
+  it("keeps rows loaded below the page", () => {
+    const loaded = ids("a", "b", "c", "d", "e", "f");
+    expect(mergeFirstPage(loaded, ids("a", "b", "c")).map((r) => r.id)).toEqual(["a", "b", "c", "d", "e", "f"]);
+  });
+  it("handles a new item on top, a delete and a pin", () => {
+    const loaded = ids("a", "b", "c", "d", "e");
+    expect(mergeFirstPage(loaded, ids("n", "a", "b")).map((r) => r.id)).toEqual(["n", "a", "b", "c", "d", "e"]);
+    expect(mergeFirstPage(loaded, ids("a", "c", "d")).map((r) => r.id)).toEqual(["a", "c", "d", "e"]);
+    // pinning "e" moves it to the top; nothing is lost or duplicated
+    expect(mergeFirstPage(loaded, ids("e", "a", "b")).map((r) => r.id)).toEqual(["e", "a", "b", "c", "d"]);
+  });
+  it("returns the page when nothing was loaded beyond it", () => {
+    expect(mergeFirstPage(ids("a"), ids("a", "b"))).toEqual(ids("a", "b"));
+    expect(mergeFirstPage(ids("a", "b", "c"), ids("x", "y"))).toEqual(ids("x", "y"));
+  });
+});
+
+describe("bounded cache", () => {
+  it("keeps the newest entries", () => {
+    let c: Record<string, string> = {};
+    for (const k of ["a", "b", "c", "d"]) c = boundedPut(c, k, k.toUpperCase(), 3);
+    expect(Object.keys(c)).toEqual(["b", "c", "d"]);
+    c = boundedPut(c, "b", "B2", 3);
+    expect(Object.keys(c)).toEqual(["c", "d", "b"]);
+  });
+});
+
+describe("hover gate", () => {
+  it("ignores the stationary pointer and opens after real movement", () => {
+    const g = createHoverGate(4);
+    expect(g.accept(100, 100)).toBe(false);
+    expect(g.accept(101, 100)).toBe(false);
+    expect(g.accept(110, 100)).toBe(true);
+    expect(g.accept(110, 100)).toBe(true);
+    g.reset();
+    expect(g.accept(110, 100)).toBe(false);
+  });
+});
+
+describe("row shortcuts", () => {
+  const k = (key: string, shiftKey = false) => ({ key, ctrlKey: true, shiftKey });
+  it("maps keyboard-only actions by kind", () => {
+    expect(rowShortcut(k("e"), { kind: "image" })).toBe("edit");
+    expect(rowShortcut(k("e"), { kind: "text" })).toBeNull();
+    expect(rowShortcut(k("t"), { kind: "video" })).toBe("trim");
+    expect(rowShortcut(k("o"), { kind: "link" })).toBe("open");
+    expect(rowShortcut(k("O", true), { kind: "file" })).toBe("reveal");
+    expect(rowShortcut(k("O", true), { kind: "link" })).toBeNull();
+    expect(rowShortcut({ key: "e", ctrlKey: false, shiftKey: false }, { kind: "image" })).toBeNull();
+    expect(rowShortcut(k("e"), undefined)).toBeNull();
+  });
+});

@@ -227,7 +227,9 @@ pub fn protocol(app: &AppHandle, path: &str) -> Option<ProtoResponse> {
         _ => return None,
     };
     let body = std::fs::read(&file).ok()?;
-    Some(ProtoResponse::new(body, mime_for(&file)))
+    let res = ProtoResponse::new(body, mime_for(&file));
+    // Thumbnail URLs carry a version (`?v=`) that changes with the file.
+    Some(if kind == "thumb" { res.immutable() } else { res })
 }
 
 fn mime_for(p: &std::path::Path) -> &'static str {

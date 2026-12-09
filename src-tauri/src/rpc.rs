@@ -23,11 +23,19 @@ use crate::{
 pub struct ProtoResponse {
     pub body: Vec<u8>,
     pub mime: Cow<'static, str>,
+    /// `Cache-Control` value; responses are `no-store` unless a module opts in.
+    pub cache_control: &'static str,
 }
 
 impl ProtoResponse {
     pub fn new(body: Vec<u8>, mime: &'static str) -> Self {
-        Self { body, mime: Cow::Borrowed(mime) }
+        Self { body, mime: Cow::Borrowed(mime), cache_control: "no-store" }
+    }
+
+    /// For content addressed by a versioned URL: the browser may keep it.
+    pub fn immutable(mut self) -> Self {
+        self.cache_control = "public, max-age=31536000, immutable";
+        self
     }
 }
 
@@ -119,7 +127,7 @@ pub fn protocol_handler(ctx: UriSchemeContext<'_, tauri::Wry>, request: tauri::h
             Some(r) => tauri::http::Response::builder()
                 .status(200)
                 .header("Content-Type", r.mime.as_ref())
-                .header("Cache-Control", "no-store")
+                .header("Cache-Control", r.cache_control)
                 .header("Access-Control-Allow-Origin", "*")
                 .body(r.body),
             None => tauri::http::Response::builder().status(404).body(Vec::new()),
