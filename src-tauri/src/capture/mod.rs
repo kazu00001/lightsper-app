@@ -239,6 +239,15 @@ pub fn start(app: &AppHandle, mode: CaptureMode) {
     }
 }
 
+/// RGBA → BGRA in place, so an owned buffer becomes the bitmap without a
+/// full-size copy. Same pixels as `Bitmap::from_rgba` (alpha untouched).
+fn bitmap_from_rgba_owned(w: u32, h: u32, mut px: Vec<u8>) -> Bitmap {
+    for p in px.chunks_exact_mut(4) {
+        p.swap(0, 2);
+    }
+    Bitmap { w, h, bgra: px }
+}
+
 /// Open an existing image file in the capture editor (clipboard panel "Editar").
 pub fn open_image_editor(app: &AppHandle, path: PathBuf) {
     if ACTIVE.load(Ordering::SeqCst) {
@@ -262,14 +271,15 @@ pub fn open_image_editor(app: &AppHandle, path: PathBuf) {
             }
         }
         let img = match image::open(&path) {
-            Ok(i) => i.to_rgba8(),
+            Ok(i) => i.into_rgba8(),
             Err(e) => {
                 log::warn!("capture editor: {}: {e}", path.display());
                 crate::toast::error(&app, "No se pudo abrir la imagen. Revisá que el archivo exista.");
                 return;
             }
         };
-        let bmp = Bitmap::from_rgba(img.width(), img.height(), img.as_raw());
+        let (w, h) = img.dimensions();
+        let bmp = bitmap_from_rgba_owned(w, h, img.into_raw());
         let (cx, cy) = platform::cursor_pos();
         let mons = monitors_cached(&app);
         let Some(m) = mons.iter().find(|m| m.rect.contains(cx, cy)).or_else(|| mons.first()).cloned() else {
@@ -747,7 +757,7 @@ pub async fn rpc_bin(
                 return Err(AppError::bad_args(format!("{} bytes for {}x{}", body.len(), a.w, a.h)));
             }
             with_session(a.gen, |_| Ok(()))?;
-            let bmp = tauri::async_runtime::spawn_blocking(move || Bitmap::from_rgba(a.w, a.h, &body))
+            let bmp = tauri::async_runtime::spawn_blocking(move || bitmap_from_rgba_owned(a.w, a.h, body))
                 .await
                 .map_err(AppError::internal)?;
             output::deliver(app, a.gen, a.action, Arc::new(bmp), output::Timing { since: t, key_ms: a.key_ms }).await
@@ -773,4 +783,19 @@ pub fn protocol(_app: &AppHandle, path: &str) -> Option<ProtoResponse> {
         body.len() / 1024
     );
     Some(ProtoResponse::new(body, "image/bmp"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn owned_rgba_becomes_the_same_bitmap_as_a_copied_one() {
+        let rgba: Vec<u8> = vec![10, 20, 30, 40, 50, 60, 70, 255, 1, 2, 3, 0, 200, 100, 0, 128];
+        let copied = Bitmap::from_rgba(2, 2, &rgba);
+        let owned = bitmap_from_rgba_owned(2, 2, rgba);
+        assert_eq!((owned.w, owned.h), (2, 2));
+        assert_eq!(owned.bgra, copied.bgra);
+        assert_eq!(&owned.bgra[..4], &[30, 20, 10, 40]);
+    }
 }
