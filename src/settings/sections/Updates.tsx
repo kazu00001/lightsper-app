@@ -5,6 +5,7 @@ import type { UpdateState } from "../../shared/types";
 import { Button, Field, Group, Spinner, Toggle, formatWhen } from "../../shared/ui";
 import { Notice, ProgressBar, SectionHeader, useEvent } from "../parts";
 import { errorText, useSectionSave } from "../useSectionSave";
+import { WhatsNewList } from "../../whatsnew/WhatsNewList";
 
 const STEPS: { phase: UpdateState["phase"]; label: string }[] = [
   { phase: "checking", label: "Buscando" },
@@ -101,6 +102,8 @@ export function UpdatesSection() {
             }} />
         </Field>
       </Group>
+
+      <WhatsNewList />
     </>
   );
 }
