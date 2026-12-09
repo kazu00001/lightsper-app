@@ -1,12 +1,15 @@
 //! Global hotkeys (S11): five actions, validation rules, suspension while the
-//! user edits a hotkey, and the PrintScreen takeover. The optional "Dictar y
-//! enviar" registers a sixth hotkey only while its setting is on.
+//! user edits a hotkey, and the PrintScreen takeover. Optional features add
+//! behaviour only while their setting is on: "Dictar y enviar" registers a
+//! sixth hotkey, and "Mantener apretado para hablar" listens to the release
+//! of the dictation hotkey.
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Instant;
 use tauri::AppHandle;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
@@ -227,18 +230,55 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_global_shortcut::Builder::new()
         .with_handler(|app: &AppHandle, shortcut, event| {
             if event.state != ShortcutState::Pressed {
+                released(app, shortcut);
                 return;
             }
             // Right away, while the modifier is still held.
             crate::platform::mask_menu_key();
             crate::platform::arm_menu_mask_on_release();
-            let action = REGISTERED.lock().as_ref().and_then(|m| m.get(&shortcut.id()).copied());
-            if let Some(action) = action {
+            if let Some(action) = registered_action(shortcut) {
                 let app = app.clone();
-                std::thread::spawn(move || run(&app, action));
+                let at = Instant::now();
+                std::thread::spawn(move || pressed(&app, action, at));
             }
         })
         .build()
+}
+
+fn registered_action(shortcut: &Shortcut) -> Option<Action> {
+    REGISTERED.lock().as_ref().and_then(|m| m.get(&shortcut.id()).copied())
+}
+
+/// Whether a hotkey goes through "Mantener apretado para hablar" (its press
+/// and release are timed) instead of running its action on the press.
+#[cfg_attr(not(feature = "dictation"), allow(dead_code))]
+fn times_hold(hold_to_talk: bool, action: Action) -> bool {
+    hold_to_talk && action == Action::Dictation
+}
+
+/// A hotkey went down at `at`. With "Mantener apretado para hablar" on, the
+/// dictation hotkey also times the press; everything else runs its action.
+fn pressed(app: &AppHandle, action: Action, at: Instant) {
+    #[cfg(feature = "dictation")]
+    if times_hold(crate::dictation::holds_to_talk(), action) {
+        log::info!("hotkey: {action:?} (hold to talk)");
+        crate::dictation::hold_key(app, true, at);
+        return;
+    }
+    let _ = at;
+    run(app, action);
+}
+
+/// A hotkey went up. Only "Mantener apretado para hablar" listens: releasing
+/// the dictation hotkey after a hold stops and transcribes.
+fn released(app: &AppHandle, shortcut: &Shortcut) {
+    #[cfg(feature = "dictation")]
+    if crate::dictation::holds_to_talk() && registered_action(shortcut).is_some_and(|a| times_hold(true, a)) {
+        let (app, at) = (app.clone(), Instant::now());
+        std::thread::spawn(move || crate::dictation::hold_key(&app, false, at));
+    }
+    #[cfg(not(feature = "dictation"))]
+    let _ = (app, shortcut);
 }
 
 /// Execute a hotkey action.
@@ -444,6 +484,18 @@ pub async fn rpc(app: &AppHandle, method: &str, a: Value) -> AppResult<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_dictation_hotkey_times_a_hold_and_only_when_it_is_on() {
+        // Off: every hotkey runs its action on the press, releases are ignored.
+        for a in Action::ALL {
+            assert!(!times_hold(false, a), "{a:?}");
+        }
+        assert!(times_hold(true, Action::Dictation));
+        for a in [Action::Capture, Action::Record, Action::Clipboard, Action::Replay, Action::DictateSend] {
+            assert!(!times_hold(true, a), "{a:?}");
+        }
+    }
 
     #[test]
     fn dictate_send_is_registered_only_while_it_is_on() {

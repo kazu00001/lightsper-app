@@ -47,6 +47,7 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
     // the microphone ready when the setting is on.
     {
         let t = crate::settings::get(app).transcription;
+        session::set_hold_to_talk(t.hold_to_talk);
         capture::prewarm(t.mic_device.clone());
         capture::set_keep_ready(t.keep_mic_ready, t.mic_device);
     }
@@ -75,8 +76,8 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
         }
     })?;
     // Microphone or "siempre listo" changed in settings: drop the cached
-    // device/stream and apply the new mode. "Dictar y enviar" follows its
-    // toggle here too.
+    // device/stream and apply the new mode. The optional hotkey features
+    // follow their toggles here too.
     let mut rx = crate::settings::subscribe(app);
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -84,10 +85,11 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
         let mut cur = pick(&rx.borrow().transcription);
         let mut send_on = rx.borrow().transcription.dictate_and_send;
         while rx.changed().await.is_ok() {
-            let (next, send) = {
+            let (next, hold, send) = {
                 let t = &rx.borrow().transcription;
-                (pick(t), t.dictate_and_send)
+                (pick(t), t.hold_to_talk, t.dictate_and_send)
             };
+            session::set_hold_to_talk(hold);
             if send != send_on {
                 // "Dictar y enviar" registers its hotkey only while it is on.
                 send_on = send;
@@ -120,6 +122,17 @@ pub fn toggle(app: &AppHandle) {
 /// after the paste.
 pub fn toggle_send(app: &AppHandle) {
     session::toggle_send(app);
+}
+
+/// "Mantener apretado para hablar" is on: the dictation hotkey reports its
+/// release too (`hold_key`).
+pub fn holds_to_talk() -> bool {
+    session::holds_to_talk()
+}
+
+/// Dictation hotkey down or up at `at`, with hold to talk on.
+pub fn hold_key(app: &AppHandle, down: bool, at: std::time::Instant) {
+    session::hold_key(app, down, at);
 }
 
 /// Recording, paused or transcribing (blocks hotkey edits).
