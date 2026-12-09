@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "external-links",
+  "description": "Open http(s)/mailto/tel links in the default app (Groq console, release notes). No path opening or reveal-in-folder: those go through the app's own RPC.",
+  "windows": ["settings", "onboarding"],
+  "permissions": ["opener:allow-open-url", "opener:allow-default-urls"]
+}
