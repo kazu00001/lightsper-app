@@ -54,6 +54,14 @@ describe("HotkeyField", () => {
     expect(field.getAttribute("aria-label")).toContain("B");
   });
 
+  it("keeps its buttons in place, hidden, while recording a shortcut", async () => {
+    await render("Alt+Shift+KeyB");
+    await act(async () => host.querySelector<HTMLElement>(".hotkey__field")!.click());
+    expect(host.querySelector(".hotkey__field")!.classList).toContain("is-editing");
+    expect(clearButton()).not.toBeNull();
+    expect(clearButton()!.style.visibility).toBe("hidden");
+  });
+
   it("offers no clear button when there is no hotkey", async () => {
     await render("");
     expect(clearButton()).toBeNull();

@@ -1193,7 +1193,9 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 240px;
+  /* Fits the prompt and the "Esc para cancelar" hint, so recording does not
+     resize it; 312 + two 26px buttons + gaps stays under the 400px row. */
+  min-width: 312px;
   height: 36px;
   padding: 0 12px;
   border-radius: var(--r-s);

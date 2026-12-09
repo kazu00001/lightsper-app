@@ -173,6 +173,8 @@ export function HotkeyField({
     if (locked && editingRef.current) void stop();
   }, [locked, stop]);
 
+  const hideWhileEditing = editing ? ({ visibility: "hidden" } as const) : undefined;
+
   return (
     <div className="hotkey">
       <div
@@ -210,13 +212,14 @@ export function HotkeyField({
           {busy ? <Spinner size={14} /> : editing ? <span className="hotkey__hint">{t.hint}</span> : locked ? <Lock size={14} /> : null}
         </span>
       </div>
-      {defaultAccel && value !== defaultAccel && !editing && (
-        <IconButton size="s" label={t.reset} disabled={locked} onClick={() => void commit(defaultAccel)}>
+      {/* Hidden, not removed, while recording: the field keeps its place. */}
+      {defaultAccel && value !== defaultAccel && (
+        <IconButton size="s" label={t.reset} disabled={locked} style={hideWhileEditing} onClick={() => void commit(defaultAccel)}>
           <RotateCcw size={16} />
         </IconButton>
       )}
-      {value && !editing && (
-        <IconButton size="s" label={t.clear} disabled={locked} onClick={() => void commit("")}>
+      {value && (
+        <IconButton size="s" label={t.clear} disabled={locked} style={hideWhileEditing} onClick={() => void commit("")}>
           <X size={16} />
         </IconButton>
       )}
