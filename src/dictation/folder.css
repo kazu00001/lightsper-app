@@ -467,11 +467,15 @@
   }
 }
 
-/* Stop everything when the window is hidden or the user asks for less motion. */
-.ctf[data-state="idle"] *,
+/* Stop everything when the window is hidden or the user asks for less motion.
+   The idle pose also shows on screen (a discard with "Deshacer"): there it
+   only drops the loops, so the papers still ease back to rest. */
 .ct-hidden .ctf * {
   animation: none !important;
   transition: none !important;
+}
+.ctf[data-state="idle"] * {
+  animation: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
   .ctf *,
@@ -484,5 +488,10 @@
      transcribing and done poses stay. */
   .ctf[data-state="listening"] .ctf__papers {
     transform: none;
+  }
+  /* Same for the pill's level bars: a still mid-height meter, the pose the
+     transcribing state uses. */
+  .ctf--pill[data-state="listening"] .ctf-pill__bars i {
+    transform: scaleY(0.45);
   }
 }

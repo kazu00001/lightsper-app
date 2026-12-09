@@ -219,6 +219,12 @@ fn finish_text(app: &AppHandle, raw: &str) -> AppResult<String> {
     Ok(dict::apply_rules(t, &dict_rules(app)))
 }
 
+/// "Comandos de voz" shape one dictation in the folder: a recorder
+/// transcript keeps "borrar eso" or "nueva línea" as words that were said.
+fn voice_commands_for(kind: Kind, voice_commands: bool) -> bool {
+    voice_commands && kind == Kind::Folder
+}
+
 /// A dictation's text after the dictionary: with "Comandos de voz" on, the
 /// spoken commands are applied. Nothing left (everything was deleted with
 /// "borrar eso") is like nothing heard.
@@ -480,7 +486,7 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
                 disk.close();
                 let up = uploader.take();
                 let app2 = app.clone();
-                let handle = tauri::async_runtime::spawn(async move { finalize(app2, gen, sid, pcm, cut, up, cfg, transcribe).await });
+                let handle = tauri::async_runtime::spawn(async move { finalize(app2, gen, sid, kind, pcm, cut, up, cfg, transcribe).await });
                 let mut s = S.lock();
                 if s.gen == gen {
                     s.task = Some(handle);
@@ -630,7 +636,7 @@ fn save_session(app: &AppHandle, sid: &str, pcm: &[f32], status_: &str) -> AppRe
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn finalize(app: AppHandle, gen: u64, sid: String, pcm: Vec<f32>, cut: usize, uploader: Option<Uploader>, cfg: Transcription, transcribe: bool) {
+async fn finalize(app: AppHandle, gen: u64, sid: String, kind: Kind, pcm: Vec<f32>, cut: usize, uploader: Option<Uploader>, cfg: Transcription, transcribe: bool) {
     let t0 = Instant::now();
     let duration_ms = (pcm.len() as u64 * 1000 / RATE as u64) as i64;
     let pcm = Arc::new(pcm);
@@ -659,7 +665,8 @@ async fn finalize(app: AppHandle, gen: u64, sid: String, pcm: Vec<f32>, cut: usi
             Some(u) => u.finish(pcm[cut.min(pcm.len())..].to_vec()).await,
             None => transcribe_all(&app, &pcm, &cfg).await,
         };
-        let res = raw.and_then(|t| finish_text(&app, &t)).and_then(|t| dictation_text(t, cfg.voice_commands)).map(Some);
+        let voice = voice_commands_for(kind, cfg.voice_commands);
+        let res = raw.and_then(|t| finish_text(&app, &t)).and_then(|t| dictation_text(t, voice)).map(Some);
         if let Err(e) = save.await.map_err(AppError::internal).and_then(|r| r) {
             log::warn!("dictation: could not keep audio: {e}");
         }
@@ -725,14 +732,18 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
         let cfg = crate::settings::get(app).transcription;
         let t0 = Instant::now();
         // The folder closes as soon as Ctrl+V is sent; checking that the
-        // paste landed (and resending it) goes on, on the worker.
+        // paste landed (and resending it) goes on, on the worker. "Dictar y
+        // enviar" stays up until its Enter is pressed.
         let sent = Arc::new(AtomicBool::new(false));
+        let early = closes_on_paste(send);
         let on_sent = {
             let (app, sent) = (app.clone(), sent.clone());
             move || {
-                sent.store(true, Ordering::SeqCst);
-                emit_delivery(&app, paste::Outcome::Pasted);
-                to_idle(&app, gen);
+                if early {
+                    sent.store(true, Ordering::SeqCst);
+                    emit_delivery(&app, paste::Outcome::Pasted);
+                    to_idle(&app, gen);
+                }
             }
         };
         let outcome = tokio::task::spawn_blocking(move || {
@@ -758,6 +769,14 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
     } else {
         schedule_hide(app, gen, hide_after);
     }
+}
+
+/// Whether the folder closes right when Ctrl+V is sent. Not for "Dictar y
+/// enviar": its Enter comes after the paste check, and a session that already
+/// looked finished would let the user switch windows or press the hotkey
+/// again, so Enter (and its modifier key-ups) would land somewhere else.
+fn closes_on_paste(send: bool) -> bool {
+    !send
 }
 
 /// "Dictar y enviar" pastes even with "Pegar automáticamente" off: pasting
@@ -934,13 +953,13 @@ fn is_hold(pressed: Instant, released: Instant) -> bool {
     released.saturating_duration_since(pressed) >= HOLD_MIN
 }
 
-/// The dictation hotkey went down (`down`) or up at `at`, with hold to talk
-/// on. Down works like `toggle`; up after a hold stops the dictation that
+/// A dictation hotkey went down (`down`) or up at `at`, with hold to talk
+/// on. Down works like `toggle` (`toggle_send` for "Dictar y enviar"); up after a hold stops the dictation that
 /// press started and transcribes it.
-pub fn hold_key(app: &AppHandle, down: bool, at: Instant) {
+pub fn hold_key(app: &AppHandle, down: bool, at: Instant, send: bool) {
     let _seq = HOLD_SEQ.lock();
     if down {
-        let started = toggle_as(app, false);
+        let started = toggle_as(app, send);
         *HOLD_PRESS.lock() = started.map(|gen| (at, gen));
         return;
     }
@@ -1204,7 +1223,8 @@ pub async fn recorder_stop(app: &AppHandle, transcribe: bool) -> AppResult<serde
 }
 
 /// Transcribe a kept session again (recorder "Reintentar", pending list).
-pub async fn retry_session(app: &AppHandle, sid: &str) -> AppResult<String> {
+/// `voice`: apply "Comandos de voz" (only a folder dictation does).
+pub async fn retry_session(app: &AppHandle, sid: &str, voice: bool) -> AppResult<String> {
     let (path, duration_ms) = store::session_get(&crate::db::conn(app), sid)?.ok_or_else(|| AppError::new("not_found", "Ese audio ya no está disponible."))?;
     let p = path.clone();
     let pcm = tokio::task::spawn_blocking(move || dsp::read_wav(&p))
@@ -1217,7 +1237,7 @@ pub async fn retry_session(app: &AppHandle, sid: &str) -> AppResult<String> {
         Ok(()) => transcribe_all(app, &pcm, &cfg)
             .await
             .and_then(|t| finish_text(app, &t))
-            .and_then(|t| dictation_text(t, cfg.voice_commands)),
+            .and_then(|t| dictation_text(t, voice && cfg.voice_commands)),
         Err(e) => Err(e),
     };
     let c = crate::db::conn(app);
@@ -1257,7 +1277,7 @@ pub fn retry_folder(app: &AppHandle) -> bool {
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        let res = retry_session(&app2, &sid).await.map(Some);
+        let res = retry_session(&app2, &sid, true).await.map(Some);
         complete(&app2, gen, res).await;
     });
     let mut s = S.lock();
@@ -1431,6 +1451,22 @@ mod tests {
         let said = "Hola. Nueva línea. Esto no. Borrar eso. Chau.".to_string();
         assert_eq!(dictation_text(said.clone(), false).unwrap(), said);
         assert_eq!(dictation_text(said, true).unwrap(), "Hola.\r\nChau.");
+    }
+
+    #[test]
+    fn voice_commands_shape_only_a_folder_dictation() {
+        let said = "Hola. Borrar eso. Chau.".to_string();
+        // A recorder transcript keeps what was said, even with them on.
+        assert_eq!(dictation_text(said.clone(), voice_commands_for(Kind::Recorder, true)).unwrap(), said);
+        assert_eq!(dictation_text(said, voice_commands_for(Kind::Folder, true)).unwrap(), "Chau.");
+        assert!(!voice_commands_for(Kind::Folder, false));
+    }
+
+    #[test]
+    fn only_a_plain_dictation_closes_the_folder_when_ctrl_v_is_sent() {
+        assert!(closes_on_paste(false));
+        // "Dictar y enviar" stays up until its Enter is pressed.
+        assert!(!closes_on_paste(true));
     }
 
     #[test]
