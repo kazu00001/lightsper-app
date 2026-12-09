@@ -250,7 +250,7 @@
 .ob-engine {
   justify-content: flex-start;
   gap: 4px;
-  padding: 14px 32px 14px 16px;
+  padding: 14px 16px;
 }
 .ob-engine strong {
   display: flex;

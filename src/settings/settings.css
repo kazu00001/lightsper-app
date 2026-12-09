@@ -1439,8 +1439,8 @@ body {
   align-content: start;
 }
 
-/* Option cards (folder models, sound pairs) are keys with a lamp:
-   the selected one is lit amber. */
+/* Option cards (folder models, sound pairs) are keys: the selected one
+   gets an amber edge and title. */
 .model-card,
 .sound-card {
   position: relative;
@@ -1477,7 +1477,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 12px 28px 12px 14px;
+  padding: 12px 14px;
   text-align: left;
 }
 .model-card:active {
@@ -1588,8 +1588,8 @@ body {
   gap: 12px;
   padding: 16px 0;
 }
-/* Key look and lamp shared with .model-card (above); the lamp sits on the
-   left here because the play buttons take the right edge. */
+/* Key look shared with .model-card (above); the play buttons take the
+   right edge. */
 .sound-card {
   display: flex;
   align-items: center;
@@ -1607,7 +1607,7 @@ body {
   flex: 1;
   min-width: 0;
   gap: 2px;
-  padding: 12px 12px 12px 32px;
+  padding: 12px 12px 12px 14px;
   border: 0;
   border-radius: var(--r-m);
   background: transparent;
