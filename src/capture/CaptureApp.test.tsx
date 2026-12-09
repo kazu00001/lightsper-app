@@ -202,4 +202,12 @@ describe("toolbars", () => {
     expect(p.x).toBe(EDITOR_SEL.x + EDITOR_SEL.w + 8);
     expect(p.y + toolsDock().offsetHeight).toBe(EDITOR_SEL.y + EDITOR_SEL.h);
   });
+
+  it("anchors the outer tooltips of a bar that touches the screen edge", async () => {
+    await beginEditor();
+    expect(actionsDock().querySelector(".cap-bar")!.hasAttribute("data-tip-align")).toBe(false);
+    await begin();
+    await key("a", { ctrlKey: true });
+    expect(actionsDock().querySelector(".cap-bar")!.getAttribute("data-tip-align")).toBe("end");
+  });
 });
