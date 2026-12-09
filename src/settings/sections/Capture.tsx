@@ -12,6 +12,14 @@ type R = Settings["replay"];
 
 const SELECTION_PALETTE = ["#ffffff", "#000000", "#ff5468", "#f0b429", "#5bbf72", "#3b82f6", "#c48bff"];
 
+/** One wording and order for both audio pickers (videos and replay). */
+const AUDIO_OPTIONS: { value: AudioSource; label: string }[] = [
+  { value: "none", label: "Sin audio" },
+  { value: "mic", label: "Micrófono" },
+  { value: "system", label: "Sonido del sistema" },
+  { value: "both", label: "Ambos" },
+];
+
 /** 75 → "1 min 15 s" */
 export function formatSecs(s: number): string {
   if (s < 60) return `${s} s`;
@@ -68,12 +76,7 @@ export function CaptureSection() {
             label="Sonido del video"
             value={c.videoAudio}
             onChange={(videoAudio) => set({ videoAudio })}
-            options={[
-              { value: "none", label: "Sin audio" },
-              { value: "mic", label: "Micrófono" },
-              { value: "system", label: "Sonido del sistema" },
-              { value: "both", label: "Ambos" },
-            ]}
+            options={AUDIO_OPTIONS}
           />
         </Field>
         {(c.videoAudio === "mic" || c.videoAudio === "both") && (
@@ -210,13 +213,6 @@ function Replay({ sv }: { sv: SectionSave }) {
     if (typeof dir === "string") set({ folder: dir });
   };
 
-  const audio: { value: AudioSource; label: string }[] = [
-    { value: "none", label: "Ninguno" },
-    { value: "system", label: "De la computadora" },
-    { value: "mic", label: "Micrófono" },
-    { value: "both", label: "Los dos" },
-  ];
-
   return (
     <Group title="Grabación hacia atrás">
       <Field label="Activar" hint="Como la repetición de los juegos: la pantalla principal se graba todo el tiempo en segundo plano y, con su atajo (en Atajos), guardás lo que acaba de pasar y se abre el recortador. No guarda nada hasta que apretás el atajo.">
@@ -233,7 +229,7 @@ function Replay({ sv }: { sv: SectionSave }) {
         </span>
       </Field>
       <Field label="Sonido" hint="Qué se escucha en lo guardado.">
-        <Segmented label="Audio de la grabación hacia atrás" value={r.audio} onChange={(a) => set({ audio: a })} options={audio} />
+        <Segmented label="Audio de la grabación hacia atrás" value={r.audio} onChange={(a) => set({ audio: a })} options={AUDIO_OPTIONS} />
       </Field>
       {(r.audio === "mic" || r.audio === "both") && !(sv.settings.capture.videoAudio === "mic" || sv.settings.capture.videoAudio === "both") && (
         <Field label="Micrófono" hint="El mismo que usan los videos.">
