@@ -31,9 +31,13 @@ if (!args.versionOk || args.unknown.length) {
 const { version, notes } = args;
 const tag = `v${version}`;
 
-const run = (cmd, a, env) =>
-  execFileSync(cmd, a, { stdio: "inherit", shell: needsShell(cmd, process.platform), env: { ...process.env, ...env } });
-const out = (cmd, a) => execFileSync(cmd, a, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const run = (cmd, a, env, cwd) =>
+  execFileSync(cmd, a, { stdio: "inherit", shell: needsShell(cmd, process.platform), env: { ...process.env, ...env }, cwd });
+const out = (cmd, a, cwd) => execFileSync(cmd, a, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], cwd });
+// Cargo reads .cargo/config.toml from the working directory up, not from the
+// manifest's folder: run it inside src-tauri so its target-dir applies, as it
+// does for `tauri build`.
+const CARGO_CWD = "src-tauri";
 const succeeds = (cmd, a) => {
   try {
     out(cmd, a);
@@ -61,10 +65,10 @@ if (problems.length) {
 if (!args.skipChecks) {
   run("npm", ["run", "typecheck"]);
   run("npm", ["test"]);
-  run("cargo", ["test", "--manifest-path", "src-tauri/Cargo.toml"]);
+  run("cargo", ["test"], undefined, CARGO_CWD);
 }
 // Where cargo really builds (src-tauri/.cargo/config.toml or CARGO_TARGET_DIR).
-const targetDir = targetDirFromMetadata(out("cargo", ["metadata", "--format-version", "1", "--no-deps", "--manifest-path", "src-tauri/Cargo.toml"]));
+const targetDir = targetDirFromMetadata(out("cargo", ["metadata", "--format-version", "1", "--no-deps"], CARGO_CWD));
 
 const FILES = ["package.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock", "src-tauri/tauri.conf.json"];
 const originals = Object.fromEntries(FILES.filter(existsSync).map((f) => [f, readFileSync(f, "utf8")]));
