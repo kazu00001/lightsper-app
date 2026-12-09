@@ -42,6 +42,11 @@
   --key-hover: rgba(255, 255, 255, 0.55);
   --key-border: rgba(12, 10, 16, 0.2);
   --key-drop: rgba(12, 10, 16, 0.25);
+  /* The key shadows are resolved on :root, so they would keep the theme's
+     drop: redeclare them here to pick up this panel's (softer ambient). */
+  --key-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.09), 0 2px 0 var(--key-drop), 0 4px 10px rgba(12, 10, 16, 0.12);
+  --key-shadow-hover: inset 0 1px 0 rgba(255, 236, 214, 0.12), 0 3px 0 var(--key-drop), 0 6px 14px rgba(12, 10, 16, 0.14);
+  --key-shadow-pressed: inset 0 1px 0 rgba(255, 236, 214, 0.05), 0 0 0 var(--key-drop);
   --panel-border: rgba(12, 10, 16, 0.22);
 }
 .cb-panel.ink-light {
@@ -58,6 +63,10 @@
   --key-hover: rgba(255, 255, 255, 0.16);
   --key-border: rgba(255, 255, 255, 0.2);
   --key-drop: rgba(0, 0, 0, 0.35);
+  /* Redeclared so they use this panel's drop (see .ink-dark). */
+  --key-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.09), 0 2px 0 var(--key-drop), 0 4px 10px rgba(12, 7, 3, 0.3);
+  --key-shadow-hover: inset 0 1px 0 rgba(255, 236, 214, 0.12), 0 3px 0 var(--key-drop), 0 6px 14px rgba(12, 7, 3, 0.32);
+  --key-shadow-pressed: inset 0 1px 0 rgba(255, 236, 214, 0.05), 0 0 0 var(--key-drop);
   --panel-border: rgba(255, 255, 255, 0.14);
 }
 
@@ -158,6 +167,8 @@
 .cb-head > .ct-icon-btn:hover {
   background: var(--key-hover);
   transform: translateY(-1px);
+  /* The lift grows the hard drop by the same pixel, like the shelf key. */
+  box-shadow: var(--key-shadow-hover);
 }
 .cb-head > .ct-icon-btn:active {
   transform: translateY(2px);
