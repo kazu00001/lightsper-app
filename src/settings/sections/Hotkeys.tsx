@@ -43,6 +43,11 @@ export function HotkeysSection() {
         <Field label="Grabación hacia atrás" hint="Guarda lo que acaba de pasar. Se configura en Capturas y video.">
           <HotkeyField action="replay" label="Grabación hacia atrás" value={hk.replay} defaultAccel={defaults?.replay} locked={locked} track={sv.track} />
         </Field>
+        {sv.settings.transcription.dictateAndSend && (
+          <Field label="Dictar y enviar" hint="Como el dictado, y al pegar aprieta Enter. Se activa en Funciones opcionales.">
+            <HotkeyField action="dictateSend" label="Dictar y enviar" value={hk.dictateSend} defaultAccel={defaults?.dictateSend} locked={locked} track={sv.track} />
+          </Field>
+        )}
       </Group>
 
       <Group title="Tecla Imprimir Pantalla">

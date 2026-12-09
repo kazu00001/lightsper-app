@@ -260,6 +260,52 @@ pub fn deliver(text: &str, target: Option<&Target>, auto_copy: bool, auto_paste:
     Outcome::None
 }
 
+/// Press Enter once in the focused control, after a paste ("Dictar y
+/// enviar"). Modifiers still down from the hotkey would turn it into
+/// Alt+Shift+Enter: wait for them like the paste does, then lift any left.
+pub fn send_enter() {
+    #[cfg(windows)]
+    keys::enter();
+}
+
+#[cfg(windows)]
+mod keys {
+    use std::time::Duration;
+
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_LWIN,
+        VK_MENU, VK_RETURN, VK_RWIN, VK_SHIFT,
+    };
+
+    use crate::platform;
+
+    fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, time: 0, dwExtraInfo: 0 },
+            },
+        }
+    }
+
+    pub fn enter() {
+        platform::wait_modifiers_released(Duration::from_millis(1200));
+        let mut keys: Vec<INPUT> = [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
+            .into_iter()
+            .filter(|vk| platform::key_down(vk.0))
+            .map(|vk| key(vk, true))
+            .collect();
+        keys.push(key(VK_RETURN, false));
+        keys.push(key(VK_RETURN, true));
+        let sent = unsafe { SendInput(&keys, std::mem::size_of::<INPUT>() as i32) };
+        if sent as usize != keys.len() {
+            log::warn!("send: SendInput sent {sent} of {} keys ({:?})", keys.len(), windows::core::Error::from_thread());
+        } else {
+            log::info!("send: Enter sent");
+        }
+    }
+}
+
 #[cfg(windows)]
 mod uia {
     use std::collections::HashMap;
