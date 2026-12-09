@@ -8,6 +8,8 @@
 .cb-panel {
   /* Amber used as ink (icons, link tiles); darkened on light panel colors. */
   --cb-accent-ink: var(--accent);
+  /* Red used as ink (errors, hovered delete); darkened on light panel colors. */
+  --cb-danger-ink: var(--danger);
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -26,6 +28,7 @@
 }
 .cb-panel.ink-dark {
   --cb-accent-ink: #9a5800;
+  --cb-danger-ink: #b3261e;
   --text: rgba(12, 10, 16, 0.92);
   --text-2: rgba(12, 10, 16, 0.7);
   --text-3: rgba(12, 10, 16, 0.58);
@@ -515,6 +518,7 @@
 }
 .cb-row__actions .ct-icon-btn.is-danger:hover {
   background: var(--danger-soft);
+  color: var(--cb-danger-ink);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent);
 }
 /* Armed delete: a lit red key. */
@@ -695,7 +699,7 @@
   overflow: hidden;
   overflow-wrap: anywhere;
   line-height: 1.25;
-  color: var(--danger);
+  color: var(--cb-danger-ink);
   font-size: var(--fs-s);
   font-weight: 600;
   animation: cb-rise-in var(--dur) var(--ease-out);
