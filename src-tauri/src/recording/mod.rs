@@ -9,6 +9,7 @@
 //! - `replay`   "Grabación hacia atrás" ring buffer
 //! - `trim`     trimmer window and cuts
 //! - `ui`       `recbar` / `recframe` windows
+//! - `gif`      optional "Copiar como GIF" from the trimmer (off by default)
 //! - pure, unit-tested rules: `args`, `encoder`, `dxgi`, `logic`, `manifest`, `ring`, `trim_plan`
 
 mod args;
@@ -16,6 +17,7 @@ mod audio;
 mod dxgi;
 mod encoder;
 mod finish;
+mod gif;
 mod logic;
 mod manifest;
 mod pipe;
@@ -342,6 +344,18 @@ pub async fn rpc(
         "probe" => {
             let x: PathArg = parse_args(a)?;
             ok(trim::probe(x.path).await?)
+        }
+        // Optional "Copiar como GIF" (refused while that option is off).
+        "gifCopy" => {
+            #[derive(Deserialize)]
+            struct A {
+                path: PathBuf,
+                start: f64,
+                end: f64,
+            }
+            let x: A = parse_args(a)?;
+            let out = gif::copy(app, x.path, x.start, x.end).await?;
+            ok(json!({ "path": out }))
         }
         "replaySave" => {
             let app = app.clone();

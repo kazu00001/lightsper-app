@@ -28,7 +28,7 @@ pub fn probe_path(ffprobe: &Path, path: &Path) -> Option<ProbeInfo> {
     trim_plan::parse_probe(&out)
 }
 
-fn not_ready() -> AppError {
+pub(super) fn not_ready() -> AppError {
     AppError::new(
         "tools_missing",
         "El grabador de video todavía se está preparando. Probá en unos segundos.",
