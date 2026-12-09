@@ -56,6 +56,35 @@ fn icon_with_dot(color: Option<[u8; 3]>) -> Image<'static> {
     Image::new_owned(px, *w, *h)
 }
 
+static LAST_CLICK: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// The system double-click time (ms), the default when it cannot be read.
+fn double_click_time() -> std::time::Duration {
+    #[cfg(windows)]
+    let ms = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() };
+    #[cfg(not(windows))]
+    let ms = 500;
+    std::time::Duration::from_millis(ms.clamp(100, 5000) as u64)
+}
+
+/// Whether a click-up is the second half of a double-click: it comes within
+/// `window` of the previous accepted one. The second click would close the
+/// menu the first one just opened.
+fn is_second_click(prev: Option<std::time::Instant>, now: std::time::Instant, window: std::time::Duration) -> bool {
+    prev.is_some_and(|t| now.saturating_duration_since(t) < window)
+}
+
+/// Record a tray click; false when it must be ignored as a double-click's second click.
+fn accept_click() -> bool {
+    let now = std::time::Instant::now();
+    let mut last = LAST_CLICK.lock();
+    if is_second_click(*last, now, double_click_time()) {
+        return false;
+    }
+    *last = Some(now);
+    true
+}
+
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
     let tray = TrayIconBuilder::with_id("main")
         .icon(icon_with_dot(None))
@@ -63,7 +92,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button, button_state: MouseButtonState::Up, .. } = event {
-                if matches!(button, MouseButton::Left | MouseButton::Right) {
+                if matches!(button, MouseButton::Left | MouseButton::Right) && accept_click() {
                     toggle_menu(tray.app_handle());
                 }
             }
@@ -139,4 +168,19 @@ pub fn on_status(_app: &AppHandle, s: &Status) {
     };
     let _ = tray.set_icon(Some(icon_with_dot(dot)));
     let _ = tray.set_tooltip(Some(tip));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn the_second_click_of_a_double_click_is_ignored() {
+        let t0 = Instant::now();
+        let w = Duration::from_millis(500);
+        assert!(!is_second_click(None, t0, w));
+        assert!(is_second_click(Some(t0), t0 + Duration::from_millis(120), w));
+        assert!(!is_second_click(Some(t0), t0 + Duration::from_millis(600), w));
+    }
 }
