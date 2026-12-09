@@ -27,6 +27,12 @@ describe("onboarding step machine", () => {
     expect(canAdvance("done", ready)).toBe(false);
   });
 
+  it("the hotkey step needs a dictation hotkey", () => {
+    expect(canAdvance("hotkey", { ...ready, dictationHotkeySet: false })).toBe(false);
+    expect(canAdvance("hotkey", { ...ready, dictationHotkeySet: true })).toBe(true);
+    expect(canAdvance("hotkey", ready)).toBe(true);
+  });
+
   it("with the local engine, the step needs the model installed or downloading", () => {
     const local = { ...ready, engine: "local" as const };
     expect(canAdvance("engine", local)).toBe(false);
