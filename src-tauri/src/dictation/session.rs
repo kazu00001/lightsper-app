@@ -328,6 +328,8 @@ fn busy_error(phase: Phase) -> AppError {
 /// Start a session. Blocking (waits for the mic stream): call from a
 /// worker thread, never the main thread.
 pub fn start(app: &AppHandle, kind: Kind) -> AppResult<()> {
+    // An update is replacing the app: starting now would be cut off mid-way.
+    crate::busy::ensure_not_installing()?;
     let t0 = Instant::now();
     let cfg = crate::settings::get(app).transcription;
     let sid = uuid::Uuid::new_v4().to_string();

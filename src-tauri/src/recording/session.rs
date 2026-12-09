@@ -299,6 +299,11 @@ pub fn start_with(app: &AppHandle, target: StartTarget) {
     if is_busy() {
         return;
     }
+    // An update is replacing the app: a recording started now would be cut off.
+    if let Err(e) = crate::busy::ensure_not_installing() {
+        crate::toast::show(app, &e.message, crate::toast::Kind::Error);
+        return;
+    }
     if tools::get().is_none() {
         super::tools_not_ready_toast(app);
         return;
