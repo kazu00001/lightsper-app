@@ -41,7 +41,7 @@ export const SECTIONS: SectionDef[] = [
     group: "prefs",
     title: "Transcripción",
     subtitle: "Tu voz, con tus preferencias",
-    keywords: ["groq", "clave", "motor", "local", "whisper", "modelo", "idioma", "micrófono", "pegar", "copiar", "silencios", "tramos"],
+    keywords: ["groq", "clave", "motor", "local", "whisper", "modelo", "idioma", "micrófono", "pegar", "copiar", "silencios", "tramos", "dictado", "dictar", "voz", "privacidad", "nube", "sin conexión", "offline", "traducir", "puntuación"],
   },
   {
     id: "appearance",
@@ -55,21 +55,21 @@ export const SECTIONS: SectionDef[] = [
     group: "prefs",
     title: "Atajos",
     subtitle: "Un atajo propio para cada cosa",
-    keywords: ["atajo", "teclado", "tecla", "combinación", "impr pant", "imprimir pantalla"],
+    keywords: ["atajo", "teclado", "tecla", "combinación", "impr pant", "imprimir pantalla", "dictado", "mouse", "ratón", "raton", "botón", "botones", "ocupado", "en uso"],
   },
   {
     id: "capture",
     group: "prefs",
     title: "Capturas y video",
     subtitle: "Cómo se sacan, se graban y se guardan",
-    keywords: ["captura", "video", "grabación", "grabación hacia atrás", "replay", "audio", "recuadro", "copiar al soltar", "fps", "cursor", "transcribir", "transcripción", "voz"],
+    keywords: ["captura", "video", "grabación", "grabación hacia atrás", "replay", "audio", "recuadro", "copiar al soltar", "fps", "cursor", "transcribir", "transcripción", "voz", "pantalla", "carpeta de guardado", "calidad", "micrófono", "sistema"],
   },
   {
     id: "sounds",
     group: "prefs",
     title: "Sonidos",
     subtitle: "Inicio y fin de grabación",
-    keywords: ["sonido", "laboratorio", "volumen", "pares"],
+    keywords: ["sonido", "sonidos", "audio", "laboratorio", "volumen", "pares", "pitido", "silenciar"],
   },
   {
     id: "dictionary",
@@ -90,14 +90,14 @@ export const SECTIONS: SectionDef[] = [
     group: "space",
     title: "Portapapeles",
     subtitle: "Lo que copiás, guardado en tu PC",
-    keywords: ["incógnito", "borrado", "capacidad", "estante", "panel", "fijado", "historial del portapapeles"],
+    keywords: ["incógnito", "borrado", "capacidad", "estante", "panel", "fijado", "historial del portapapeles", "privacidad", "contraseñas", "borrar", "copiar"],
   },
   {
     id: "app",
     group: "app",
     title: "Aplicación",
     subtitle: "Arranque y guía de inicio",
-    keywords: ["iniciar", "inicio", "arranque", "computadora", "guía", "bienvenida"],
+    keywords: ["iniciar", "inicio", "arranque", "computadora", "guía", "bienvenida", "privacidad", "bandeja", "segundo plano", "windows"],
   },
   {
     id: "updates",
@@ -111,7 +111,7 @@ export const SECTIONS: SectionDef[] = [
     group: "app",
     title: "Diagnóstico",
     subtitle: "Vigilancia y registro de la sesión",
-    keywords: ["registro", "logs", "eventos", "reiniciar", "carpetas", "vigilancia", "errores"],
+    keywords: ["registro", "logs", "eventos", "reiniciar", "carpetas", "vigilancia", "errores", "privacidad", "datos", "problemas"],
   },
 ];
 

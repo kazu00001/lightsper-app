@@ -5,9 +5,9 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowLeft, ArrowRight, Check, ClipboardPaste, Cloud, Cpu, ExternalLink, Keyboard, Mic, MonitorUp, Power, ShieldCheck, UserX, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { app } from "../shared/api";
+import { app, hotkeys as hotkeysApi } from "../shared/api";
 import { useSettings } from "../shared/bootstrap";
-import type { DeepPartial, Settings } from "../shared/types";
+import type { DeepPartial, HotkeyStatus, Settings } from "../shared/types";
 import { Button, Field, Keycaps, Logo, Segmented, Select, Toggle } from "../shared/ui";
 import { useBackgroundAccess } from "../settings/background";
 import { GroqKeyField } from "../settings/GroqKeyField";
@@ -53,7 +53,7 @@ export function Onboarding() {
   }, []);
 
   const engine = settings.transcription.engine;
-  const ctx = { engine, groqReady, localReady, groqSkipped };
+  const ctx = { engine, groqReady, localReady, groqSkipped, dictationHotkeySet: settings.hotkeys.dictation.trim() !== "" };
   const dispatch = (a: FlowAction) => {
     const next = flowReduce(flow, a, ctx);
     setError(null);
@@ -123,7 +123,7 @@ export function Onboarding() {
             {t.back}
           </Button>
           <span className="ob-foot__count">
-            {error ? <span className="field-error">{error}</span> : blockedHint && !allowed ? <span className="ob-warn">{engine === "local" ? t.localNeeded : t.groqNeeded}</span> : t.stepOf(flow.index + 1, flow.steps.length)}
+            {error ? <span className="field-error">{error}</span> : blockedHint && !allowed ? <span className="ob-warn">{step === "hotkey" ? t.hotkeyNeeded : engine === "local" ? t.localNeeded : t.groqNeeded}</span> : t.stepOf(flow.index + 1, flow.steps.length)}
           </span>
           {last ? (
             <Button variant="primary" size="l" icon={<Check size={16} />} loading={finishing} onClick={() => void finish()}>
@@ -340,6 +340,18 @@ function HotkeyStep({ t, lang, settings }: { t: Strings; lang: "es" | "en"; sett
   const status = useAppStatus();
   const defaults = useDefaultHotkeys();
   const hk = settings.hotkeys;
+  const [failed, setFailed] = useState<HotkeyStatus["failed"]>([]);
+  useEffect(() => {
+    let live = true;
+    void hotkeysApi
+      .status()
+      .then((s) => live && setFailed(Array.isArray(s?.failed) ? s.failed : []))
+      .catch(() => live && setFailed([]));
+    return () => {
+      live = false;
+    };
+  }, [hk.dictation]);
+  const dictationFailure = hk.dictation.trim() ? failed?.find((f) => f.action === "dictation") : undefined;
   return (
     <>
       <Head icon={<Keyboard size={20} />} title={t.hotkeyTitle} text={t.hotkeyText} />
@@ -347,6 +359,11 @@ function HotkeyStep({ t, lang, settings }: { t: Strings; lang: "es" | "en"; sett
         <Field label={t.dictation}>
           <HotkeyField action="dictation" label={t.dictation} value={hk.dictation} defaultAccel={defaults?.dictation} locked={isBusy(status)} lang={lang} />
         </Field>
+        {dictationFailure && (
+          <span className="field-error" role="alert">
+            {dictationFailure.reason === "taken" ? t.hotkeyTaken : t.hotkeyInvalid}
+          </span>
+        )}
       </div>
       <p className="ob-sub">{t.otherHotkeys}</p>
       <div className="ob-others">
