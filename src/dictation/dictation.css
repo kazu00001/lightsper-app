@@ -127,6 +127,10 @@
   opacity: 1;
   transform: none;
 }
+/* On close the panel waits for its keys to sink in, then retracts. */
+.dw-ctl:not([data-open="true"]) .dw-ctl__goo {
+  transition-delay: 60ms;
+}
 
 /* Keys. `transform` carries the staggered entry; the press uses the
    separate `translate` property so it is never delayed by the stagger. */
@@ -146,19 +150,25 @@
     0 2px 0 var(--key-drop);
   opacity: 0;
   transform: translate(var(--fx), var(--fy)) scale(0.4);
-  /* Entry stagger: 30 ms apart after the panel starts stretching. Hover
-     lifts 1 px, press dips 2 px (60 ms), release returns in 120 ms. */
+  /* Hover lifts 1 px, press dips 2 px (60 ms), release returns in 120 ms.
+     The entry stagger lives on the open state (a delay comes from the style
+     being transitioned to), so the keys leave at once, before their panel. */
   transition:
-    transform 180ms var(--ease-out) calc(var(--i) * 30ms + 50ms),
-    opacity 140ms var(--ease-out) calc(var(--i) * 30ms + 50ms),
+    transform 180ms var(--ease-out),
+    opacity 140ms var(--ease-out),
     translate 120ms var(--ease-out),
     box-shadow 120ms var(--ease-out),
     border-color 120ms var(--ease-out),
     color 120ms var(--ease-out);
 }
+/* Entry stagger: 30 ms apart after the panel starts stretching. */
 .dw-ctl[data-open="true"] .dw-ctl__btn {
   opacity: 1;
   transform: none;
+  transition-delay: calc(var(--i) * 30ms + 50ms), calc(var(--i) * 30ms + 50ms), 0ms, 0ms, 0ms, 0ms;
+}
+.dw-ctl:not([data-open="true"]) .dw-ctl__btn {
+  transition-duration: var(--dur-exit), var(--dur-exit), 120ms, 120ms, 120ms, 120ms;
 }
 .dw-ctl__btn:hover {
   background: var(--key-hover);
@@ -241,7 +251,9 @@
   opacity: 0;
   pointer-events: none;
 }
-.dw-timer[data-phase="transcribing"] {
+/* Keyed on the face, not the phase: the pill keeps this look while it fades
+   out after a transcription. */
+.dw-timer[data-face="transcribing"] {
   color: var(--st-transcribing);
   font-family: var(--font-display);
   font-size: 17px;
@@ -317,9 +329,6 @@
   opacity: 0;
   transform: scale(0.9);
 }
-.dw-timer:not(:has(.dw-x)) {
-  padding-right: 12px;
-}
 
 /* ---------------------------------------------------------- bubbles ---- */
 
@@ -339,6 +348,16 @@
   /* Latency: compositor-only entrance, done in 160 ms. */
   transform-origin: 50% 100%;
   animation: dw-in 160ms var(--ease-out) backwards;
+}
+/* Back to idle: the bubble fades down with the folder instead of blinking
+   away (App removes it after the exit, before Rust hides the window). */
+.dw-bubble[data-leaving] {
+  opacity: 0;
+  transform: translateY(4px) scale(0.98);
+  transition:
+    opacity var(--dur-exit) var(--ease-out),
+    transform var(--dur-exit) var(--ease-out);
+  pointer-events: none;
 }
 .dw-bubble--error {
   border-color: color-mix(in srgb, var(--danger) 45%, var(--panel-border));

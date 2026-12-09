@@ -180,7 +180,7 @@ export interface LogLine {
   message: string;
 }
 
-export type HotkeyAction = "dictation" | "capture" | "record" | "clipboard" | "replay";
+export type HotkeyAction = "dictation" | "capture" | "record" | "clipboard" | "replay" | "dictateSend";
 
 export interface HotkeyCheck {
   ok: boolean;
