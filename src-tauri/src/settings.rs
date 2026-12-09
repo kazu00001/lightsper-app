@@ -526,7 +526,12 @@ fn load_from(path: &Path, attempts: u32, delay: std::time::Duration) -> (Setting
                 Ok(s) => return (s, false),
                 Err(e) => {
                     let backup = path.with_file_name(format!("settings.corrupt-{}.json", chrono::Local::now().format("%Y%m%d%H%M%S")));
-                    let _ = std::fs::rename(path, &backup);
+                    if let Err(re) = std::fs::rename(path, &backup) {
+                        // Could not move it aside: treat it as unreadable so the
+                        // first write copies it away before overwriting it.
+                        log::error!("settings file invalid ({e}) and could not be backed up ({re})");
+                        return (Settings::default(), true);
+                    }
                     log::error!("settings file unreadable ({e}); backed up to {}", backup.display());
                     return (Settings::default(), false);
                 }
