@@ -25,7 +25,7 @@ use tauri::{AppHandle, Emitter};
 use super::dict::{self, DictRule};
 use super::dsp::{self, ChunkCfg, Resampler, RATE};
 use super::state::{self, Clock, Cmd, Phase};
-use super::{capture, decode, groq, local, paste, store, window};
+use super::{capture, decode, groq, local, paste, store, voice, window};
 use crate::error::{AppError, AppResult};
 use crate::settings::Transcription;
 use crate::status;
@@ -204,12 +204,31 @@ fn vocab(app: &AppHandle) -> Option<String> {
     dict::rules_prompt(&dict_rules(app), 300)
 }
 
+fn no_speech() -> AppError {
+    AppError::new("no_speech", "No escuchamos nada. Revisá el micrófono y probá de nuevo.")
+}
+
 fn finish_text(app: &AppHandle, raw: &str) -> AppResult<String> {
     let t = raw.trim();
     if t.is_empty() {
-        return Err(AppError::new("no_speech", "No escuchamos nada. Revisá el micrófono y probá de nuevo."));
+        return Err(no_speech());
     }
     Ok(dict::apply_rules(t, &dict_rules(app)))
+}
+
+/// A dictation's text after the dictionary: with "Comandos de voz" on, the
+/// spoken commands are applied. Nothing left (everything was deleted with
+/// "borrar eso") is like nothing heard.
+fn dictation_text(text: String, voice_commands: bool) -> AppResult<String> {
+    if !voice_commands {
+        return Ok(text);
+    }
+    let t = voice::apply(&text);
+    if t.trim().is_empty() {
+        Err(no_speech())
+    } else {
+        Ok(t)
+    }
 }
 
 // -------------------------------------------------------------- engine ----
@@ -628,7 +647,7 @@ async fn finalize(app: AppHandle, gen: u64, sid: String, pcm: Vec<f32>, cut: usi
             Some(u) => u.finish(pcm[cut.min(pcm.len())..].to_vec()).await,
             None => transcribe_all(&app, &pcm, &cfg).await,
         };
-        let res = raw.and_then(|t| finish_text(&app, &t)).map(Some);
+        let res = raw.and_then(|t| finish_text(&app, &t)).and_then(|t| dictation_text(t, cfg.voice_commands)).map(Some);
         if let Err(e) = save.await.map_err(AppError::internal).and_then(|r| r) {
             log::warn!("dictation: could not keep audio: {e}");
         }
@@ -1034,7 +1053,10 @@ pub async fn retry_session(app: &AppHandle, sid: &str) -> AppResult<String> {
     let _ = store::session_set_status(&crate::db::conn(app), sid, "pending", None);
     let cfg = crate::settings::get(app).transcription;
     let res = match engine_ready(app, &cfg) {
-        Ok(()) => transcribe_all(app, &pcm, &cfg).await.and_then(|t| finish_text(app, &t)),
+        Ok(()) => transcribe_all(app, &pcm, &cfg)
+            .await
+            .and_then(|t| finish_text(app, &t))
+            .and_then(|t| dictation_text(t, cfg.voice_commands)),
         Err(e) => Err(e),
     };
     let c = crate::db::conn(app);
@@ -1192,6 +1214,20 @@ mod tests {
         assert!(!keeps_discarded(Duration::from_secs(9)));
         assert!(keeps_discarded(Duration::from_secs(10)));
         assert_eq!(discarded_message(65), "Descartaste la grabación de 1:05.");
+    }
+
+    #[test]
+    fn voice_commands_apply_only_when_they_are_on() {
+        let said = "Hola. Nueva línea. Esto no. Borrar eso. Chau.".to_string();
+        assert_eq!(dictation_text(said.clone(), false).unwrap(), said);
+        assert_eq!(dictation_text(said, true).unwrap(), "Hola.\r\nChau.");
+    }
+
+    #[test]
+    fn deleting_everything_with_voice_commands_is_like_nothing_heard() {
+        let e = dictation_text("Hola. Borrar eso.".into(), true).unwrap_err();
+        assert_eq!(e.code, "no_speech");
+        assert!(closes_silently(&e));
     }
 
     #[test]

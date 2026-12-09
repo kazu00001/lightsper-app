@@ -22,6 +22,7 @@ mod paste;
 mod session;
 mod state;
 mod store;
+mod voice;
 mod window;
 
 use serde::Deserialize;
