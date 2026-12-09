@@ -183,7 +183,11 @@ fn should_restore(seq_after_write: u32, seq_now: u32) -> bool {
 
 /// Copy and/or paste `text` according to the settings. Blocking (sleeps):
 /// call from a worker thread.
-pub fn deliver(text: &str, target: Option<&Target>, auto_copy: bool, auto_paste: bool) -> Outcome {
+///
+/// `on_sent` runs once, right after the first Ctrl+V is sent: from there the
+/// outcome is always `Pasted`, so the caller can close the folder while the
+/// paste is checked (and sent again if it was dropped).
+pub fn deliver(text: &str, target: Option<&Target>, auto_copy: bool, auto_paste: bool, on_sent: impl FnOnce()) -> Outcome {
     if text.trim().is_empty() {
         return Outcome::None;
     }
@@ -203,6 +207,7 @@ pub fn deliver(text: &str, target: Option<&Target>, auto_copy: bool, auto_paste:
                     log::warn!("paste: the clipboard changed after our write ({ours} -> {now})");
                 }
                 platform::send_paste();
+                on_sent();
                 // Give the app a moment to insert, then check it did.
                 std::thread::sleep(Duration::from_millis(160));
                 let after = uia::focused_value(Duration::from_millis(150));
@@ -572,5 +577,14 @@ mod restore_tests {
     fn restores_only_if_nobody_copied_meanwhile() {
         assert!(should_restore(41, 41));
         assert!(!should_restore(41, 42));
+    }
+
+    // `on_sent` closes the folder: it must never run when nothing was pasted.
+    #[test]
+    fn nothing_to_paste_never_reports_a_sent_paste() {
+        let mut sent = false;
+        assert_eq!(deliver("   ", None, true, true, || sent = true), Outcome::None);
+        assert_eq!(deliver("hola", None, false, false, || sent = true), Outcome::None);
+        assert!(!sent);
     }
 }
