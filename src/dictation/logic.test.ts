@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deliveryNote, timerFace, elapsedNow, errorActions, folderColor, MODEL_COLORS, preview, showDoneBubble, showErrorBubble, soundFor, toVisual, isUndoDiscard, retryLabel, folderVisual } from "./logic";
+import { deliveryNote, timerFace, elapsedNow, errorActions, folderColor, MODEL_COLORS, preview, showDoneBubble, showErrorBubble, soundFor, toVisual, isUndoDiscard, retryLabel, folderVisual, retentionNotice, retentionEmptyHint } from "./logic";
 
 describe("folderColor", () => {
   it("uses the model's original color when none is set or it is invalid", () => {
@@ -116,5 +116,20 @@ describe("discarded recordings (undo)", () => {
     expect(folderVisual("error", "discarded")).toBe("idle");
     expect(folderVisual("error", "offline")).toBe("error");
     expect(folderVisual("recording", undefined)).toBe("listening");
+  });
+});
+
+describe("transcript retention texts", () => {
+  it("keeps the original 48-hour wording by default", () => {
+    expect(retentionNotice("48h")).toBe("Las sesiones de audio y las transcripciones se borran solas a las 48 horas.");
+    expect(retentionEmptyHint("48h")).toBe("Lo que dictes aparece acá durante 48 horas.");
+  });
+
+  it("says transcripts stay longer while audio still goes after 48 hours", () => {
+    expect(retentionNotice("7d")).toBe("Las sesiones de audio se borran solas a las 48 horas; las transcripciones, a los 7 días.");
+    expect(retentionNotice("30d")).toContain("a los 30 días");
+    expect(retentionNotice("never")).toBe("Las sesiones de audio se borran solas a las 48 horas; las transcripciones quedan hasta que las borres.");
+    expect(retentionEmptyHint("7d")).toBe("Lo que dictes aparece acá durante 7 días.");
+    expect(retentionEmptyHint("never")).toBe("Lo que dictes queda guardado acá.");
   });
 });

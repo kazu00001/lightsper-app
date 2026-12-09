@@ -1,6 +1,6 @@
 // Pure helpers for the dictation UI (folder window and recorder).
 
-import type { DictationPhase, DictationState, FolderModel } from "../shared/types";
+import type { DictationPhase, DictationState, FolderModel, Settings } from "../shared/types";
 import type { FolderVisualState } from "./Folder";
 
 /** The model's original color (used when the user color is null). */
@@ -89,4 +89,23 @@ export function timerFace(phase: DictationPhase, lastVisible: DictationPhase): "
   if (phase === "transcribing") return "transcribing";
   if (phase === "recording" || phase === "paused") return "clock";
   return lastVisible === "transcribing" ? "transcribing" : "clock";
+}
+
+export type TranscriptRetention = Settings["transcription"]["transcriptRetention"];
+
+const KEPT_FOR: Partial<Record<TranscriptRetention, string>> = { "7d": "7 días", "30d": "30 días" };
+
+/** Settings › Historial: what is deleted and when ("Guardar transcripciones").
+ *  The default (48 h) keeps the original wording. */
+export function retentionNotice(r: TranscriptRetention): string {
+  if (r === "never") return "Las sesiones de audio se borran solas a las 48 horas; las transcripciones quedan hasta que las borres.";
+  const kept = KEPT_FOR[r];
+  if (kept) return `Las sesiones de audio se borran solas a las 48 horas; las transcripciones, a los ${kept}.`;
+  return "Las sesiones de audio y las transcripciones se borran solas a las 48 horas.";
+}
+
+/** Settings › Historial with no transcripts yet. */
+export function retentionEmptyHint(r: TranscriptRetention): string {
+  if (r === "never") return "Lo que dictes queda guardado acá.";
+  return `Lo que dictes aparece acá durante ${KEPT_FOR[r] ?? "48 horas"}.`;
 }

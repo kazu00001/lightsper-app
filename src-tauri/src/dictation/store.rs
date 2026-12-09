@@ -1,6 +1,7 @@
 //! Persistence: transcript history, audio sessions (pending audio for
 //! retry), dictionary rules. Tables are prefixed `dictation_`.
-//! Sessions and transcripts are deleted automatically after 48 h.
+//! Sessions (audio) are deleted automatically after 48 h; transcripts too,
+//! unless "Guardar transcripciones" keeps them longer (S6).
 
 use std::path::{Path, PathBuf};
 
@@ -13,6 +14,19 @@ use crate::db;
 use crate::error::AppResult;
 
 pub const RETENTION_MS: i64 = 48 * 3600 * 1000;
+
+/// How long transcripts stay for the `transcriptRetention` setting, in ms
+/// (`None`: until the user deletes them). Audio always goes after
+/// `RETENTION_MS`.
+pub fn transcript_ttl_ms(retention: &str) -> Option<i64> {
+    const DAY: i64 = 24 * 3600 * 1000;
+    match retention {
+        "7d" => Some(7 * DAY),
+        "30d" => Some(30 * DAY),
+        "never" => None,
+        _ => Some(RETENTION_MS),
+    }
+}
 
 pub fn create_tables(c: &Connection) -> rusqlite::Result<()> {
     c.execute_batch(
@@ -261,24 +275,12 @@ pub fn dict_delete(c: &Connection, id: &str) -> rusqlite::Result<bool> {
 
 // ------------------------------------------------------------ cleanup ----
 
-/// Delete transcripts, sessions and audio files older than 48 h.
+/// Delete sessions and their audio files older than 48 h, and transcripts
+/// older than the "Guardar transcripciones" setting (48 h by default).
 pub fn cleanup(app: &AppHandle) -> AppResult<usize> {
     let now = db::now_ms();
-    let (files, removed) = {
-        let c = db::conn(app);
-        let rows: Vec<(String, i64)> = c
-            .prepare("SELECT id, created_at FROM dictation_sessions")?
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<Result<_, _>>()?;
-        let mut files = Vec::new();
-        for id in expired(&rows, now, RETENTION_MS) {
-            if let Some(p) = session_delete(&c, &id)? {
-                files.push(p);
-            }
-        }
-        let n = c.execute("DELETE FROM dictation_history WHERE created_at <= ?1", [now - RETENTION_MS])?;
-        (files, n)
-    };
+    let ttl = transcript_ttl_ms(&crate::settings::get(app).transcription.transcript_retention);
+    let (files, removed) = cleanup_rows(&db::conn(app), now, ttl)?;
     for f in &files {
         let _ = std::fs::remove_file(f);
     }
@@ -301,6 +303,26 @@ pub fn cleanup(app: &AppHandle) -> AppResult<usize> {
     Ok(files.len() + removed)
 }
 
+/// The database part of `cleanup`: expired sessions (their audio paths are
+/// returned for deletion) and transcripts older than `transcript_ttl`.
+fn cleanup_rows(c: &Connection, now: i64, transcript_ttl: Option<i64>) -> rusqlite::Result<(Vec<PathBuf>, usize)> {
+    let rows: Vec<(String, i64)> = c
+        .prepare("SELECT id, created_at FROM dictation_sessions")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut files = Vec::new();
+    for id in expired(&rows, now, RETENTION_MS) {
+        if let Some(p) = session_delete(c, &id)? {
+            files.push(p);
+        }
+    }
+    let removed = match transcript_ttl {
+        Some(ttl) => c.execute("DELETE FROM dictation_history WHERE created_at <= ?1", [now - ttl])?,
+        None => 0,
+    };
+    Ok((files, removed))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -309,6 +331,82 @@ mod tests {
         let c = Connection::open_in_memory().unwrap();
         create_tables(&c).unwrap();
         c
+    }
+
+    const H: i64 = 3600 * 1000;
+
+    fn transcript_at(c: &Connection, id: &str, created_at: i64) {
+        c.execute(
+            "INSERT INTO dictation_history (id, text, created_at) VALUES (?1, 'texto', ?2)",
+            params![id, created_at],
+        )
+        .unwrap();
+    }
+
+    fn audio_at(c: &Connection, id: &str, created_at: i64) {
+        c.execute(
+            "INSERT INTO dictation_sessions (id, path, created_at, status) VALUES (?1, ?2, ?3, 'done')",
+            params![id, format!("{id}.wav"), created_at],
+        )
+        .unwrap();
+    }
+
+    fn ids(c: &Connection, table: &str) -> Vec<String> {
+        c.prepare(&format!("SELECT id FROM {table} ORDER BY id"))
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    /// Transcripts 1 h, 47 h, 3 days, 10 days and 40 days old; audio 1 h and 49 h old.
+    fn aged(now: i64) -> Connection {
+        let c = mem();
+        for (id, age) in [("a_1h", H), ("b_47h", 47 * H), ("c_3d", 72 * H), ("d_10d", 240 * H), ("e_40d", 960 * H)] {
+            transcript_at(&c, id, now - age);
+        }
+        audio_at(&c, "new", now - H);
+        audio_at(&c, "old", now - 49 * H);
+        c
+    }
+
+    #[test]
+    fn transcripts_still_go_after_48_hours_by_default() {
+        assert_eq!(transcript_ttl_ms("48h"), Some(RETENTION_MS));
+        let now = 1000 * H;
+        let c = aged(now);
+        transcript_at(&c, "edge", now - RETENTION_MS);
+        let (files, removed) = cleanup_rows(&c, now, transcript_ttl_ms("48h")).unwrap();
+        assert_eq!(ids(&c, "dictation_history"), ["a_1h", "b_47h"]);
+        assert_eq!(removed, 4);
+        assert_eq!(files, vec![PathBuf::from("old.wav")]);
+        assert_eq!(ids(&c, "dictation_sessions"), ["new"]);
+    }
+
+    #[test]
+    fn transcripts_follow_the_retention_but_audio_still_goes_after_48_hours() {
+        let now = 1000 * H;
+        let c = aged(now);
+        let (files, removed) = cleanup_rows(&c, now, transcript_ttl_ms("7d")).unwrap();
+        assert_eq!(ids(&c, "dictation_history"), ["a_1h", "b_47h", "c_3d"]);
+        assert_eq!(removed, 2);
+        assert_eq!(files, vec![PathBuf::from("old.wav")]);
+        assert_eq!(ids(&c, "dictation_sessions"), ["new"]);
+
+        let c = aged(now);
+        cleanup_rows(&c, now, transcript_ttl_ms("30d")).unwrap();
+        assert_eq!(ids(&c, "dictation_history"), ["a_1h", "b_47h", "c_3d", "d_10d"]);
+    }
+
+    #[test]
+    fn transcripts_kept_forever_with_never() {
+        let now = 1000 * H;
+        let c = aged(now);
+        let (files, removed) = cleanup_rows(&c, now, transcript_ttl_ms("never")).unwrap();
+        assert_eq!(removed, 0);
+        assert_eq!(ids(&c, "dictation_history").len(), 5);
+        assert_eq!(files, vec![PathBuf::from("old.wav")]);
     }
 
     #[test]
