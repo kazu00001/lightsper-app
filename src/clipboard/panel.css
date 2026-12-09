@@ -1,6 +1,6 @@
 /* Clipboard panel (400×560, opaque window with the OS shadow).
    Estudio: a walnut console with a recessed search well, a filter strip
-   whose active key carries a lit amber lamp, and list rows that light up
+   whose active filter is a raised key, and list rows that light up
    like the tray menu rows. Theme tokens only; a custom panel color swaps
    the ink and the hardware tokens via .ink-light / .ink-dark so it stays
    readable. Row height is fixed by ROW_H (Row.tsx): keep .cb-row in sync. */
@@ -164,8 +164,8 @@
   box-shadow: var(--key-shadow-pressed);
 }
 
-/* Filter strip: a recessed track; the active filter is a raised key with
-   its lamp lit. The six filters fit at 400 px; if a wider font or a
+/* Filter strip: a recessed track; the active filter is a raised key.
+   The six filters fit at 400 px; if a wider font or a
    narrower window ever makes them overflow, the inner track scrolls
    sideways with a soft fade on the hidden edge instead of clipping. */
 
@@ -234,15 +234,14 @@
   position: relative;
   flex: 1 0 auto;
   height: 30px;
-  /* Room under the label for the lamp. */
-  padding: 0 6px 3px;
+  padding: 0 6px;
   border: 0;
   border-radius: calc(var(--r-m) - 3px);
   background: transparent;
   color: var(--text-2);
   font: inherit;
   font-size: var(--fs-s);
-  /* Same weight on and off so the strip never shifts when the lamp moves. */
+  /* Same weight on and off so the strip never shifts when the active filter changes. */
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -267,14 +266,6 @@
 }
 .cb-filters button.is-on:active {
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.05);
-}
-
-/* A lamp that lights eases its glow up instead of snapping on. */
-@keyframes cb-lamp-on {
-  from {
-    opacity: 0.25;
-    box-shadow: 0 0 0 0 rgba(255, 181, 71, 0);
-  }
 }
 
 /* Incognito banner: a recessed strip with an amber rim. */
