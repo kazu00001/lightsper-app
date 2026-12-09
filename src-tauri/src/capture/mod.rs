@@ -34,8 +34,10 @@ use crate::rpc::ProtoResponse;
 
 pub(crate) mod files;
 mod frame;
+mod ocr;
 mod output;
 mod overlay;
+mod winpick;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,6 +79,9 @@ struct Session {
     /// Editor mode: the file being edited.
     source: Option<PathBuf>,
     visible_logged: bool,
+    /// Optional window detection (S4): top-level windows at the freeze,
+    /// front to back, physical px. Empty while the setting is off.
+    windows: Vec<Rect>,
 }
 
 impl Session {
@@ -228,15 +233,27 @@ pub fn start(app: &AppHandle, mode: CaptureMode) {
                 t0.elapsed().as_secs_f64() * 1000.0,
                 t_mon
             );
+            // Read after the freeze, before any overlay is on screen.
+            let windows =
+                if crate::settings::get(app).capture.window_detect { winpick::list() } else { Vec::new() };
             let views =
                 mons.into_iter().map(|m| View { src: frame::relative_to(m.rect, origin), monitor: m }).collect();
-            open_session(app, Kind::Image, Some(Arc::new(bmp)), views, prev, t0, None);
+            open_session(app, Kind::Image, Some(Arc::new(bmp)), views, prev, t0, None, windows);
         }
         CaptureMode::Video => {
             let views = mons.into_iter().map(|m| View { src: m.rect, monitor: m }).collect();
-            open_session(app, Kind::Video, None, views, prev, t0, None);
+            open_session(app, Kind::Video, None, views, prev, t0, None, Vec::new());
         }
     }
+}
+
+/// RGBA → BGRA in place, so an owned buffer becomes the bitmap without a
+/// full-size copy. Same pixels as `Bitmap::from_rgba` (alpha untouched).
+fn bitmap_from_rgba_owned(w: u32, h: u32, mut px: Vec<u8>) -> Bitmap {
+    for p in px.chunks_exact_mut(4) {
+        p.swap(0, 2);
+    }
+    Bitmap { w, h, bgra: px }
 }
 
 /// Open an existing image file in the capture editor (clipboard panel "Editar").
@@ -262,14 +279,15 @@ pub fn open_image_editor(app: &AppHandle, path: PathBuf) {
             }
         }
         let img = match image::open(&path) {
-            Ok(i) => i.to_rgba8(),
+            Ok(i) => i.into_rgba8(),
             Err(e) => {
                 log::warn!("capture editor: {}: {e}", path.display());
                 crate::toast::error(&app, "No se pudo abrir la imagen. Revisá que el archivo exista.");
                 return;
             }
         };
-        let bmp = Bitmap::from_rgba(img.width(), img.height(), img.as_raw());
+        let (w, h) = img.dimensions();
+        let bmp = bitmap_from_rgba_owned(w, h, img.into_raw());
         let (cx, cy) = platform::cursor_pos();
         let mons = monitors_cached(&app);
         let Some(m) = mons.iter().find(|m| m.rect.contains(cx, cy)).or_else(|| mons.first()).cloned() else {
@@ -280,7 +298,16 @@ pub fn open_image_editor(app: &AppHandle, path: PathBuf) {
         if ACTIVE.load(Ordering::SeqCst) {
             return;
         }
-        open_session(&app, Kind::Editor, Some(Arc::new(bmp)), vec![View { monitor: m, src }], prev, t0, Some(path));
+        open_session(
+            &app,
+            Kind::Editor,
+            Some(Arc::new(bmp)),
+            vec![View { monitor: m, src }],
+            prev,
+            t0,
+            Some(path),
+            Vec::new(),
+        );
     });
 }
 
@@ -323,6 +350,10 @@ struct Begin<'a> {
     cursor: (i32, i32),
     /// Editor mode: file name shown in the UI.
     source_name: Option<String>,
+    /// Window detection (S4): windows on this monitor, image px, front to
+    /// back. Left out entirely while the setting is off.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    windows: Vec<Rect>,
 }
 
 fn begin_payload(s: &Session, v: &View, cursor: (i32, i32)) -> Value {
@@ -341,10 +372,12 @@ fn begin_payload(s: &Session, v: &View, cursor: (i32, i32)) -> Value {
         focused: v.monitor.index == s.focus,
         cursor: (cursor.0 - v.monitor.rect.x, cursor.1 - v.monitor.rect.y),
         source_name: s.source.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()),
+        windows: winpick::for_monitor(&s.windows, v.monitor.rect),
     };
     serde_json::to_value(b).unwrap_or(Value::Null)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn open_session(
     app: &AppHandle,
     kind: Kind,
@@ -353,6 +386,7 @@ fn open_session(
     prev_focus: isize,
     started: Instant,
     source: Option<PathBuf>,
+    windows: Vec<Rect>,
 ) {
     let gen = GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let cursor = platform::cursor_pos();
@@ -362,7 +396,8 @@ fn open_session(
         .or(views.first())
         .map(|v| v.monitor.index)
         .unwrap_or(0);
-    let session = Session { gen, kind, bitmap, views, focus, started, prev_focus, source, visible_logged: false };
+    let session =
+        Session { gen, kind, bitmap, views, focus, started, prev_focus, source, visible_logged: false, windows };
     let targets: Vec<(MonitorInfo, Value)> =
         session.views.iter().map(|v| (v.monitor.clone(), begin_payload(&session, v, cursor))).collect();
     *SESSION.lock() = Some(session);
@@ -595,6 +630,15 @@ struct PixelsArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct OcrArgs {
+    gen: u64,
+    monitor: usize,
+    /// Selection in image px relative to the view.
+    rect: Rect,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct VideoArgs {
     gen: u64,
     monitor: usize,
@@ -708,6 +752,56 @@ pub async fn rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
                 .map_err(AppError::internal)?;
             output::deliver(app, a.gen, a.action, Arc::new(bmp), output::Timing { since: t, key_ms: a.key_ms }).await
         }
+        // Optional "Copiar texto" (S5): read the selection's text offline and
+        // copy it. The overlay stays up (busy) while the engine reads.
+        "ocr" => {
+            let a: OcrArgs = args(a)?;
+            if !crate::settings::get(app).capture.ocr {
+                return Err(AppError::new("ocr_off", "Activá «Copiar el texto de la captura» en Configuración."));
+            }
+            let (bitmap, src) = with_session(a.gen, |s| Ok((s.bitmap.clone(), s.view(a.monitor)?.src)))?;
+            let bitmap = bitmap.ok_or_else(|| AppError::bad_args("no frame in this session"))?;
+            let crop = frame::sel_to_src(src, a.rect)
+                .ok_or_else(|| AppError::new("empty_selection", "Elegí un área antes de continuar."))?;
+            let t = Instant::now();
+            let read = tauri::async_runtime::spawn_blocking(move || {
+                ocr::recognize(&bitmap.crop(crop.x, crop.y, crop.w, crop.h))
+            })
+            .await
+            .map_err(AppError::internal)?;
+            let text = match read {
+                Ok(text) => text,
+                Err(ocr::OcrError::Unavailable) => {
+                    return Err(AppError::new(
+                        "ocr_unavailable",
+                        "Windows no tiene un idioma para leer texto. Sumalo en Configuración de Windows › Hora e idioma.",
+                    ))
+                }
+                Err(ocr::OcrError::Failed(e)) => {
+                    log::warn!("capture ocr: {e}");
+                    return Err(AppError::new("ocr_failed", "No se pudo leer el texto. Probá de nuevo."));
+                }
+            };
+            log::info!(
+                "capture ocr: {} chars from {}x{} in {} ms",
+                text.chars().count(),
+                crop.w,
+                crop.h,
+                t.elapsed().as_millis()
+            );
+            if text.is_empty() {
+                return ok(json!({ "status": "empty" }));
+            }
+            // Closed while reading (Escape): nothing to copy.
+            with_session(a.gen, |_| Ok(()))?;
+            platform::clipboard_set_text(&text, false).map_err(|e| {
+                log::error!("capture ocr copy: {e:#}");
+                AppError::new("copy_failed", "No se pudo copiar el texto. Probá de nuevo.")
+            })?;
+            crate::toast::success(app, "Texto copiado");
+            end(app, a.gen, true);
+            ok(json!({ "status": "done" }))
+        }
         "pickVideo" => {
             let a: VideoArgs = args(a)?;
             let m = with_session(a.gen, |s| Ok(s.view(a.monitor)?.monitor.clone()))?;
@@ -750,7 +844,7 @@ pub async fn rpc_bin(
                 return Err(AppError::bad_args(format!("{} bytes for {}x{}", body.len(), a.w, a.h)));
             }
             with_session(a.gen, |_| Ok(()))?;
-            let bmp = tauri::async_runtime::spawn_blocking(move || Bitmap::from_rgba(a.w, a.h, &body))
+            let bmp = tauri::async_runtime::spawn_blocking(move || bitmap_from_rgba_owned(a.w, a.h, body))
                 .await
                 .map_err(AppError::internal)?;
             output::deliver(app, a.gen, a.action, Arc::new(bmp), output::Timing { since: t, key_ms: a.key_ms }).await
@@ -776,4 +870,88 @@ pub fn protocol(_app: &AppHandle, path: &str) -> Option<ProtoResponse> {
         body.len() / 1024
     );
     Some(ProtoResponse::new(body, "image/bmp"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn session(windows: Vec<Rect>) -> Session {
+        let mon = |index: usize, rect: Rect| MonitorInfo {
+            id: format!("DISPLAY{}", index + 1),
+            name: format!("Pantalla {}", index + 1),
+            rect,
+            work: rect,
+            scale: 1.0,
+            primary: index == 0,
+            index,
+        };
+        let mons = vec![mon(0, Rect::new(0, 0, 1920, 1080)), mon(1, Rect::new(1920, 0, 2560, 1440))];
+        let views = vec![
+            View { src: Rect::new(0, 0, 1920, 1080), monitor: mons[0].clone() },
+            View { src: Rect::new(1920, 0, 2560, 1440), monitor: mons[1].clone() },
+        ];
+        Session {
+            gen: 7,
+            kind: Kind::Image,
+            bitmap: Some(Arc::new(Bitmap { w: 4480, h: 1440, bgra: Vec::new() })),
+            views,
+            focus: 0,
+            started: Instant::now(),
+            prev_focus: 0,
+            source: None,
+            visible_logged: false,
+            windows,
+        }
+    }
+
+    /// The `capture:begin` keys before window detection existed (47c24e8).
+    const BEGIN_KEYS: [&str; 13] = [
+        "cursor",
+        "focused",
+        "framePath",
+        "gen",
+        "image",
+        "mode",
+        "monitor",
+        "monitorCount",
+        "monitorName",
+        "monitors",
+        "primary",
+        "scale",
+        "sourceName",
+    ];
+
+    #[test]
+    fn begin_payload_is_unchanged_while_window_detection_is_off() {
+        let s = session(Vec::new());
+        for v in &s.views {
+            let p = begin_payload(&s, v, (100, 100));
+            let mut keys: Vec<&str> = p.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+            keys.sort_unstable();
+            assert_eq!(keys, BEGIN_KEYS);
+        }
+    }
+
+    #[test]
+    fn begin_payload_gives_each_monitor_its_windows_in_its_own_pixels() {
+        let s = session(vec![Rect::new(1800, 200, 400, 300), Rect::new(100, 100, 400, 300)]);
+        let left = begin_payload(&s, &s.views[0], (0, 0));
+        let right = begin_payload(&s, &s.views[1], (0, 0));
+        assert_eq!(
+            left["windows"],
+            json!([{ "x": 1800, "y": 200, "w": 120, "h": 300 }, { "x": 100, "y": 100, "w": 400, "h": 300 }])
+        );
+        assert_eq!(right["windows"], json!([{ "x": 0, "y": 200, "w": 280, "h": 300 }]));
+    }
+
+    #[test]
+    fn owned_rgba_becomes_the_same_bitmap_as_a_copied_one() {
+        let rgba: Vec<u8> = vec![10, 20, 30, 40, 50, 60, 70, 255, 1, 2, 3, 0, 200, 100, 0, 128];
+        let copied = Bitmap::from_rgba(2, 2, &rgba);
+        let owned = bitmap_from_rgba_owned(2, 2, rgba);
+        assert_eq!((owned.w, owned.h), (2, 2));
+        assert_eq!(owned.bgra, copied.bgra);
+        assert_eq!(&owned.bgra[..4], &[30, 20, 10, 40]);
+    }
 }

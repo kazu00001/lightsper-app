@@ -103,6 +103,16 @@ export function toImagePx(sel: Rect, frame: Rect, scale: number): Rect {
 }
 
 /** "W × H" label: above the selection's top-left corner, inside when it does not fit. */
+/** Inverse of toImagePx: image px of the view → CSS px of the overlay. */
+export function fromImagePx(r: Rect, frame: Rect, scale: number): Rect {
+  return { x: frame.x + r.x / scale, y: frame.y + r.y / scale, w: r.w / scale, h: r.h / scale };
+}
+
+/** The first (frontmost) window that contains `p`, or null. */
+export function windowAt(wins: readonly Rect[], p: Point): Rect | null {
+  return wins.find((w) => rectContains(w, p)) ?? null;
+}
+
 export function sizeLabelPos(sel: Rect, label: Size, screen: Size, gap = 6): Point {
   const above = sel.y - gap - label.h;
   const y = above >= 0 ? above : sel.y + gap;
@@ -110,10 +120,6 @@ export function sizeLabelPos(sel: Rect, label: Size, screen: Size, gap = 6): Poi
   return { x, y: clamp(y, gap, screen.h - label.h - gap) };
 }
 
-/**
- * Editor layout: draw `image` (physical px) centered in the free area of the
- * viewport, never larger than one image pixel per device pixel.
- */
 /**
  * Where the frozen screen goes in the overlay. The window's CSS size is
  * rounded to whole px, so stretching the image over it resamples every pixel
@@ -130,6 +136,10 @@ export function screenFrame(image: Size, viewport: Size, dpr: number): { frame: 
   return { frame: { x: 0, y: 0, w: viewport.w, h: viewport.h }, scale: image.w / Math.max(1, viewport.w) };
 }
 
+/**
+ * Editor layout: draw `image` (physical px) centered in the free area of the
+ * viewport, never larger than one image pixel per device pixel.
+ */
 export function fitImage(
   image: Size,
   viewport: Size,
@@ -141,10 +151,13 @@ export function fitImage(
   const availW = Math.max(1, viewport.w - 2 * pad.x);
   const availH = Math.max(1, viewport.h - pad.top - pad.bottom);
   const fit = Math.min(1, availW / cssW, availH / cssH);
-  const w = Math.max(1, Math.round(cssW * fit));
-  const h = Math.max(1, Math.round(cssH * fit));
-  const x = Math.round(pad.x + (availW - w) / 2);
-  const y = Math.round(pad.top + (availH - h) / 2);
+  // Snap to device pixels, not CSS px: at a fractional scale a whole-CSS-px
+  // size can land one device px off the image and resample all of it.
+  const snap = (v: number) => Math.round(v * dpr) / dpr;
+  const w = fit === 1 ? cssW : Math.max(1, snap(cssW * fit));
+  const h = fit === 1 ? cssH : Math.max(1, snap(cssH * fit));
+  const x = snap(pad.x + (availW - w) / 2);
+  const y = snap(pad.top + (availH - h) / 2);
   return { frame: { x, y, w, h }, scale: image.w / w };
 }
 
@@ -223,6 +236,20 @@ export function dockToolbars(
     }
   }
   return { tools, actions };
+}
+
+export type TipAlign = "start" | "end";
+
+/**
+ * A horizontal bar within `edge` px of a screen side: its outer keys anchor
+ * their tooltips to that side instead of centering them on the key, so the
+ * overlay's edge does not cut them off.
+ */
+export function tipAlign(pos: Point | undefined, size: Size, screen: Size, edge = 120): TipAlign | undefined {
+  if (!pos) return undefined;
+  if (pos.x + size.w > screen.w - edge) return "end";
+  if (pos.x < edge) return "start";
+  return undefined;
 }
 
 /** Clamp a free (dragged) bar inside the screen. */
