@@ -20,6 +20,7 @@ import {
   clampRect,
   dockToolbars,
   fitImage,
+  screenFrame,
   HANDLES,
   handlePoints,
   hitHandle,
@@ -83,7 +84,7 @@ function computeLayout(s: Begin | null, vp: Size): { frame: Rect; scale: number;
     const { frame, scale } = fitImage({ w: iw, h: ih }, vp, window.devicePixelRatio || 1, EDITOR_PAD);
     return { frame, scale, bounds: frame };
   }
-  return { frame: full, scale: iw / Math.max(1, vp.w), bounds: full };
+  return { ...screenFrame({ w: iw, h: ih }, vp, window.devicePixelRatio || 1), bounds: full };
 }
 
 function snap45(a: Point, b: Point): Point {

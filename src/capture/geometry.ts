@@ -114,6 +114,22 @@ export function sizeLabelPos(sel: Rect, label: Size, screen: Size, gap = 6): Poi
  * Editor layout: draw `image` (physical px) centered in the free area of the
  * viewport, never larger than one image pixel per device pixel.
  */
+/**
+ * Where the frozen screen goes in the overlay. The window's CSS size is
+ * rounded to whole px, so stretching the image over it resamples every pixel
+ * when the zoom is fractional (e.g. Windows text size 110 %): blurry. Sized
+ * at image px / dpr instead, each image pixel lands on one screen pixel.
+ * Falls back to the window size when the image is not this monitor's size.
+ */
+export function screenFrame(image: Size, viewport: Size, dpr: number): { frame: Rect; scale: number } {
+  const w = image.w / dpr;
+  const h = image.h / dpr;
+  if (Math.abs(w - viewport.w) <= 2 && Math.abs(h - viewport.h) <= 2) {
+    return { frame: { x: 0, y: 0, w, h }, scale: dpr };
+  }
+  return { frame: { x: 0, y: 0, w: viewport.w, h: viewport.h }, scale: image.w / Math.max(1, viewport.w) };
+}
+
 export function fitImage(
   image: Size,
   viewport: Size,
