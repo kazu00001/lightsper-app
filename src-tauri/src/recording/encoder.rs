@@ -33,6 +33,7 @@ impl Encoder {
 
     /// Encoders to try at runtime starting from the probed one: the probed
     /// encoder, then the CPU encoder if the probed one is a GPU encoder.
+    #[cfg(test)]
     pub fn runtime_chain(self) -> Vec<Encoder> {
         if self.is_hardware() {
             vec![self, Encoder::X264]

@@ -43,7 +43,16 @@ pub struct Spec {
     pub priority: Priority,
     pub out: Out,
     pub mic_tee: Option<WavTee>,
+    /// A device failed and its track is silence (toast for the user).
+    pub on_audio_error: Option<audio::ErrorCb>,
 }
+
+/// Format for a source whose device could not be resolved: the feed then
+/// writes silence, so every segment of a recording keeps its audio track.
+const SILENT_FORMAT: audio::Format = audio::Format {
+    rate: 48_000,
+    channels: 2,
+};
 
 #[derive(Debug, Clone)]
 pub enum Event {
@@ -144,6 +153,14 @@ pub fn attempts_with(
     v
 }
 
+impl Drop for Segment {
+    /// A handle that goes away (failed start, duplicate session) must not
+    /// leave ffmpeg capturing forever: the supervisor sees the flag and ends it.
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
 impl Segment {
     /// Start in the background. `on_event` runs on the supervisor thread.
     pub fn start(spec: Spec, on_event: impl Fn(Event) + Send + 'static) -> Segment {
@@ -223,16 +240,19 @@ fn run_attempt(
     let gate = Gate::default();
     let mut feeds: Vec<Feed> = Vec::new();
     for (kind, name) in &spec.audio {
-        let Some(fmt) = audio::format_for(*kind, name.as_deref()) else {
-            log::warn!("recording audio {kind:?}: no device, skipped");
-            continue;
-        };
+        let fmt = audio::format_for(*kind, name.as_deref()).unwrap_or_else(|| {
+            log::warn!("recording audio {kind:?}: no device; recording silence");
+            if let Some(cb) = &spec.on_audio_error {
+                cb(*kind, "sin dispositivo");
+            }
+            SILENT_FORMAT
+        });
         let tee = if *kind == Kind::Mic {
             spec.mic_tee.clone()
         } else {
             None
         };
-        match Feed::start(*kind, name.clone(), fmt, gate.clone(), tee) {
+        match Feed::start(*kind, name.clone(), fmt, gate.clone(), tee, spec.on_audio_error.clone()) {
             Ok(f) => feeds.push(f),
             Err(e) => log::warn!("recording audio {kind:?}: {e}"),
         }
@@ -307,7 +327,9 @@ fn run_attempt(
     let mut stop_sent_at: Option<Instant> = None;
 
     loop {
-        match rx.recv_timeout(Duration::from_millis(15)) {
+        // Lines wake the loop at once; the timeout only paces stop/exit checks.
+        let poll = if first.is_some() { 50 } else { 15 };
+        match rx.recv_timeout(Duration::from_millis(poll)) {
             Ok(Line::FirstVideo(t)) => {
                 if first.is_none() {
                     first = Some(t);

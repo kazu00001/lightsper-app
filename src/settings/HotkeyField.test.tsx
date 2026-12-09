@@ -47,6 +47,13 @@ describe("HotkeyField", () => {
     expect(api.hotkeys.set).toHaveBeenCalledWith("replay", "");
   });
 
+  it("exposes the current shortcut in the accessible name", async () => {
+    await render("Alt+Shift+KeyB");
+    const field = host.querySelector<HTMLElement>(".hotkey__field")!;
+    expect(field.getAttribute("aria-label")).toMatch(/^Cambiar atajo de Grabación hacia atrás: .+/);
+    expect(field.getAttribute("aria-label")).toContain("B");
+  });
+
   it("offers no clear button when there is no hotkey", async () => {
     await render("");
     expect(clearButton()).toBeNull();

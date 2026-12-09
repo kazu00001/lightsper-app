@@ -204,8 +204,21 @@
 
 /* ------------------------------------------------------------ timer ---- */
 
-.dw-timer {
+/* The cell stacks the visible pill over an invisible copy with every tag on
+   (see Timer.tsx): the window keeps that size, so a tag never resizes it. */
+.dw-timer-cell {
   grid-area: timer;
+  display: grid;
+  justify-items: center;
+}
+.dw-timer-cell > * {
+  grid-area: 1 / 1;
+}
+.dw-timer--ghost {
+  visibility: hidden;
+  pointer-events: none;
+}
+.dw-timer {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -286,7 +299,23 @@
   line-height: 1.2;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  animation: dw-pop 140ms var(--ease-out) backwards;
+  max-width: 120px;
+  overflow: hidden;
+  transition:
+    max-width 220ms var(--ease-out),
+    padding 220ms var(--ease-out),
+    margin 220ms var(--ease-out),
+    opacity 160ms var(--ease-out),
+    transform 220ms var(--ease-out);
+}
+/* Off: collapsed to nothing (the negative margin cancels the flex gap), so the
+   pill slides open and closed instead of jumping. */
+.dw-timer__tag[data-on="false"] {
+  max-width: 0;
+  padding-inline: 0;
+  margin-left: -8px;
+  opacity: 0;
+  transform: scale(0.9);
 }
 .dw-timer:not(:has(.dw-x)) {
   padding-right: 12px;
@@ -459,12 +488,6 @@
   from {
     opacity: 0;
     transform: translateY(6px) scale(0.97);
-  }
-}
-@keyframes dw-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.9);
   }
 }
 @keyframes dw-breathe {

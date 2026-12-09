@@ -33,6 +33,24 @@ export function CaptureSection() {
         <Field label="Copiar sin abrir el editor" hint="Al soltar el recuadro, la imagen se copia directo para pegarla. Apagado, se abre el editor para marcar o recortar antes.">
           <Toggle label="Copiar sin abrir el editor" checked={c.copyOnRelease} onChange={(copyOnRelease) => set({ copyOnRelease })} />
         </Field>
+        <Field label="Guardar copias en el historial" hint="Al copiar una captura se guarda una imagen para volver a copiarla desde el historial. Apagado, no queda ningún archivo.">
+          <Toggle label="Guardar copias en el historial" checked={c.keepCopiedCaptures} onChange={(keepCopiedCaptures) => set({ keepCopiedCaptures })} />
+        </Field>
+        {c.keepCopiedCaptures && (
+          <Field label="Borrar copias viejas" hint="Las capturas copiadas se borran solas pasado este tiempo. Las que guardaste vos en una carpeta no se tocan.">
+            <Segmented
+              label="Borrar copias viejas"
+              value={String(c.copiedCapturesDays)}
+              onChange={(v) => set({ copiedCapturesDays: Number(v) })}
+              options={[
+                { value: "7", label: "7 días" },
+                { value: "30", label: "30 días" },
+                { value: "90", label: "90 días" },
+                { value: "0", label: "Nunca" },
+              ]}
+            />
+          </Field>
+        )}
         <Field stacked label="Color del recuadro" hint="El borde que ves mientras marcás el área a capturar o grabar. Blanco por defecto.">
           <ColorField
             value={c.selectionColor.toLowerCase() === "#ffffff" ? null : c.selectionColor}

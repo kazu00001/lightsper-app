@@ -22,3 +22,7 @@ pub fn cursor_scale() -> f64 {
 pub fn read() -> Read {
     Read::Skip("unsupported platform")
 }
+
+pub fn read_filtered(_excluded_apps: &[String]) -> Read {
+    Read::Skip("unsupported platform")
+}

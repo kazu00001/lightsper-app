@@ -65,14 +65,15 @@ pub struct StartTarget {
 
 static DXGI: Mutex<Option<Vec<dxgi::DxgiOutput>>> = Mutex::new(None);
 
-/// DXGI outputs, enumerated at prewarm and refreshed when a monitor is missing.
+/// DXGI outputs, enumerated at prewarm and refreshed when a monitor is missing
+/// or was moved/resized (rearranged displays).
 fn dxgi_outputs() -> Vec<dxgi::DxgiOutput> {
     if let Some(v) = DXGI.lock().clone() {
-        let monitors = crate::platform::monitors();
-        if monitors
-            .iter()
-            .all(|m| dxgi::find_output(&v, &m.id).is_some())
-        {
+        let monitors: Vec<(String, crate::platform::Rect)> = crate::platform::monitors()
+            .into_iter()
+            .map(|m| (m.id, m.rect))
+            .collect();
+        if dxgi::cache_is_current(&v, &monitors) {
             return v;
         }
     }
@@ -96,7 +97,7 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
                 std::thread::sleep(std::time::Duration::from_secs(3));
                 crate::toast::show(
                     &app,
-                    "Quedó un video sin guardar. Recuperalo en Configuración › Capturas y video.",
+                    "Quedó un video sin guardar. Recuperalo en Configuración › Historial › Capturas y videos.",
                     crate::toast::Kind::Info,
                 );
             }
@@ -183,7 +184,9 @@ pub fn toggle(app: &AppHandle) {
         session::Phase::Recording | session::Phase::Paused | session::Phase::Starting => {
             session::stop(app)
         }
-        session::Phase::Finishing => {}
+        session::Phase::Finishing => {
+            crate::toast::show(app, "Terminando de guardar el video…", crate::toast::Kind::Info)
+        }
         session::Phase::Idle => {
             if tools::get().is_none() {
                 tools_not_ready_toast(app);
@@ -197,6 +200,11 @@ pub fn toggle(app: &AppHandle) {
 /// Called by the capture overlay when the user released the selection.
 pub fn start_with(app: &AppHandle, target: StartTarget) {
     session::start_with(app, target);
+}
+
+/// App exit: stop the replay buffer and delete its ring from disk.
+pub fn on_exit(app: &AppHandle) {
+    replay::on_exit(app);
 }
 
 /// Replay-buffer hotkey: save the last N seconds and open the trimmer.

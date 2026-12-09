@@ -21,6 +21,8 @@ export interface FlowContext {
   localReady: boolean;
   /** "Configurar después" on the engine step. */
   groqSkipped: boolean;
+  /** The dictation hotkey is not empty. Omitted = not checked. */
+  dictationHotkeySet?: boolean;
 }
 
 export type FlowAction = { type: "next" } | { type: "back" } | { type: "goto"; index: number };
@@ -38,6 +40,7 @@ export function initialFlow(steps: StepId[]): Flow {
 /** Whether "Siguiente" is allowed on this step. The last step finishes instead. */
 export function canAdvance(step: StepId, ctx: FlowContext): boolean {
   if (step === "engine") return ctx.groqSkipped || (ctx.engine === "local" ? ctx.localReady : ctx.groqReady);
+  if (step === "hotkey") return ctx.dictationHotkeySet !== false;
   return step !== "done";
 }
 

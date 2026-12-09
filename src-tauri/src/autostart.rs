@@ -20,6 +20,26 @@ pub(crate) fn command(exe: &Path, args: &[&str]) -> String {
     format!("{} {}", exe.display(), args.join(" "))
 }
 
+/// Whether the Task Manager state bytes (StartupApproved/Run) say the user
+/// turned the entry off. The first byte is 2 or 6 when enabled and 3 or 7 when
+/// disabled (the low bit); an absent or short value means enabled.
+pub(crate) fn approval_is_disabled(state: Option<&[u8]>) -> bool {
+    state.and_then(|b| b.first()).is_some_and(|b| b & 1 == 1)
+}
+
+/// The user disabled the entry `name` in Task Manager > Startup apps.
+pub fn disabled_in_task_manager(name: &str) -> bool {
+    #[cfg(windows)]
+    {
+        approval_is_disabled(crate::platform::startup_approved(name).as_deref())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        false
+    }
+}
+
 /// Point an existing Run entry named `name` back at this exe. Leaves the
 /// Task Manager on/off state alone.
 pub fn repair(name: &str, args: &[&str]) {
@@ -56,6 +76,20 @@ mod tests {
         assert!(!points_to(sandbox, exe));
         assert!(!points_to(r"C:\Users\u\AppData\Local\CaptionTool\captiontool.exe --hidden", exe));
         assert!(!points_to(r"C:\Users\u\AppData\Local\Lightsper\captiontool.exe.old --hidden", exe));
+    }
+
+    #[test]
+    fn task_manager_state_is_read_from_the_first_byte() {
+        let mut enabled = vec![0u8; 12];
+        enabled[0] = 2;
+        let mut disabled = vec![0u8; 12];
+        disabled[0] = 3;
+        assert!(!approval_is_disabled(Some(&enabled)));
+        assert!(approval_is_disabled(Some(&disabled)));
+        assert!(!approval_is_disabled(Some(&[6])));
+        assert!(approval_is_disabled(Some(&[7])));
+        assert!(!approval_is_disabled(Some(&[])));
+        assert!(!approval_is_disabled(None));
     }
 
     #[test]

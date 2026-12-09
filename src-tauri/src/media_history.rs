@@ -6,6 +6,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter};
 
+use crate::capture::files;
 use crate::error::{args, ok, AppError, AppResult};
 
 pub const EVENT_CHANGED: &str = "media:changed";
@@ -120,7 +121,8 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<MediaItem> {
     Ok(MediaItem {
         id: r.get(0)?,
         kind: if kind == "video" { MediaKind::Video } else { MediaKind::Image },
-        missing: !Path::new(&path).exists(),
+        // Filled in by `fill_missing` once the DB lock is released (N4).
+        missing: false,
         path,
         thumb: r.get(3)?,
         created_at: r.get(4)?,
@@ -132,35 +134,57 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<MediaItem> {
     })
 }
 
+/// Mark the items whose file no longer exists. Touches the disk (a sleeping
+/// USB or network folder can block), so it must never run under the DB lock.
+fn fill_missing(items: &mut [MediaItem]) {
+    for it in items {
+        it.missing = !Path::new(&it.path).exists();
+    }
+}
+
 pub fn list(app: &AppHandle, limit: u32, offset: u32) -> AppResult<Vec<MediaItem>> {
-    let conn = crate::db::conn(app);
-    let mut st = conn.prepare(
-        "SELECT id, kind, path, thumb, created_at, width, height, duration_ms, transcript, has_audio
-         FROM media_history ORDER BY created_at DESC LIMIT ?1 OFFSET ?2",
-    )?;
-    let items = st.query_map(rusqlite::params![limit, offset], row)?.filter_map(Result::ok).collect();
+    // Read the rows and release the lock first; only then look at the disk (N4).
+    let mut items: Vec<MediaItem> = {
+        let conn = crate::db::conn(app);
+        let mut st = conn.prepare(
+            "SELECT id, kind, path, thumb, created_at, width, height, duration_ms, transcript, has_audio
+             FROM media_history ORDER BY created_at DESC LIMIT ?1 OFFSET ?2",
+        )?;
+        let rows = st.query_map(rusqlite::params![limit, offset], row)?.filter_map(Result::ok).collect();
+        rows
+    };
+    fill_missing(&mut items);
     Ok(items)
 }
 
 pub fn get(app: &AppHandle, id: &str) -> AppResult<MediaItem> {
-    let conn = crate::db::conn(app);
-    conn.query_row(
-        "SELECT id, kind, path, thumb, created_at, width, height, duration_ms, transcript, has_audio FROM media_history WHERE id = ?1",
-        [id],
-        row,
-    )
-    .map_err(|_| AppError::new("not_found", "Ese elemento ya no está en el historial."))
+    let found = {
+        let conn = crate::db::conn(app);
+        conn.query_row(
+            "SELECT id, kind, path, thumb, created_at, width, height, duration_ms, transcript, has_audio FROM media_history WHERE id = ?1",
+            [id],
+            row,
+        )
+    };
+    let mut item = found.map_err(|_| AppError::new("not_found", "Ese elemento ya no está en el historial."))?;
+    fill_missing(std::slice::from_mut(&mut item));
+    Ok(item)
 }
 
 /// Find by file path (used when the clipboard panel trims/edits an item).
 pub fn find_by_path(app: &AppHandle, path: &str) -> Option<MediaItem> {
-    let conn = crate::db::conn(app);
-    conn.query_row(
-        "SELECT id, kind, path, thumb, created_at, width, height, duration_ms, transcript, has_audio FROM media_history WHERE path = ?1",
-        [path],
-        row,
-    )
-    .ok()
+    let found = {
+        let conn = crate::db::conn(app);
+        conn.query_row(
+            "SELECT id, kind, path, thumb, created_at, width, height, duration_ms, transcript, has_audio FROM media_history WHERE path = ?1",
+            [path],
+            row,
+        )
+        .ok()
+    };
+    let mut item = found?;
+    fill_missing(std::slice::from_mut(&mut item));
+    Some(item)
 }
 
 /// Copy an item again: images as pixels, videos as a file (+ transcript).
@@ -188,10 +212,112 @@ pub fn copy_item(app: &AppHandle, item: &MediaItem) -> AppResult<()> {
     Ok(())
 }
 
+/// Delete the row, then the files the app owns for it (the copied capture in
+/// its captures folder and the thumbnail). A capture the user saved elsewhere
+/// is never deleted (C2).
 pub fn remove(app: &AppHandle, id: &str) -> AppResult<()> {
+    let item = get(app, id).ok();
     crate::db::conn(app).execute("DELETE FROM media_history WHERE id = ?1", [id])?;
+    if let Some(item) = item {
+        delete_owned_files(app, &item);
+    }
     let _ = app.emit(EVENT_CHANGED, ());
     Ok(())
+}
+
+fn delete_owned_files(app: &AppHandle, item: &MediaItem) {
+    let files = files::files_to_delete(
+        item.kind == MediaKind::Image,
+        &item.path,
+        &item.thumb,
+        &crate::paths::captures_dir(app),
+        &crate::paths::thumbs_dir(app),
+    );
+    for f in files {
+        if let Err(e) = std::fs::remove_file(&f) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                log::warn!("media history: could not delete {}: {e}", f.display());
+            }
+        }
+    }
+}
+
+/// Whether files no row points to may be deleted. Never when the session is not
+/// on the user's real database (recovered empty, or in memory), when a row could
+/// not be read, or when the history is empty: in all three the missing rows say
+/// nothing about whether the files are still wanted.
+pub(crate) fn orphan_sweep_allowed(db_degraded: bool, rows_all_read: bool, no_rows: bool) -> bool {
+    !db_degraded && rows_all_read && !no_rows
+}
+
+/// Apply the retention settings to copied captures and sweep orphan files
+/// from the app's captures/thumbs folders. Returns (expired items, orphans).
+pub fn enforce_retention(app: &AppHandle) -> (usize, usize) {
+    let cs = crate::settings::get(app).capture;
+    let captures = crate::paths::captures_dir(app);
+    let thumbs = crate::paths::thumbs_dir(app);
+    let mut rows_all_read = true;
+    let rows: Vec<MediaItem> = {
+        let conn = crate::db::conn(app);
+        let Ok(mut st) = conn.prepare(
+            "SELECT id, kind, path, thumb, created_at, width, height, duration_ms, transcript, has_audio FROM media_history",
+        ) else {
+            return (0, 0);
+        };
+        let Ok(it) = st.query_map([], row) else { return (0, 0) };
+        let mut rows = Vec::new();
+        for r in it {
+            match r {
+                Ok(r) => rows.push(r),
+                Err(e) => {
+                    log::warn!("media history: unreadable row ({e}); orphan sweep skipped");
+                    rows_all_read = false;
+                }
+            }
+        }
+        rows
+    };
+    // Only captures kept by the app itself are subject to retention.
+    let owned: Vec<files::Candidate> = rows
+        .iter()
+        .filter(|r| r.kind == MediaKind::Image && files::is_direct_child(&captures, Path::new(&r.path)))
+        .map(|r| files::Candidate { id: r.id.clone(), created_at: r.created_at })
+        .collect();
+    let expired = files::select_expired(&owned, crate::db::now_ms(), cs.copied_captures_days, cs.copied_captures_max);
+    let mut removed = 0;
+    for id in &expired {
+        let Some(item) = rows.iter().find(|r| &r.id == id) else { continue };
+        let deleted = crate::db::conn(app).execute("DELETE FROM media_history WHERE id = ?1", [id]).unwrap_or(0);
+        if deleted > 0 {
+            delete_owned_files(app, item);
+            removed += 1;
+        }
+    }
+    if !orphan_sweep_allowed(crate::db::is_degraded(), rows_all_read, rows.is_empty()) {
+        if removed > 0 {
+            let _ = app.emit(EVENT_CHANGED, ());
+        }
+        return (removed, 0);
+    }
+    // Orphans: files in our folders that no remaining row points to.
+    let alive: Vec<&MediaItem> = rows.iter().filter(|r| !expired.contains(&r.id)).collect();
+    let ref_paths: std::collections::HashSet<String> =
+        alive.iter().map(|r| files::path_key(Path::new(&r.path))).collect();
+    let ref_thumbs: std::collections::HashSet<String> =
+        alive.iter().filter(|r| !r.thumb.is_empty()).map(|r| files::path_key(Path::new(&r.thumb))).collect();
+    let now = crate::db::now_ms();
+    let mut orphans = files::select_orphans(&files::list_files(&captures), &ref_paths, now, files::ORPHAN_MIN_AGE_MS);
+    orphans.extend(files::select_orphans(&files::list_files(&thumbs), &ref_thumbs, now, files::ORPHAN_MIN_AGE_MS));
+    let mut swept = 0;
+    for f in orphans {
+        if std::fs::remove_file(&f).is_ok() {
+            swept += 1;
+        }
+    }
+    if removed > 0 {
+        let _ = app.emit(EVENT_CHANGED, ());
+    }
+    (removed, swept)
 }
 
 #[derive(Deserialize)]
@@ -215,12 +341,23 @@ pub async fn rpc(app: &AppHandle, method: &str, a: Value) -> AppResult<Value> {
     match method {
         "list" => {
             let a: ListArgs = args(a)?;
-            ok(list(app, a.limit.min(500), a.offset)?)
+            // The disk checks must not run on the async runtime (N4).
+            let app = app.clone();
+            let items = tauri::async_runtime::spawn_blocking(move || list(&app, a.limit.min(500), a.offset))
+                .await
+                .map_err(AppError::internal)??;
+            ok(items)
         }
         "copy" => {
             let a: IdArgs = args(a)?;
-            let item = get(app, &a.id)?;
-            copy_item(app, &item)?;
+            // Decoding a PNG is CPU work: keep it off the async runtime (N6).
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || -> AppResult<()> {
+                let item = get(&app, &a.id)?;
+                copy_item(&app, &item)
+            })
+            .await
+            .map_err(AppError::internal)??;
             ok(true)
         }
         "open" => {
@@ -256,5 +393,21 @@ mod schema_tests {
             .query_row("EXPLAIN QUERY PLAN SELECT id FROM media_history WHERE path = ?1", ["x"], |r| r.get(3))
             .unwrap();
         assert!(plan.contains("media_history_path"), "{plan}");
+    }
+}
+
+#[cfg(test)]
+mod sweep_tests {
+    use super::orphan_sweep_allowed;
+
+    #[test]
+    fn no_orphan_sweep_unless_the_real_history_was_fully_read() {
+        // Recovered-empty or in-memory database: every file would look orphaned.
+        assert!(!orphan_sweep_allowed(true, true, false));
+        // A row failed to decode: its files would look orphaned.
+        assert!(!orphan_sweep_allowed(false, false, false));
+        // Empty history: nothing to compare the folder against.
+        assert!(!orphan_sweep_allowed(false, true, true));
+        assert!(orphan_sweep_allowed(false, true, false));
     }
 }

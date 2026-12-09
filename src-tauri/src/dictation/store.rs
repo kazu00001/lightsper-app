@@ -191,6 +191,28 @@ pub fn mark_interrupted(c: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// Recordings that were still being written when the app died: keep the audio
+/// that reached the disk as a retryable error (rows without audio go away).
+pub fn recover_recordings(c: &Connection) -> rusqlite::Result<usize> {
+    let rows: Vec<(String, String)> = c
+        .prepare("SELECT id, path FROM dictation_sessions WHERE status = 'recording'")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    for (id, path) in &rows {
+        let len = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        let ms = super::dsp::wav_duration_ms(len);
+        if ms <= 0 {
+            c.execute("DELETE FROM dictation_sessions WHERE id = ?1", [id])?;
+        } else {
+            c.execute(
+                "UPDATE dictation_sessions SET status = 'error', error = 'Se interrumpió la grabación. Recuperamos el audio.', duration_ms = ?2 WHERE id = ?1",
+                params![id, ms],
+            )?;
+        }
+    }
+    Ok(rows.len())
+}
+
 // ---------------------------------------------------------- dictionary ----
 
 pub fn dict_list(c: &Connection, query: &str) -> rusqlite::Result<Vec<DictRule>> {
@@ -352,6 +374,31 @@ mod tests {
         mark_interrupted(&c).unwrap();
         assert_eq!(pending_list(&c).unwrap().len(), 2);
         assert_eq!(session_delete(&c, "a").unwrap(), Some(f.clone()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_recording_cut_short_by_a_crash_becomes_a_retryable_error() {
+        let c = mem();
+        let dir = std::env::temp_dir().join(format!("ct-store-rec-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("r.wav");
+        let mut sink = super::super::dsp::WavSink::create(&f).unwrap();
+        sink.append(&vec![0.1; 16_000 * 3]).unwrap();
+        sink.sync_header().unwrap();
+        session_upsert(&c, "r", &f, 0, "recording", None).unwrap();
+        // A row whose file never got any audio is just dropped.
+        let empty = dir.join("e.wav");
+        super::super::dsp::WavSink::create(&empty).unwrap();
+        session_upsert(&c, "e", &empty, 0, "recording", None).unwrap();
+        assert_eq!(recover_recordings(&c).unwrap(), 2);
+        let p = pending_list(&c).unwrap();
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].session_id, "r");
+        assert_eq!(p[0].duration_ms, 3000);
+        assert!(p[0].error.as_deref().unwrap().contains("interrumpió"));
+        assert_eq!(recover_recordings(&c).unwrap(), 0);
+        drop(sink);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,7 +1,9 @@
 // Autosave state machine behind "Guardando…" / "Guardado automáticamente".
-// - instant changes (toggles, selects) save right away;
-// - typed changes are debounced and merged into one write;
+// - changes save right away; changes made while a write is in flight are merged
+//   into one follow-up write;
 // - writes are serialized, so a later change never lands before an earlier one;
+// - a failed change is kept and merged under whatever was queued meanwhile, so
+//   it is retried instead of silently dropped;
 // - "Guardando…" stays visible a minimum time so it reads as feedback, not flicker.
 
 export type AutosaveState = "saving" | "saved" | "error";
@@ -13,7 +15,7 @@ export interface AutosaveOptions<P> {
 }
 
 export interface Autosave<P> {
-  schedule(patch: P, debounceMs?: number): void;
+  schedule(patch: P): void;
   flush(): void;
   state(): AutosaveState;
   error(): string | null;
@@ -34,7 +36,6 @@ export function createAutosave<P>({ save, onState, minSavingMs = 350 }: Autosave
   let state: AutosaveState = "saved";
   let err: string | null = null;
   let pending: P | null = null;
-  let debounce: ReturnType<typeof setTimeout> | null = null;
   let settle: ReturnType<typeof setTimeout> | null = null;
   let inFlight = false;
   let savingSince = 0;
@@ -62,7 +63,7 @@ export function createAutosave<P>({ save, onState, minSavingMs = 350 }: Autosave
   };
 
   const run = async () => {
-    if (inFlight || pending === null || debounce) return;
+    if (inFlight || pending === null) return;
     const patch = pending;
     pending = null;
     inFlight = true;
@@ -73,16 +74,22 @@ export function createAutosave<P>({ save, onState, minSavingMs = 350 }: Autosave
       failure = e instanceof Error ? e.message : String(e);
     }
     inFlight = false;
-    if (pending !== null && !debounce) {
-      void run();
+    const queued = pending !== null;
+    if (failure !== null) {
+      // Keep the failed change; anything queued meanwhile is newer and wins.
+      pending = queued ? mergePatch(patch, pending as P) : patch;
+      // A newer change is waiting: retry once with the merged patch. Without
+      // one, stop at the error (the next change or flush retries it).
+      if (queued) void run();
+      else set("error", failure);
       return;
     }
-    if (pending === null) finish(failure);
-    else if (failure !== null) set("error", failure);
+    if (queued) void run();
+    else finish(null);
   };
 
   return {
-    schedule(patch, debounceMs = 0) {
+    schedule(patch) {
       pending = pending === null ? patch : mergePatch(pending, patch);
       if (settle) {
         clearTimeout(settle);
@@ -90,22 +97,9 @@ export function createAutosave<P>({ save, onState, minSavingMs = 350 }: Autosave
       }
       if (state !== "saving") savingSince = Date.now();
       set("saving");
-      if (debounce) clearTimeout(debounce);
-      debounce = null;
-      if (debounceMs > 0) {
-        debounce = setTimeout(() => {
-          debounce = null;
-          void run();
-        }, debounceMs);
-      } else {
-        void run();
-      }
+      void run();
     },
     flush() {
-      if (debounce) {
-        clearTimeout(debounce);
-        debounce = null;
-      }
       void run();
     },
     state: () => state,

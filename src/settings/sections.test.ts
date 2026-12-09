@@ -35,6 +35,14 @@ describe("settings sections model", () => {
     expect(searchSections("incognito")).toContain("clipboard");
   });
 
+  it("finds sections by common words users type", () => {
+    expect(searchSections("dictado")).toContain("transcription");
+    expect(searchSections("dictado")).toContain("hotkeys");
+    expect(searchSections("mouse")).toContain("hotkeys");
+    expect(searchSections("ratón")).toContain("hotkeys");
+    expect(searchSections("privacidad")).toEqual(expect.arrayContaining(["transcription", "clipboard"]));
+  });
+
   it("ranks a title hit above a keyword hit", () => {
     const r = searchSections("historial");
     expect(r[0]).toBe("history");

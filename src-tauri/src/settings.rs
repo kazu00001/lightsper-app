@@ -5,7 +5,7 @@
 //! Forward/backward compatible by construction: unknown fields are ignored and
 //! missing fields take their defaults, so upgrading never loses configuration.
 
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
@@ -176,6 +176,12 @@ pub struct CaptureSettings {
     pub video_show_cursor: bool,
     /// Last folder used by "Guardar".
     pub last_save_dir: Option<String>,
+    /// Keep a PNG of every copied capture in the history (C2).
+    pub keep_copied_captures: bool,
+    /// Copied captures older than this many days are deleted (0 = never).
+    pub copied_captures_days: u32,
+    /// Keep at most this many copied captures (0 = unlimited).
+    pub copied_captures_max: u32,
 }
 
 impl Default for CaptureSettings {
@@ -189,6 +195,9 @@ impl Default for CaptureSettings {
             video_fps: 30,
             video_show_cursor: true,
             last_save_dir: None,
+            keep_copied_captures: true,
+            copied_captures_days: 30,
+            copied_captures_max: 200,
         }
     }
 }
@@ -197,7 +206,7 @@ impl Default for CaptureSettings {
 #[serde(default, rename_all = "camelCase")]
 pub struct ReplaySettings {
     pub enabled: bool,
-    /// `None` = Videos/CaptionTool/Replays
+    /// `None` = Videos/CaptionTool/Repeticiones
     pub folder: Option<String>,
     /// 5 ..= 600
     pub duration_secs: u32,
@@ -240,7 +249,29 @@ pub struct ClipboardSettings {
     pub panel_color: Option<String>,
     pub transcribe_video_voice: bool,
     pub include_transcript_on_copy: bool,
+    /// Executable names (`1password.exe`) whose copies never reach the
+    /// history. Matched against the clipboard owner and the foreground app.
+    pub excluded_apps: Vec<String>,
 }
+
+/// Password managers whose desktop apps copy secrets: excluded by default.
+/// Process names (lowercase). A browser extension copies from the browser
+/// process, so those copies cannot be told apart by executable.
+pub const DEFAULT_EXCLUDED_APPS: &[&str] = &[
+    "1password.exe",
+    "bitwarden.exe",
+    "keepass.exe",
+    "keepassxc.exe",
+    "lastpass.exe",
+    "dashlane.exe",
+    "keeper.exe",
+    "keeperpasswordmanager.exe",
+    "nordpass.exe",
+    "enpass.exe",
+    "roboform.exe",
+    "proton pass.exe",
+    "protonpass.exe",
+];
 
 impl Default for ClipboardSettings {
     fn default() -> Self {
@@ -252,6 +283,7 @@ impl Default for ClipboardSettings {
             panel_color: None,
             transcribe_video_voice: true,
             include_transcript_on_copy: true,
+            excluded_apps: DEFAULT_EXCLUDED_APPS.iter().map(|s| s.to_string()).collect(),
         }
     }
 }
@@ -315,6 +347,23 @@ fn hex_or_none(v: &mut Option<String>) {
     }
 }
 
+/// Lowercase, trimmed, unique, bounded executable names, in the user's order.
+fn normalize_app_list(list: &mut Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(list.len().min(200));
+    for name in list.drain(..) {
+        let name = name.trim().to_lowercase();
+        if name.is_empty() || name.chars().count() > 120 || !seen.insert(name.clone()) {
+            continue;
+        }
+        out.push(name);
+        if out.len() == 200 {
+            break;
+        }
+    }
+    *list = out;
+}
+
 pub fn is_hex_color(s: &str) -> bool {
     let s = s.strip_prefix('#').unwrap_or("");
     (s.len() == 6 || s.len() == 8) && s.chars().all(|c| c.is_ascii_hexdigit())
@@ -367,6 +416,7 @@ impl Settings {
         one_of(&mut cb.retention, &["never", "24h", "48h", "7d", "30d"], "7d");
         cb.max_items = cb.max_items.clamp(50, 5000);
         hex_or_none(&mut cb.panel_color);
+        normalize_app_list(&mut cb.excluded_apps);
 
         if let Some(o) = &mut self.ui_state.capture_toolbar_orientation {
             if o != "vertical" && o != "horizontal" {
@@ -439,35 +489,90 @@ fn migrate(mut raw: Value) -> Value {
 pub struct SettingsState {
     inner: RwLock<Settings>,
     tx: watch::Sender<Settings>,
+    /// The settings file existed but could not be read at startup, so the app
+    /// runs on in-memory defaults. The first write backs the file up first.
+    unreadable: Mutex<bool>,
+}
+
+impl SettingsState {
+    fn new(settings: Settings, unreadable: bool) -> Self {
+        let (tx, _rx) = watch::channel(settings.clone());
+        Self { inner: RwLock::new(settings), tx, unreadable: Mutex::new(unreadable) }
+    }
 }
 
 fn write_atomic(path: &Path, s: &Settings) -> std::io::Result<()> {
+    use std::io::Write;
     let tmp = path.with_extension("json.tmp");
     let body = serde_json::to_vec_pretty(s).map_err(std::io::Error::other)?;
-    std::fs::write(&tmp, body)?;
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(&body)?;
+    // Flush to disk before the rename so a crash can't leave an empty file.
+    f.sync_all()?;
+    drop(f);
     std::fs::rename(&tmp, path)
+}
+
+/// Read the settings file. Defaults are used only when the file is missing or
+/// holds invalid JSON (which is backed up first). Any other read error (locked
+/// by an antivirus/sync client, invalid UTF-8, ...) is retried briefly and then
+/// the app runs on in-memory defaults WITHOUT touching the file; the returned
+/// flag is `true` in that case.
+fn load_from(path: &Path, attempts: u32, delay: std::time::Duration) -> (Settings, bool) {
+    let mut last_err = None;
+    for attempt in 0..attempts.max(1) {
+        match std::fs::read_to_string(path) {
+            Ok(body) => match parse(&body) {
+                Ok(s) => return (s, false),
+                Err(e) => {
+                    let backup = path.with_file_name(format!("settings.corrupt-{}.json", chrono::Local::now().format("%Y%m%d%H%M%S")));
+                    if let Err(re) = std::fs::rename(path, &backup) {
+                        // Could not move it aside: treat it as unreadable so the
+                        // first write copies it away before overwriting it.
+                        log::error!("settings file invalid ({e}) and could not be backed up ({re})");
+                        return (Settings::default(), true);
+                    }
+                    log::error!("settings file unreadable ({e}); backed up to {}", backup.display());
+                    return (Settings::default(), false);
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (Settings::default(), false),
+            Err(e) => {
+                last_err = Some(e);
+                if attempt + 1 < attempts.max(1) {
+                    std::thread::sleep(delay);
+                }
+            }
+        }
+    }
+    log::error!(
+        "settings file could not be read ({}); running with defaults in memory, the file is left untouched",
+        last_err.map(|e| e.to_string()).unwrap_or_default()
+    );
+    (Settings::default(), true)
+}
+
+/// Copy a settings file we could not read aside before it is overwritten.
+fn backup_unreadable(path: &Path) -> std::io::Result<()> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let backup = path.with_file_name(format!("settings.unreadable-{}.json", chrono::Local::now().format("%Y%m%d%H%M%S")));
+    std::fs::copy(path, &backup)?;
+    log::warn!("settings file was unreadable at startup; copied to {} before overwriting", backup.display());
+    Ok(())
 }
 
 /// Load from disk (or defaults) and register the store. Call once at startup.
 pub fn init(app: &AppHandle) -> Settings {
     let path = crate::paths::settings_file(app);
-    let settings = match std::fs::read_to_string(&path) {
-        Ok(body) => match parse(&body) {
-            Ok(s) => s,
-            Err(e) => {
-                let backup = path.with_file_name(format!("settings.corrupt-{}.json", chrono::Local::now().format("%Y%m%d%H%M%S")));
-                let _ = std::fs::rename(&path, &backup);
-                log::error!("settings file unreadable ({e}); backed up to {}", backup.display());
-                Settings::default()
-            }
-        },
-        Err(_) => Settings::default(),
-    };
-    if let Err(e) = write_atomic(&path, &settings) {
-        log::warn!("could not write settings: {e}");
+    let (settings, unreadable) = load_from(&path, 4, std::time::Duration::from_millis(250));
+    if !unreadable {
+        if let Err(e) = write_atomic(&path, &settings) {
+            log::warn!("could not write settings: {e}");
+        }
     }
-    let (tx, _rx) = watch::channel(settings.clone());
-    app.manage(SettingsState { inner: RwLock::new(settings.clone()), tx });
+    app.manage(SettingsState::new(settings.clone(), unreadable));
     settings
 }
 
@@ -481,30 +586,57 @@ pub fn subscribe(app: &AppHandle) -> watch::Receiver<Settings> {
     app.state::<SettingsState>().tx.subscribe()
 }
 
-/// Apply a merge patch, persist, broadcast. Returns the new settings.
-pub fn update(app: &AppHandle, patch: &Value) -> AppResult<Settings> {
-    let state = app.state::<SettingsState>();
-    let next = {
-        let mut guard = state.inner.write();
-        let next = apply_patch(&guard, patch)?;
-        if next == *guard {
-            return Ok(next);
+/// Compute, persist and publish the next settings while holding the write
+/// lock, so concurrent writers can't lose updates and broadcasts keep order.
+fn commit(
+    state: &SettingsState,
+    path: &Path,
+    compute: impl FnOnce(&Settings) -> AppResult<Settings>,
+    publish: impl FnOnce(&Settings),
+) -> AppResult<Settings> {
+    let mut guard = state.inner.write();
+    let next = compute(&guard)?;
+    if next == *guard {
+        return Ok(next);
+    }
+    {
+        let mut unreadable = state.unreadable.lock();
+        if *unreadable {
+            backup_unreadable(path)?;
+            *unreadable = false;
         }
-        write_atomic(&crate::paths::settings_file(app), &next)?;
-        *guard = next.clone();
-        next
-    };
+    }
+    write_atomic(path, &next)?;
+    *guard = next.clone();
     let _ = state.tx.send(next.clone());
-    let _ = app.emit(EVENT_CHANGED, &next);
+    publish(&next);
     Ok(next)
 }
 
-/// Convenience: mutate with a closure (Rust callers).
+/// Apply a merge patch, persist, broadcast. Returns the new settings.
+pub fn update(app: &AppHandle, patch: &Value) -> AppResult<Settings> {
+    let state = app.state::<SettingsState>();
+    commit(&state, &crate::paths::settings_file(app), |cur| apply_patch(cur, patch), |next| {
+        let _ = app.emit(EVENT_CHANGED, next);
+    })
+}
+
+/// Convenience: mutate with a closure (Rust callers). The closure runs under
+/// the write lock, so it must not call back into `get`/`update`.
 pub fn mutate(app: &AppHandle, f: impl FnOnce(&mut Settings)) -> AppResult<Settings> {
-    let mut s = get(app);
-    f(&mut s);
-    let patch = serde_json::to_value(&s).map_err(AppError::internal)?;
-    update(app, &patch)
+    let state = app.state::<SettingsState>();
+    commit(
+        &state,
+        &crate::paths::settings_file(app),
+        |cur| {
+            let mut s = cur.clone();
+            f(&mut s);
+            Ok(s.normalized())
+        },
+        |next| {
+            let _ = app.emit(EVENT_CHANGED, next);
+        },
+    )
 }
 
 pub async fn rpc(app: &AppHandle, method: &str, args: Value) -> AppResult<Value> {
@@ -538,6 +670,22 @@ mod tests {
         let s = parse(r#"{"version":2,"clipboard":{"transcribeVideoVoice":false,"includeTranscriptOnCopy":false}}"#).unwrap();
         assert!(!s.clipboard.transcribe_video_voice);
         assert!(!s.clipboard.include_transcript_on_copy);
+    }
+
+    #[test]
+    fn password_managers_are_excluded_by_default() {
+        let s = parse(r#"{"clipboard":{"retention":"7d"}}"#).unwrap();
+        assert!(s.clipboard.excluded_apps.iter().any(|a| a == "1password.exe"));
+        assert!(s.clipboard.excluded_apps.iter().any(|a| a == "keepassxc.exe"));
+        // An explicit empty list is the user's choice and stays empty.
+        let s = parse(r#"{"clipboard":{"excludedApps":[]}}"#).unwrap();
+        assert!(s.clipboard.excluded_apps.is_empty());
+    }
+
+    #[test]
+    fn excluded_apps_are_cleaned_up() {
+        let s = parse(r#"{"clipboard":{"excludedApps":["  KeePass.EXE ","","keepass.exe","Mi App.exe"]}}"#).unwrap();
+        assert_eq!(s.clipboard.excluded_apps, vec!["keepass.exe", "mi app.exe"]);
     }
 
     #[test]
@@ -581,6 +729,149 @@ mod tests {
         let base = Settings::default();
         assert!(apply_patch(&base, &json!({"replay":{"durationSecs":"long"}})).is_err());
         assert!(apply_patch(&base, &json!([1, 2])).is_err());
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("lightsper-settings-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    const NO_WAIT: std::time::Duration = std::time::Duration::from_millis(0);
+
+    #[test]
+    fn missing_file_loads_defaults_and_is_writable() {
+        let d = scratch("missing");
+        let (s, unreadable) = load_from(&d.join("settings.json"), 2, NO_WAIT);
+        assert_eq!(s, Settings::default());
+        assert!(!unreadable);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn valid_file_loads_without_flag() {
+        let d = scratch("valid");
+        let p = d.join("settings.json");
+        std::fs::write(&p, r#"{"appearance":{"theme":"night"}}"#).unwrap();
+        let (s, unreadable) = load_from(&p, 2, NO_WAIT);
+        assert_eq!(s.appearance.theme, "night");
+        assert!(!unreadable);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn invalid_json_is_backed_up_and_defaults_used() {
+        let d = scratch("badjson");
+        let p = d.join("settings.json");
+        std::fs::write(&p, "{ not json").unwrap();
+        let (s, unreadable) = load_from(&p, 2, NO_WAIT);
+        assert_eq!(s, Settings::default());
+        assert!(!unreadable);
+        assert!(!p.exists());
+        let backups: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("settings.corrupt-")).collect();
+        assert_eq!(backups.len(), 1);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn unreadable_file_keeps_defaults_in_memory_and_is_not_touched() {
+        let d = scratch("badutf8");
+        let p = d.join("settings.json");
+        let bytes = [0xffu8, 0xfe, 0xfd];
+        std::fs::write(&p, bytes).unwrap();
+        let (s, unreadable) = load_from(&p, 3, NO_WAIT);
+        assert_eq!(s, Settings::default());
+        assert!(unreadable);
+        assert_eq!(std::fs::read(&p).unwrap(), bytes);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn non_notfound_io_error_is_not_treated_as_missing() {
+        let d = scratch("dirpath");
+        let p = d.join("settings.json");
+        std::fs::create_dir(&p).unwrap();
+        let (_, unreadable) = load_from(&p, 2, NO_WAIT);
+        assert!(unreadable);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn write_atomic_round_trips_and_leaves_no_tmp() {
+        let d = scratch("atomic");
+        let p = d.join("settings.json");
+        let mut s = Settings::default();
+        s.appearance.theme = "night".into();
+        write_atomic(&p, &s).unwrap();
+        assert_eq!(parse(&std::fs::read_to_string(&p).unwrap()).unwrap().appearance.theme, "night");
+        assert!(!p.with_extension("json.tmp").exists());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn first_write_after_unreadable_start_backs_the_file_up() {
+        let d = scratch("backup");
+        let p = d.join("settings.json");
+        let bytes = [0xffu8, 0xfe];
+        std::fs::write(&p, bytes).unwrap();
+        let state = SettingsState::new(Settings::default(), true);
+        let r = commit(&state, &p, |cur| apply_patch(cur, &json!({"appearance":{"theme":"night"}})), |_| {}).unwrap();
+        assert_eq!(r.appearance.theme, "night");
+        let backups: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("settings.unreadable-")).collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(std::fs::read(backups[0].path()).unwrap(), bytes);
+        assert_eq!(parse(&std::fs::read_to_string(&p).unwrap()).unwrap().appearance.theme, "night");
+        // The flag is cleared: a second write makes no further backup.
+        commit(&state, &p, |cur| apply_patch(cur, &json!({"appearance":{"theme":"plum"}})), |_| {}).unwrap();
+        let n = std::fs::read_dir(&d).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("settings.unreadable-")).count();
+        assert_eq!(n, 1);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn unchanged_settings_are_not_written_or_published() {
+        let d = scratch("noop");
+        let p = d.join("settings.json");
+        let state = SettingsState::new(Settings::default(), false);
+        let mut published = 0;
+        commit(&state, &p, |cur| Ok(cur.clone()), |_| published += 1).unwrap();
+        assert_eq!(published, 0);
+        assert!(!p.exists());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn concurrent_commits_lose_nothing_and_publish_in_order() {
+        let d = scratch("concurrent");
+        let p = d.join("settings.json");
+        let state = SettingsState::new(Settings::default(), false);
+        let seen = Mutex::new(Vec::<u32>::new());
+        let base = state.inner.read().replay.duration_secs;
+        std::thread::scope(|sc| {
+            for _ in 0..16 {
+                sc.spawn(|| {
+                    for _ in 0..5 {
+                        commit(
+                            &state,
+                            &p,
+                            |cur| {
+                                let mut s = cur.clone();
+                                s.replay.duration_secs += 1;
+                                Ok(s.normalized())
+                            },
+                            |next| seen.lock().push(next.replay.duration_secs),
+                        )
+                        .unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(state.inner.read().replay.duration_secs, base + 80);
+        let seen = seen.into_inner();
+        assert_eq!(seen.len(), 80);
+        assert!(seen.windows(2).all(|w| w[0] < w[1]), "broadcasts out of order: {seen:?}");
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]

@@ -190,15 +190,28 @@ export function Slider({
   max: number;
   step?: number;
   onChange: (v: number) => void;
-  /** Fired on release — persist here to avoid a write per pixel. */
+  /** Fired on the native `change` event (release / keyboard step) — persist here to avoid a write per pixel. */
   onCommit?: (v: number) => void;
   label: string;
   format?: (v: number) => string;
 }) {
   const pct = ((value - min) / (max - min)) * 100;
+  const ref = useRef<HTMLInputElement>(null);
+  const commit = useRef(onCommit);
+  commit.current = onCommit;
+  // The native `change` event fires on release and after each keyboard step,
+  // but not on Tab/other key-ups (React's onChange is the `input` event).
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const h = () => commit.current?.(Number(el.value));
+    el.addEventListener("change", h);
+    return () => el.removeEventListener("change", h);
+  }, []);
   return (
     <span className="ct-slider">
       <input
+        ref={ref}
         type="range"
         aria-label={label}
         min={min}
@@ -207,8 +220,6 @@ export function Slider({
         value={value}
         style={{ "--pct": `${pct}%` } as CSSProperties}
         onChange={(e) => onChange(Number(e.target.value))}
-        onPointerUp={(e) => onCommit?.(Number((e.target as HTMLInputElement).value))}
-        onKeyUp={(e) => onCommit?.(Number((e.target as HTMLInputElement).value))}
       />
       <output>{format ? format(value) : value}</output>
     </span>

@@ -256,6 +256,65 @@ pub fn wav_bytes(samples16k: &[f32]) -> Vec<u8> {
     cur.into_inner()
 }
 
+/// 44-byte header of a 16-bit mono 16 kHz PCM WAV with `data_len` bytes of audio.
+fn wav_header(data_len: u32) -> [u8; 44] {
+    let mut h = [0u8; 44];
+    h[0..4].copy_from_slice(b"RIFF");
+    h[4..8].copy_from_slice(&(36 + data_len).to_le_bytes());
+    h[8..16].copy_from_slice(b"WAVEfmt ");
+    h[16..20].copy_from_slice(&16u32.to_le_bytes());
+    h[20..22].copy_from_slice(&1u16.to_le_bytes()); // PCM
+    h[22..24].copy_from_slice(&1u16.to_le_bytes()); // mono
+    h[24..28].copy_from_slice(&RATE.to_le_bytes());
+    h[28..32].copy_from_slice(&(RATE * 2).to_le_bytes());
+    h[32..34].copy_from_slice(&2u16.to_le_bytes());
+    h[34..36].copy_from_slice(&16u16.to_le_bytes());
+    h[36..40].copy_from_slice(b"data");
+    h[40..44].copy_from_slice(&data_len.to_le_bytes());
+    h
+}
+
+/// A WAV file written while recording. `sync_header` keeps the sizes in the
+/// header true, so whatever was written survives a crash or a power cut.
+pub struct WavSink {
+    file: std::fs::File,
+    bytes: u32,
+}
+
+impl WavSink {
+    pub fn create(path: &std::path::Path) -> std::io::Result<Self> {
+        use std::io::Write;
+        let mut file = std::fs::File::create(path)?;
+        file.write_all(&wav_header(0))?;
+        Ok(Self { file, bytes: 0 })
+    }
+
+    pub fn append(&mut self, samples16k: &[f32]) -> std::io::Result<()> {
+        use std::io::Write;
+        let mut buf = Vec::with_capacity(samples16k.len() * 2);
+        for &s in samples16k {
+            buf.extend_from_slice(&((s.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16).to_le_bytes());
+        }
+        self.file.write_all(&buf)?;
+        self.bytes = self.bytes.saturating_add(buf.len() as u32);
+        Ok(())
+    }
+
+    /// Rewrite the sizes in the header, then go back to the end of the audio.
+    pub fn sync_header(&mut self) -> std::io::Result<()> {
+        use std::io::{Seek, SeekFrom, Write};
+        self.file.seek(SeekFrom::Start(0))?;
+        self.file.write_all(&wav_header(self.bytes))?;
+        self.file.seek(SeekFrom::End(0))?;
+        self.file.flush()
+    }
+}
+
+/// Length in ms of the audio in a WAV file of `file_len` bytes.
+pub fn wav_duration_ms(file_len: u64) -> i64 {
+    (file_len.saturating_sub(44) / 2 * 1000 / RATE as u64) as i64
+}
+
 /// Read a WAV written by [`wav_bytes`] (or any PCM WAV) as mono 16 kHz.
 pub fn read_wav(path: &std::path::Path) -> anyhow::Result<Vec<f32>> {
     let mut r = hound::WavReader::open(path)?;
@@ -462,5 +521,40 @@ mod tests {
         let _ = std::fs::remove_file(&p);
         assert_eq!(back.len(), x.len());
         assert!(back.iter().zip(&x).all(|(a, b)| (a - b).abs() < 1e-3));
+    }
+
+    #[test]
+    fn a_wav_sink_leaves_a_readable_file_even_if_never_finished() {
+        let dir = std::env::temp_dir().join(format!("ct-wavsink-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("partial.wav");
+        let a = tone(0.5, 0.4, 440.0, RATE);
+        let b = tone(0.25, 0.4, 220.0, RATE);
+        let mut sink = WavSink::create(&path).unwrap();
+        sink.append(&a).unwrap();
+        sink.sync_header().unwrap();
+        sink.append(&b).unwrap();
+        sink.sync_header().unwrap();
+        // The process "dies" here: no finalize, the handle is still open.
+        let got = read_wav(&path).unwrap();
+        drop(sink);
+        assert_eq!(got.len(), a.len() + b.len());
+        assert!((got[100] - a[100]).abs() < 1e-3);
+        assert_eq!(wav_duration_ms(std::fs::metadata(&path).unwrap().len()), 750);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_the_synced_part_counts_after_a_crash() {
+        let dir = std::env::temp_dir().join(format!("ct-wavsink2-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("partial.wav");
+        let mut sink = WavSink::create(&path).unwrap();
+        sink.append(&tone(1.0, 0.4, 440.0, RATE)).unwrap();
+        sink.sync_header().unwrap();
+        sink.append(&tone(1.0, 0.4, 440.0, RATE)).unwrap(); // never synced
+        assert_eq!(read_wav(&path).unwrap().len(), RATE as usize);
+        drop(sink);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

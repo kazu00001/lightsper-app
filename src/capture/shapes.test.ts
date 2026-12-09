@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { annBounds, arrowHead, hitAnn, polygonPoints, translateAnn, type Ann } from "./shapes";
+import { blockJitter, blurBlockSize, annBounds, arrowHead, hitAnn, polygonPoints, translateAnn, type Ann } from "./shapes";
+
+describe("blur", () => {
+  it("uses blocks far larger than the old 9 px", () => {
+    expect(blurBlockSize(1)).toBeGreaterThanOrEqual(16);
+    expect(blurBlockSize(2)).toBe(36);
+  });
+  it("jitter is deterministic and bounded", () => {
+    for (let i = 0; i < 50; i++) {
+      const j = blockJitter(i, i * 3);
+      expect(j).toBeGreaterThanOrEqual(-1);
+      expect(j).toBeLessThanOrEqual(1);
+      expect(blockJitter(i, i * 3)).toBe(j);
+    }
+    expect(new Set(Array.from({ length: 20 }, (_, i) => blockJitter(i, 0))).size).toBeGreaterThan(10);
+  });
+});
 
 const BOX = { x: 10, y: 20, w: 100, h: 80 };
 

@@ -36,6 +36,11 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
         let c = crate::db::conn(app);
         store::create_tables(&c)?;
         store::mark_interrupted(&c)?;
+        match store::recover_recordings(&c) {
+            Ok(n) if n > 0 => log::info!("dictation: recovered {n} interrupted recording(s)"),
+            Ok(_) => {}
+            Err(e) => log::warn!("dictation: recover recordings: {e}"),
+        }
     }
     // Warm the audio stack (device + WASAPI) off the main thread, and keep
     // the microphone ready when the setting is on.
@@ -45,6 +50,10 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
         capture::set_keep_ready(t.keep_mic_ready, t.mic_device);
     }
     paste::warm();
+    let left = local::cleanup_temp(&crate::paths::temp_dir(app));
+    if left > 0 {
+        log::info!("dictation: removed {left} temp file(s) from an interrupted transcription");
+    }
     // Ready mode: reopen the stream if it died (sleep, default device change).
     let a = app.clone();
     std::thread::Builder::new().name("ct-mic-ready".into()).spawn(move || loop {

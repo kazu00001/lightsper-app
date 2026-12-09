@@ -48,6 +48,9 @@ export interface Settings {
     videoFps: 24 | 30 | 60;
     videoShowCursor: boolean;
     lastSaveDir: string | null;
+    keepCopiedCaptures: boolean;
+    copiedCapturesDays: number;
+    copiedCapturesMax: number;
   };
   replay: {
     enabled: boolean;
@@ -64,6 +67,8 @@ export interface Settings {
     panelColor: string | null;
     transcribeVideoVoice: boolean;
     includeTranscriptOnCopy: boolean;
+    /** Executable names (`1password.exe`) whose copies are never recorded. */
+    excludedApps: string[];
   };
   app: { autostart: boolean };
   updates: { autoCheck: boolean };
@@ -271,4 +276,11 @@ export interface ShelfItem {
   path: string | null;
   name: string;
   addedAt: number;
+}
+
+/** Response of `hotkeys.status`. `failed` may be absent (older backends): no failures. */
+export interface HotkeyStatus {
+  suspended: boolean;
+  registered: number;
+  failed?: { action: string; reason: "taken" | "invalid" }[];
 }

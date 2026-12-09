@@ -33,6 +33,40 @@ struct Payload<'a> {
     duration_ms: u64,
 }
 
+/// Toasts asked for before the toast page reported ready: its listener does
+/// not exist yet, so an emitted event would be lost.
+const MAX_PENDING: usize = 8;
+
+#[derive(Default)]
+struct Pending(Vec<(String, Kind)>);
+
+impl Pending {
+    fn push(&mut self, text: &str, kind: Kind) {
+        if self.0.len() == MAX_PENDING {
+            self.0.remove(0);
+        }
+        self.0.push((text.to_string(), kind));
+    }
+
+    /// A toast replaces the previous one, so only one can be seen: the latest
+    /// error if any (never hide a failure behind an info), else the latest.
+    fn take_to_show(&mut self) -> Option<(String, Kind)> {
+        let all = std::mem::take(&mut self.0);
+        let pick = all.iter().rposition(|(_, k)| matches!(k, Kind::Error)).or(all.len().checked_sub(1))?;
+        all.into_iter().nth(pick)
+    }
+}
+
+static PENDING: parking_lot::Mutex<Pending> = parking_lot::Mutex::new(Pending(Vec::new()));
+
+/// The toast page is listening: show what was asked for before that.
+pub fn on_ready(app: &AppHandle) {
+    let next = PENDING.lock().take_to_show();
+    if let Some((text, kind)) = next {
+        show(app, &text, kind);
+    }
+}
+
 pub fn prewarm(app: &AppHandle) {
     let mut o = WinOpts::overlay(LABEL, "toast.html");
     o.size = (W, H);
@@ -49,6 +83,14 @@ pub fn prewarm(app: &AppHandle) {
 
 /// Show a toast. Safe from any thread.
 pub fn show(app: &AppHandle, text: &str, kind: Kind) {
+    {
+        // Decided under the queue lock so `on_ready` cannot miss this toast.
+        let mut q = PENDING.lock();
+        if !winmgr::is_ready(LABEL) {
+            q.push(text, kind);
+            return;
+        }
+    }
     let Some(w) = app.get_webview_window(LABEL) else { return };
     let id = GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let duration_ms = if matches!(kind, Kind::Error) { 3200 } else { 1600 };
@@ -79,4 +121,37 @@ pub fn success(app: &AppHandle, text: &str) {
 
 pub fn error(app: &AppHandle, text: &str) {
     show(app, text, Kind::Error);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pending_toasts_are_kept_until_the_page_is_ready() {
+        let mut q = Pending::default();
+        q.push("Lightsper está listo en la bandeja", Kind::Info);
+        let (text, kind) = q.take_to_show().unwrap();
+        assert_eq!(text, "Lightsper está listo en la bandeja");
+        assert!(matches!(kind, Kind::Info));
+        assert!(q.take_to_show().is_none());
+    }
+
+    #[test]
+    fn a_pending_error_wins_over_later_infos() {
+        let mut q = Pending::default();
+        q.push("1 atajo no se activó", Kind::Error);
+        q.push("listo", Kind::Info);
+        assert_eq!(q.take_to_show().unwrap().0, "1 atajo no se activó");
+    }
+
+    #[test]
+    fn the_queue_is_bounded() {
+        let mut q = Pending::default();
+        for i in 0..20 {
+            q.push(&i.to_string(), Kind::Success);
+        }
+        assert_eq!(q.0.len(), MAX_PENDING);
+        assert_eq!(q.take_to_show().unwrap().0, "19");
+    }
 }

@@ -233,6 +233,9 @@ unsafe fn global_bytes(fmt: u32, max: usize) -> Option<Vec<u8>> {
     let handle = unsafe { GetClipboardData(fmt) }.ok()?;
     let mem = HGLOBAL(handle.0);
     let size = unsafe { GlobalSize(mem) };
+    if size > max {
+        log::info!("clipboard: format {fmt} not stored: {size} bytes exceeds the {max} byte limit");
+    }
     if size == 0 || size > max {
         return None;
     }
@@ -259,6 +262,9 @@ unsafe fn read_files() -> Option<Vec<PathBuf>> {
     let handle = unsafe { GetClipboardData(CF_HDROP) }.ok()?;
     let hdrop = HDROP(handle.0);
     let count = unsafe { DragQueryFileW(hdrop, u32::MAX, None) };
+    if count > 500 {
+        log::info!("clipboard: {count} files copied, keeping the first 500");
+    }
     let mut out = Vec::new();
     for i in 0..count.min(500) {
         let len = unsafe { DragQueryFileW(hdrop, i, None) } as usize;
@@ -315,11 +321,27 @@ fn process_name(hwnd: HWND) -> Option<String> {
     }
 }
 
-/// Read the clipboard once. Opens it only to copy the one format we keep.
+/// Read the clipboard once, on an explicit user request (shelf "Pegar").
 pub fn read() -> Read {
+    read_filtered(&[])
+}
+
+/// Read the clipboard for the history: copies made by (or while in front
+/// of) an app on `excluded_apps` are skipped before anything is read.
+pub fn read_filtered(excluded_apps: &[String]) -> Read {
     let seq = crate::platform::clipboard_sequence();
     let owner = unsafe { GetClipboardOwner() }.ok();
     let fg = unsafe { GetForegroundWindow() };
+    // The owner is often a hidden window; the foreground window is where
+    // the user pressed Ctrl+C (title + fallback app).
+    let owner_exe = owner.filter(|h| !h.0.is_null()).and_then(process_name);
+    let fg_exe = (!fg.0.is_null()).then(|| process_name(fg)).flatten();
+    if !excluded_apps.is_empty() {
+        let apps: Vec<&str> = [owner_exe.as_deref(), fg_exe.as_deref()].into_iter().flatten().collect();
+        if super::classify::is_excluded_app(&apps, excluded_apps) {
+            return Read::Skip("excluded app");
+        }
+    }
     if !open_clipboard() {
         return Read::Skip("busy");
     }
@@ -352,10 +374,6 @@ pub fn read() -> Read {
     let Some(raw) = raw else {
         return Read::Skip("unsupported");
     };
-    // The owner is often a hidden window; the foreground window is where
-    // the user pressed Ctrl+C (title + fallback app).
-    let owner_exe = owner.filter(|h| !h.0.is_null()).and_then(process_name);
-    let fg_exe = (!fg.0.is_null()).then(|| process_name(fg)).flatten();
     let title = (!fg.0.is_null())
         .then(|| crate::platform::window_title(fg.0 as isize))
         .filter(|t| !t.trim().is_empty());

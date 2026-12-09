@@ -23,6 +23,7 @@ const STRINGS = {
     format: "Las claves de Groq empiezan con gsk_. Revisá que la copiaste entera.",
     fallback: "No se pudo validar la clave. Revisá tu conexión y probá de nuevo.",
     loading: "Leyendo la clave guardada…",
+    removeFailed: "No se pudo quitar la clave. Probá de nuevo.",
   },
   en: {
     placeholder: "Paste your key (starts with gsk_)",
@@ -39,6 +40,7 @@ const STRINGS = {
     format: "Groq keys start with gsk_. Check that you copied all of it.",
     fallback: "Couldn't validate the key. Check your connection and try again.",
     loading: "Reading the saved key…",
+    removeFailed: "Couldn't remove the key. Try again.",
   },
 };
 
@@ -73,15 +75,21 @@ export function GroqKeyField({
   }, []);
 
   const submit = async () => {
+    if (busy) return;
     const k = key.trim();
     if (!k) return setError(t.empty);
     if (!k.startsWith("gsk_")) return setError(t.format);
     setBusy(true);
     setError(null);
     try {
-      const op = secrets.setGroqKey(k);
+      // `track` swallows rejections, so keep the real error to show it.
+      let failure: unknown;
+      const op = secrets.setGroqKey(k).catch((e) => {
+        failure = e;
+        throw e;
+      });
       const res = track ? await track(op) : await op;
-      if (!res) throw new Error(t.fallback);
+      if (!res) throw failure ?? new Error(t.fallback);
       if (!res.ok) {
         setError(lang === "es" && res.message ? res.message : t.fallback);
         return;
@@ -100,8 +108,17 @@ export function GroqKeyField({
   };
 
   const remove = async () => {
-    const op = secrets.clearGroqKey();
+    let failure: unknown;
+    const op = secrets.clearGroqKey().catch((e) => {
+      failure = e;
+      throw e;
+    });
     await (track ? track(op) : op.catch(() => undefined));
+    if (failure !== undefined) {
+      setError(lang === "es" ? errorText(failure, t.removeFailed) : t.removeFailed);
+      return;
+    }
+    setError(null);
     setStatus({ present: false, masked: null });
     setJustSaved(false);
     onStatus?.(false);
@@ -126,6 +143,11 @@ export function GroqKeyField({
           {t.change}
         </Button>
         <ConfirmButton label={t.remove} confirmLabel={t.confirmRemove} onConfirm={() => void remove()} />
+        {error && (
+          <span className="field-error" role="alert">
+            {error}
+          </span>
+        )}
       </div>
     );
   }
@@ -145,7 +167,7 @@ export function GroqKeyField({
             setKey(e.target.value);
             setError(null);
           }}
-          onKeyDown={(e) => e.key === "Enter" && void submit()}
+          onKeyDown={(e) => e.key === "Enter" && !busy && void submit()}
           suffix={
             <button type="button" className="field-eye" aria-label={reveal ? t.hide : t.show} title={reveal ? t.hide : t.show} onClick={() => setReveal((r) => !r)}>
               {reveal ? <EyeOff size={16} /> : <Eye size={16} />}
