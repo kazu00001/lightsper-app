@@ -191,6 +191,7 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ 
                     data-section={s.id}
                     className={`nav-item ${active === s.id ? "is-active" : ""}`}
                     aria-current={active === s.id ? "page" : undefined}
+                    aria-label={collapsed ? s.title : undefined}
                     data-tip={collapsed ? s.title : undefined}
                     data-tip-side="right"
                     onClick={() => onSelect(s.id)}

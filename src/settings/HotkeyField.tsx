@@ -173,7 +173,11 @@ export function HotkeyField({
     if (locked && editingRef.current) void stop();
   }, [locked, stop]);
 
-  const hideWhileEditing = editing ? ({ visibility: "hidden" } as const) : undefined;
+  // Both buttons always hold their place, hidden when they don't apply, so
+  // saving or clearing a shortcut never shifts the field sideways.
+  const showReset = !!defaultAccel && value !== defaultAccel;
+  const showClear = !!value;
+  const hidden = { visibility: "hidden" } as const;
 
   return (
     <div className="hotkey">
@@ -212,17 +216,25 @@ export function HotkeyField({
           {busy ? <Spinner size={14} /> : editing ? <span className="hotkey__hint">{t.hint}</span> : locked ? <Lock size={14} /> : null}
         </span>
       </div>
-      {/* Hidden, not removed, while recording: the field keeps its place. */}
-      {defaultAccel && value !== defaultAccel && (
-        <IconButton size="s" label={t.reset} disabled={locked} style={hideWhileEditing} onClick={() => void commit(defaultAccel)}>
-          <RotateCcw size={16} />
-        </IconButton>
-      )}
-      {value && (
-        <IconButton size="s" label={t.clear} disabled={locked} style={hideWhileEditing} onClick={() => void commit("")}>
-          <X size={16} />
-        </IconButton>
-      )}
+      {/* Hidden, not removed, while recording or when they don't apply. */}
+      <IconButton
+        size="s"
+        label={t.reset}
+        disabled={locked || !showReset}
+        style={editing || !showReset ? hidden : undefined}
+        onClick={() => void (defaultAccel && commit(defaultAccel))}
+      >
+        <RotateCcw size={16} />
+      </IconButton>
+      <IconButton
+        size="s"
+        label={t.clear}
+        disabled={locked || !showClear}
+        style={editing || !showClear ? hidden : undefined}
+        onClick={() => void commit("")}
+      >
+        <X size={16} />
+      </IconButton>
       {error && (
         <span className="field-error hotkey__error" role="alert">
           {error}
