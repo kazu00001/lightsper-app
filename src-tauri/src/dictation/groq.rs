@@ -67,14 +67,34 @@ pub fn encode_upload(samples16k: &[f32]) -> Upload {
     }
 }
 
+/// ffmpeg normally encodes in ~0.1 s; a stuck one must not hold the
+/// dictation forever (the WAV is sent instead).
+pub fn encode_timeout(audio_secs: f32) -> Duration {
+    Duration::from_secs_f32(5.0 + audio_secs / 60.0)
+}
+
+/// One-line failure summary for the log: code plus technical detail.
+pub fn describe_failure(e: &AppError) -> String {
+    match e.detail.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+        Some(d) => format!("{} ({})", e.code, d.chars().take(200).collect::<String>()),
+        None => e.code.clone(),
+    }
+}
+
 fn to_opus(ffmpeg: &std::path::Path, wav: &[u8]) -> std::io::Result<Vec<u8>> {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
+    use std::process::Command;
     let mut cmd = Command::new(ffmpeg);
-    cmd.args(["-hide_banner", "-loglevel", "error", "-f", "wav", "-i", "pipe:0", "-c:a", "libopus", "-b:a", OPUS_BITRATE, "-application", "voip", "-f", "ogg", "pipe:1"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+    cmd.args(["-hide_banner", "-loglevel", "error", "-f", "wav", "-i", "pipe:0", "-c:a", "libopus", "-b:a", OPUS_BITRATE, "-application", "voip", "-f", "ogg", "pipe:1"]);
+    let secs = wav.len() as f32 / (2.0 * super::dsp::RATE as f32);
+    run_bounded(cmd, wav.to_vec(), encode_timeout(secs))
+}
+
+/// Run `cmd` feeding `input` to its stdin and return its stdout; kill it and
+/// fail with `TimedOut` when it takes longer than `limit`.
+fn run_bounded(mut cmd: std::process::Command, input: Vec<u8>, limit: Duration) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read, Write};
+    use std::process::Stdio;
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -82,15 +102,31 @@ fn to_opus(ffmpeg: &std::path::Path, wav: &[u8]) -> std::io::Result<Vec<u8>> {
     }
     let mut child = cmd.spawn()?;
     let mut stdin = child.stdin.take().expect("piped stdin");
-    let input = wav.to_vec();
-    // Feed stdin on its own thread so a full stdout pipe can't deadlock us.
+    let mut stdout = child.stdout.take().expect("piped stdout");
+    // Both pipes on their own threads so a full pipe can't deadlock us.
     let writer = std::thread::spawn(move || stdin.write_all(&input));
-    let out = child.wait_with_output()?;
-    writer.join().map_err(|_| std::io::Error::other("stdin writer panicked"))??;
-    if !out.status.success() {
-        return Err(std::io::Error::other(format!("ffmpeg exited with {}", out.status)));
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        stdout.read_to_end(&mut buf).map(|_| buf)
+    });
+    let deadline = std::time::Instant::now() + limit;
+    let status = loop {
+        if let Some(st) = child.try_wait()? {
+            break st;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, format!("ffmpeg did not finish in {} s", limit.as_secs())));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let _ = writer.join();
+    let out = reader.join().map_err(|_| std::io::Error::other("stdout reader panicked"))??;
+    if !status.success() {
+        return Err(std::io::Error::other(format!("ffmpeg exited with {status}")));
     }
-    Ok(out.stdout)
+    Ok(out)
 }
 
 /// How long ffmpeg stays warm enough to skip another warm-up run.
@@ -243,9 +279,10 @@ pub async fn transcribe_timed(samples16k: &[f32], model: &str, language: &str, p
     parse_segments(&body)
 }
 
-/// Request timeout: generous for long audio, short for dictation chunks.
+/// Request timeout: short for dictation clips (a stalled network must not keep
+/// "Transcribiendo…" up for half a minute), growing with long audio.
 pub fn timeout_for(audio_secs: f32) -> Duration {
-    Duration::from_secs_f32(15.0 + audio_secs / 3.0)
+    Duration::from_secs_f32(6.0 + audio_secs / 3.0)
 }
 
 async fn send_once(key: &str, audio: Upload, fields: Vec<(&'static str, String)>, timeout: Duration) -> AppResult<String> {
@@ -293,7 +330,10 @@ pub async fn transcribe(samples16k: &[f32], model: &str, language: &str, prompt:
     log::info!(
         "groq: {:.1}s audio ({kind}, {kb} KB, encoded in {encoded_ms} ms) -> {} in {} ms",
         secs,
-        if res.is_ok() { "ok" } else { "error" },
+        match &res {
+            Ok(_) => "ok".to_string(),
+            Err(e) => format!("error {}", describe_failure(e)),
+        },
         t0.elapsed().as_millis()
     );
     res
@@ -452,6 +492,46 @@ mod tests {
     #[test]
     fn timeout_grows_with_audio() {
         assert!(timeout_for(600.0) > timeout_for(10.0));
-        assert!(timeout_for(0.0) >= Duration::from_secs(15));
+        assert!(timeout_for(0.0) >= Duration::from_secs(6));
+    }
+
+    #[test]
+    fn a_short_clip_gives_up_within_about_eight_seconds() {
+        // Two attempts of a 5 s clip must not add up to the old ~34 s.
+        assert!(timeout_for(5.0) <= Duration::from_secs(8));
+        assert!(timeout_for(5.0) * 2 < Duration::from_secs(20));
+    }
+
+    #[test]
+    fn encode_timeout_grows_with_audio() {
+        assert_eq!(encode_timeout(0.0), Duration::from_secs(5));
+        assert!(encode_timeout(600.0) > encode_timeout(10.0));
+    }
+
+    #[test]
+    fn error_summary_has_code_and_detail() {
+        let e = map_status(503, "overloaded");
+        assert_eq!(describe_failure(&e), "groq_unavailable (HTTP 503: overloaded)");
+        assert_eq!(describe_failure(&AppError::new("offline", "x")), "offline");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_stuck_child_is_killed_at_the_deadline() {
+        let mut cmd = std::process::Command::new("powershell");
+        cmd.args(["-NoProfile", "-Command", "Start-Sleep -Seconds 20"]);
+        let t0 = std::time::Instant::now();
+        let r = run_bounded(cmd, Vec::new(), Duration::from_millis(1500));
+        assert_eq!(r.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        assert!(t0.elapsed() < Duration::from_secs(10));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_quick_child_returns_its_output() {
+        let mut cmd = std::process::Command::new("findstr");
+        cmd.arg("^");
+        let out = run_bounded(cmd, b"hola\r\n".to_vec(), Duration::from_secs(10)).unwrap();
+        assert!(String::from_utf8_lossy(&out).contains("hola"));
     }
 }
