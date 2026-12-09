@@ -283,6 +283,12 @@ body {
 .nav-item:active {
   transform: translateY(1px);
 }
+/* The nav clips sideways and the tab runs to its right edge: draw the ring
+   inside, following the tab's shape. */
+.nav-item:focus-visible {
+  outline-offset: -2px;
+  border-radius: var(--tab-r) 0 0 var(--tab-r);
+}
 .nav-item.is-active {
   color: var(--text);
   font-weight: 600;
