@@ -10,6 +10,7 @@ import { Component, createContext, StrictMode, useCallback, useContext, useEffec
 import { createRoot } from "react-dom/client";
 import { app as appApi, settingsApi } from "./api";
 import { on, onSelf } from "./rpc";
+import { fontsLoaded } from "./settle";
 import { applyTheme } from "./theme";
 import type { DeepPartial, Settings } from "./types";
 
@@ -152,7 +153,14 @@ export async function mount(node: ReactNode, opts: MountOptions = {}): Promise<v
     </StrictMode>,
   );
   if (opts.autoReady !== false) {
-    // Two frames: React committed and the browser painted.
-    requestAnimationFrame(() => requestAnimationFrame(() => void appApi.windowReady().catch(() => {})));
+    // Two frames: React committed and the browser painted. Then the faces
+    // that text asked for (capped), so the window never shows the fallback
+    // font and reflows. Prewarmed windows only wait here while hidden.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(async () => {
+        await fontsLoaded(250);
+        void appApi.windowReady().catch(() => {});
+      }),
+    );
   }
 }
