@@ -212,6 +212,14 @@ pub fn set_draw(app: &AppHandle, on: bool) {
     }
 }
 
+/// Re-send the current frame state to the frame page, without moving or
+/// showing anything.
+pub fn refresh_frame(app: &AppHandle) {
+    if let Some(w) = win(app, FRAME) {
+        let _ = w.emit_to(FRAME, EVENT_FRAME, frame_info());
+    }
+}
+
 /// A grip drag started/ended on the frame page.
 pub fn set_dragging(app: &AppHandle, on: bool) {
     DRAGGING.store(on, Ordering::Relaxed);
