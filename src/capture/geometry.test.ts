@@ -11,6 +11,8 @@ import {
   sizeLabelPos,
   tipAlign,
   toImagePx,
+  fromImagePx,
+  windowAt,
   type Rect,
   type Size,
 } from "./geometry";
@@ -248,5 +250,26 @@ describe("tipAlign", () => {
   it("keeps centered tooltips away from the edges or before the bar is placed", () => {
     expect(tipAlign({ x: 800, y: 500 }, BAR, SCREEN)).toBeUndefined();
     expect(tipAlign(undefined, BAR, SCREEN)).toBeUndefined();
+  });
+});
+
+describe("window detection (S4)", () => {
+  it("maps image pixels back to CSS px and survives the round trip at a fractional zoom", () => {
+    const frame = { x: 0, y: 0, w: 1745.4545, h: 981.8182 };
+    const r = { x: 100, y: 40, w: 800, h: 600 };
+    const css = fromImagePx(r, frame, 1.1);
+    expect(css.x).toBeCloseTo(90.909, 2);
+    expect(toImagePx(css, frame, 1.1)).toEqual(r);
+  });
+
+  it("picks the topmost window under the pointer (the list is front to back)", () => {
+    const wins: Rect[] = [
+      { x: 100, y: 100, w: 200, h: 200 },
+      { x: 0, y: 0, w: 800, h: 600 },
+    ];
+    expect(windowAt(wins, { x: 150, y: 150 })).toEqual(wins[0]);
+    expect(windowAt(wins, { x: 500, y: 500 })).toEqual(wins[1]);
+    expect(windowAt(wins, { x: 900, y: 700 })).toBeNull();
+    expect(windowAt([], { x: 1, y: 1 })).toBeNull();
   });
 });
