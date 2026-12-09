@@ -295,6 +295,10 @@
   font-weight: 600;
   animation: sh-rise-in var(--dur) var(--ease-out);
 }
+/* Light custom background (dark ink): the light red is unreadable on it. */
+[data-custom-bg="true"][data-ink="dark"] .sh-error {
+  color: #b3261e;
+}
 
 /* Drag-over: the whole shelf becomes a lit drop well. */
 .sh-overlay {

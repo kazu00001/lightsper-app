@@ -36,6 +36,9 @@ interface Props {
   onAction: (action: RowAction, item: ClipRow) => void;
   /** 1..9 when quick paste with numbers is on and Ctrl+N pastes this row. */
   quickKey?: number;
+  /** True on every row while quick paste is on, so rows past the ninth keep
+   *  an empty key slot and the right-hand column does not shift. */
+  quickSlot?: boolean;
 }
 
 function Tile({ item }: { item: ClipRow }) {
@@ -101,7 +104,7 @@ function stop(e: MouseEvent) {
   e.stopPropagation();
 }
 
-function RowImpl({ item, index, selected, armed, fullText, now, onHover, onAction, quickKey }: Props) {
+function RowImpl({ item, index, selected, armed, fullText, now, onHover, onAction, quickKey, quickSlot }: Props) {
   const down = useRef<{ x: number; y: number } | null>(null);
   const dragged = useRef(false);
   const isText = item.kind === "text" || item.kind === "link";
@@ -209,9 +212,9 @@ function RowImpl({ item, index, selected, armed, fullText, now, onHover, onActio
       )}
       {/* Last, so the numbers stay in one column while hover moves the
           selection (the action keys open to their left). */}
-      {quickKey !== undefined && (
+      {(quickSlot || quickKey !== undefined) && (
         <span className="cb-row__key" aria-hidden>
-          <kbd>{quickKey}</kbd>
+          {quickKey !== undefined && <kbd>{quickKey}</kbd>}
         </span>
       )}
     </div>

@@ -82,18 +82,22 @@ export function rowShortcut(e: { key: string; ctrlKey: boolean; metaKey?: boolea
 /** Rows reachable with Ctrl+1..Ctrl+9 (optional "quick paste with numbers"). */
 export const QUICK_PASTE_ROWS = 9;
 
-/** Ctrl+1..Ctrl+9 (top row or numpad) → row index 0..8 of the shown list,
+/** Ctrl+1..Ctrl+9 (top row, or numpad with NumLock on) → row index 0..8 of the shown list,
  *  only while the optional quick paste is on. Matched by physical key so it
  *  works on any layout; AltGr (Ctrl+Alt) is left alone because it types
  *  symbols such as "@" and "#" on Spanish keyboards. Auto-repeat is ignored
  *  so holding the keys pastes once. */
 export function quickPasteSlot(
-  e: { code: string; ctrlKey: boolean; metaKey?: boolean; altKey?: boolean; shiftKey: boolean; repeat?: boolean },
+  e: { code: string; key?: string; ctrlKey: boolean; metaKey?: boolean; altKey?: boolean; shiftKey: boolean; repeat?: boolean },
   enabled: boolean,
 ): number | null {
   if (!enabled || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.repeat) return null;
   const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
-  return m ? Number(m[1]) - 1 : null;
+  if (!m) return null;
+  // With NumLock off the numpad sends End, ArrowDown, PageDown...: those keep
+  // moving the selection instead of pasting.
+  if (e.code.startsWith("Numpad") && e.key !== undefined && e.key !== m[1]) return null;
+  return Number(m[1]) - 1;
 }
 
 /** Delay before a search runs: typing waits briefly, clearing does not. */

@@ -69,7 +69,7 @@ describe("row shortcuts", () => {
 });
 
 describe("quick paste with numbers", () => {
-  const k = (code: string, mods: { ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean; metaKey?: boolean; repeat?: boolean } = {}) => ({
+  const k = (code: string, mods: { key?: string; ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean; metaKey?: boolean; repeat?: boolean } = {}) => ({
     code,
     ctrlKey: true,
     altKey: false,
@@ -100,5 +100,15 @@ describe("quick paste with numbers", () => {
     expect(quickPasteSlot(k("Numpad0"), true)).toBeNull();
     expect(quickPasteSlot(k("KeyC"), true)).toBeNull();
     expect(quickPasteSlot(k("Digit1", { repeat: true }), true)).toBeNull();
+  });
+
+  it("leaves numpad navigation alone when NumLock is off (ArrowDown, PageDown...)", () => {
+    expect(quickPasteSlot(k("Numpad2", { key: "ArrowDown" }), true)).toBeNull();
+    expect(quickPasteSlot(k("Numpad3", { key: "PageDown" }), true)).toBeNull();
+    expect(quickPasteSlot(k("Numpad7", { key: "Home" }), true)).toBeNull();
+    // NumLock on: the numpad types the digit and pastes.
+    expect(quickPasteSlot(k("Numpad2", { key: "2" }), true)).toBe(1);
+    // Top-row keys match by position whatever they type (AZERTY "é" on Digit2).
+    expect(quickPasteSlot(k("Digit2", { key: "é" }), true)).toBe(1);
   });
 });

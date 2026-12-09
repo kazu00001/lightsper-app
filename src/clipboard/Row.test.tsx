@@ -25,7 +25,7 @@ function row(p: Partial<ClipRow>): ClipRow {
   };
 }
 
-function render(item: ClipRow, extra: { quickKey?: number; selected?: boolean } = {}): HTMLElement {
+function render(item: ClipRow, extra: { quickKey?: number; quickSlot?: boolean; selected?: boolean } = {}): HTMLElement {
   const host = document.createElement("div");
   host.innerHTML = renderToStaticMarkup(
     <Row
@@ -38,6 +38,7 @@ function render(item: ClipRow, extra: { quickKey?: number; selected?: boolean } 
       onHover={() => {}}
       onAction={() => {}}
       quickKey={extra.quickKey}
+      quickSlot={extra.quickSlot}
     />,
   );
   return host.firstElementChild as HTMLElement;
@@ -73,6 +74,14 @@ describe("Row quick paste number", () => {
     const el = render(row({}), { quickKey: 3 });
     expect(el.querySelector(".cb-row__key")!.textContent).toBe("3");
     expect(el.getAttribute("aria-keyshortcuts")).toBe("Control+3");
+  });
+
+  it("keeps an empty key slot past the ninth row so the right column stays put", () => {
+    const el = render(row({}), { quickSlot: true });
+    const slot = el.querySelector(".cb-row__key");
+    expect(slot).not.toBeNull();
+    expect(slot!.querySelector("kbd")).toBeNull();
+    expect(el.hasAttribute("aria-keyshortcuts")).toBe(false);
   });
 
   it("keeps the number while the row is selected", () => {

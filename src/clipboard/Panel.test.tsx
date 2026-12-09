@@ -206,8 +206,28 @@ describe("Panel quick paste with numbers", () => {
     await mount();
     const rows = Array.from(host.querySelectorAll<HTMLElement>(".cb-row"));
     expect(rows.length).toBe(12);
-    const keys = rows.map((r) => r.querySelector(".cb-row__key")?.textContent ?? null);
+    const keys = rows.map((r) => r.querySelector(".cb-row__key kbd")?.textContent ?? null);
     expect(keys).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", null, null, null]);
+    // Rows past the ninth keep an empty slot so the right column stays put.
+    expect(rows.every((r) => r.querySelector(".cb-row__key") !== null)).toBe(true);
+  });
+
+  it("on: the footer says the numbers need Ctrl; off: the hint is not there", async () => {
+    state.items = twelve();
+    await mount();
+    expect(host.querySelector(".cb-hints")!.textContent).not.toContain("Ctrl 1–9");
+    state.quickPaste = true;
+    const { Panel } = await import("./Panel");
+    await act(async () => root.render(<Panel />));
+    expect(host.querySelector(".cb-hints")!.textContent).toContain("Ctrl 1–9 pegar");
+  });
+
+  it("on: Ctrl+numpad arrows with NumLock off do not paste", async () => {
+    state.quickPaste = true;
+    state.items = twelve();
+    await mount();
+    pressCtrl(2, { code: "Numpad2", key: "ArrowDown" });
+    expect(state.pasted).toEqual([]);
   });
 
   it("on: numbers follow the visible list after a search", async () => {
@@ -238,7 +258,7 @@ describe("Panel quick paste with numbers", () => {
     state.quickPaste = true;
     const { Panel } = await import("./Panel");
     await act(async () => root.render(<Panel />));
-    expect(host.querySelectorAll(".cb-row__key").length).toBe(9);
+    expect(host.querySelectorAll(".cb-row__key kbd").length).toBe(9);
     pressCtrl(2);
     expect(state.pasted).toEqual(["id2"]);
   });
