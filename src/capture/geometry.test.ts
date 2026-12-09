@@ -144,6 +144,21 @@ describe("fitImage", () => {
     expect(f.frame.x).toBe(50);
     expect(f.scale).toBeCloseTo(4000 / 900, 6);
   });
+  it("keeps one image pixel per device pixel at a fractional scale", () => {
+    // 1000 px at 175 %: 571.43 CSS px; rounding to 571 would paint 999 device px.
+    const f = fitImage({ w: 1000, h: 600 }, { w: 1097, h: 617 }, 1.75, { x: 48, top: 64, bottom: 96 });
+    expect(f.frame.w * 1.75).toBeCloseTo(1000, 6);
+    expect(f.frame.h * 1.75).toBeCloseTo(600, 6);
+    expect(f.scale).toBeCloseTo(1.75, 6);
+    // The origin sits on a device pixel.
+    expect(f.frame.x * 1.75).toBeCloseTo(Math.round(f.frame.x * 1.75), 6);
+    expect(f.frame.y * 1.75).toBeCloseTo(Math.round(f.frame.y * 1.75), 6);
+  });
+  it("snaps a scaled-down image to device pixels at a fractional scale", () => {
+    const f = fitImage({ w: 4000, h: 2000 }, { w: 1097, h: 617 }, 1.25, { x: 48, top: 64, bottom: 96 });
+    for (const v of [f.frame.x, f.frame.y, f.frame.w, f.frame.h]) expect(v * 1.25).toBeCloseTo(Math.round(v * 1.25), 6);
+    expect(f.frame.w).toBeLessThanOrEqual(1097 - 96);
+  });
 });
 
 describe("selection geometry", () => {
