@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import { memo, useEffect, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { IconButton } from "../shared/ui";
+import type { TipAlign } from "./geometry";
 import type { ShapeKind } from "./shapes";
 
 export type Tool = "pointer" | "pen" | "highlighter" | "line" | "arrow" | "shapes" | "text" | "blur";
@@ -151,6 +152,8 @@ export interface ToolsBarProps {
   canClear: boolean;
   moved: boolean;
   tipSide: TipSide;
+  /** Horizontal bar near a screen edge: its outer tooltips anchor to it. */
+  tipAlign?: TipAlign;
   /** Popovers open toward this side of the bar. */
   popSide: TipSide;
   /** Changes when the user clicks outside: closes popovers. */
@@ -200,6 +203,7 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
       role="toolbar"
       aria-label="Herramientas"
       aria-orientation={p.orientation}
+      data-tip-align={p.tipAlign}
     >
       <div className="cap-grip" onPointerDown={p.onGripDown} data-tip="Arrastrá para mover" data-tip-side={s}>
         {vertical ? <GripHorizontal size={14} /> : <GripVertical size={14} />}
@@ -345,6 +349,8 @@ export interface ActionsBarProps {
   moved: boolean;
   busy: boolean;
   tipSide: TipSide;
+  /** Near a screen edge, the outer tooltips anchor to it. */
+  tipAlign?: TipAlign;
   onCopy: () => void;
   onSave: () => void;
   onPrint: () => void;
@@ -357,7 +363,13 @@ export interface ActionsBarProps {
 export const ActionsBar = memo(function ActionsBar(p: ActionsBarProps) {
   const s = p.tipSide;
   return (
-    <div className="cap-bar cap-actions is-horizontal" role="toolbar" aria-label="Acciones" aria-busy={p.busy || undefined}>
+    <div
+      className="cap-bar cap-actions is-horizontal"
+      role="toolbar"
+      aria-label="Acciones"
+      aria-busy={p.busy || undefined}
+      data-tip-align={p.tipAlign}
+    >
       <div className="cap-grip" onPointerDown={p.onGripDown} data-tip="Arrastrá para mover" data-tip-side={s}>
         <GripVertical size={14} />
       </div>

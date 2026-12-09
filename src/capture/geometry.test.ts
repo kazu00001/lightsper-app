@@ -9,6 +9,7 @@ import {
   normRect,
   resizeRect,
   sizeLabelPos,
+  tipAlign,
   toImagePx,
   type Rect,
   type Size,
@@ -218,5 +219,19 @@ describe("screenFrame", () => {
   it("stretches to the window when the image does not match this monitor", () => {
     // e.g. the monitor's scale changed after the screen was frozen.
     expect(screenFrame({ w: 3840, h: 2160 }, { w: 1920, h: 1080 }, 1)).toEqual({ frame: { x: 0, y: 0, w: 1920, h: 1080 }, scale: 2 });
+  });
+});
+
+describe("tipAlign", () => {
+  const BAR = { w: 220, h: 44 };
+  it("anchors the end tooltips of a bar near the right edge", () => {
+    expect(tipAlign({ x: SCREEN.w - 8 - BAR.w, y: 500 }, BAR, SCREEN)).toBe("end");
+  });
+  it("anchors the start tooltips of a bar near the left edge", () => {
+    expect(tipAlign({ x: 8, y: 500 }, BAR, SCREEN)).toBe("start");
+  });
+  it("keeps centered tooltips away from the edges or before the bar is placed", () => {
+    expect(tipAlign({ x: 800, y: 500 }, BAR, SCREEN)).toBeUndefined();
+    expect(tipAlign(undefined, BAR, SCREEN)).toBeUndefined();
   });
 });

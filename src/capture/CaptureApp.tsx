@@ -31,6 +31,7 @@ import {
   rectContains,
   resizeRect,
   sizeLabelPos,
+  tipAlign,
   toImagePx,
   type Handle,
   type Point,
@@ -816,6 +817,8 @@ export function CaptureApp() {
   const toolsTip: TipSide =
     orientation === "vertical" ? ((toolsPos?.x ?? 0) > viewport.w / 2 ? "left" : "right") : (toolsPos?.y ?? 0) > viewport.h / 2 ? "top" : "bottom";
   const actionsTip: TipSide = (actionsPos?.y ?? 0) > viewport.h / 2 ? "top" : "bottom";
+  const toolsTipAlign = orientation === "horizontal" ? tipAlign(toolsPos, barSizes.tools, viewport) : undefined;
+  const actionsTipAlign = tipAlign(actionsPos, barSizes.actions, viewport);
 
   const toggleOrientation = useCallback(() => {
     const next = orientation === "vertical" ? "horizontal" : "vertical";
@@ -976,6 +979,7 @@ export function CaptureApp() {
               canClear={anns.length > 0}
               moved={toolsMoved}
               tipSide={toolsTip}
+              tipAlign={toolsTipAlign}
               popSide={toolsTip}
               outsideTick={outsideTick}
               onTool={setTool}
@@ -1002,6 +1006,7 @@ export function CaptureApp() {
               moved={actionsMoved}
               busy={busy}
               tipSide={actionsTip}
+              tipAlign={actionsTipAlign}
               onCopy={copy}
               onSave={save}
               onPrint={print}

@@ -629,6 +629,20 @@
   left: 50%;
   transform: translateX(-50%);
 }
+/* A horizontal bar near a screen edge: the outer keys anchor their tooltips
+   to that edge instead of centering them, so .cap-root does not cut them
+   off. The slide-in uses `translate`, so it is unchanged. */
+.cap-bar[data-tip-align="end"] > :nth-last-child(-n + 3)[data-tip-side="top"]::after,
+.cap-bar[data-tip-align="end"] > :nth-last-child(-n + 3)[data-tip-side="bottom"]::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.cap-bar[data-tip-align="start"] > :nth-child(-n + 2)[data-tip-side="top"]::after,
+.cap-bar[data-tip-align="start"] > :nth-child(-n + 2)[data-tip-side="bottom"]::after {
+  left: 0;
+  transform: none;
+}
 
 @keyframes cap-in {
   from {

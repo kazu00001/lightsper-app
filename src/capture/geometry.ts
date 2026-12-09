@@ -225,6 +225,20 @@ export function dockToolbars(
   return { tools, actions };
 }
 
+export type TipAlign = "start" | "end";
+
+/**
+ * A horizontal bar within `edge` px of a screen side: its outer keys anchor
+ * their tooltips to that side instead of centering them on the key, so the
+ * overlay's edge does not cut them off.
+ */
+export function tipAlign(pos: Point | undefined, size: Size, screen: Size, edge = 120): TipAlign | undefined {
+  if (!pos) return undefined;
+  if (pos.x + size.w > screen.w - edge) return "end";
+  if (pos.x < edge) return "start";
+  return undefined;
+}
+
 /** Clamp a free (dragged) bar inside the screen. */
 export function clampBar(p: Point, size: Size, screen: Size, margin = 8): Point {
   return { x: clamp(p.x, margin, screen.w - margin - size.w), y: clamp(p.y, margin, screen.h - margin - size.h) };
