@@ -12,6 +12,8 @@ import { addPoint, paint, startShape, undo, type Shape, type Tool } from "./draw
 import { dragRect, MIN_AREA, toCss, toPhysical, type Handle } from "./geometry";
 
 const HANDLES: Exclude<Handle, "move">[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
+/** CSS px the size readout needs above the area (20 px gap + its height). */
+const SIZE_ROOM = 46;
 
 interface Drag {
   handle: Handle;
@@ -170,8 +172,10 @@ export function Frame() {
           {HANDLES.map((h) => (
             <span key={h} className={`rf-grip rf-grip--${h}`} {...grip(h)} />
           ))}
+          {/* Above the area: the recording bar sits below it, where the frame
+              leaves a hole. Below only at the top of the screen. */}
           {local && (
-            <span className="rf-size">
+            <span className={`rf-size ${area.y < SIZE_ROOM ? "rf-size--below" : ""}`}>
               {Math.round(local.w * px)} × {Math.round(local.h * px)}
             </span>
           )}
