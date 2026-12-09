@@ -111,10 +111,6 @@ export function sizeLabelPos(sel: Rect, label: Size, screen: Size, gap = 6): Poi
 }
 
 /**
- * Editor layout: draw `image` (physical px) centered in the free area of the
- * viewport, never larger than one image pixel per device pixel.
- */
-/**
  * Where the frozen screen goes in the overlay. The window's CSS size is
  * rounded to whole px, so stretching the image over it resamples every pixel
  * when the zoom is fractional (e.g. Windows text size 110 %): blurry. Sized
@@ -130,6 +126,10 @@ export function screenFrame(image: Size, viewport: Size, dpr: number): { frame: 
   return { frame: { x: 0, y: 0, w: viewport.w, h: viewport.h }, scale: image.w / Math.max(1, viewport.w) };
 }
 
+/**
+ * Editor layout: draw `image` (physical px) centered in the free area of the
+ * viewport, never larger than one image pixel per device pixel.
+ */
 export function fitImage(
   image: Size,
   viewport: Size,
@@ -141,10 +141,13 @@ export function fitImage(
   const availW = Math.max(1, viewport.w - 2 * pad.x);
   const availH = Math.max(1, viewport.h - pad.top - pad.bottom);
   const fit = Math.min(1, availW / cssW, availH / cssH);
-  const w = Math.max(1, Math.round(cssW * fit));
-  const h = Math.max(1, Math.round(cssH * fit));
-  const x = Math.round(pad.x + (availW - w) / 2);
-  const y = Math.round(pad.top + (availH - h) / 2);
+  // Snap to device pixels, not CSS px: at a fractional scale a whole-CSS-px
+  // size can land one device px off the image and resample all of it.
+  const snap = (v: number) => Math.round(v * dpr) / dpr;
+  const w = fit === 1 ? cssW : Math.max(1, snap(cssW * fit));
+  const h = fit === 1 ? cssH : Math.max(1, snap(cssH * fit));
+  const x = snap(pad.x + (availW - w) / 2);
+  const y = snap(pad.top + (availH - h) / 2);
   return { frame: { x, y, w, h }, scale: image.w / w };
 }
 
