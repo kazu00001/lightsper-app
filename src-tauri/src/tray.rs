@@ -5,12 +5,17 @@
 
 use once_cell::sync::OnceCell;
 use parking_lot::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use tauri::image::Image;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 
+use crate::error::{AppError, AppResult};
 use crate::platform::{self, Rect};
+use crate::settings::{self, CaptureSettings};
 use crate::status::Status;
+use crate::toast;
 use crate::winmgr::{self, WinOpts};
 
 pub const LABEL: &str = "tray";
@@ -170,6 +175,55 @@ pub fn on_status(_app: &AppHandle, s: &Status) {
     let _ = tray.set_tooltip(Some(tip));
 }
 
+// ------------------------------------------- optional: delayed capture (S9) --
+
+/// A countdown is running: another request is ignored until it ends.
+static COUNTING: AtomicBool = AtomicBool::new(false);
+
+/// The countdown steps (seconds left) for the delayed capture, `None` while
+/// it is off.
+fn delay_steps(c: &CaptureSettings) -> Option<Vec<u32>> {
+    c.delayed_capture.then(|| (1..=c.delay_secs.clamp(1, 10)).rev().collect())
+}
+
+fn countdown_text(left: u32) -> String {
+    format!("Captura en {left}…")
+}
+
+/// "Captura con espera": a toast counts the seconds down, then the capture
+/// opens as from its hotkey. Ok(false) when a countdown is already running.
+pub fn start_delayed_capture(app: &AppHandle) -> AppResult<bool> {
+    let Some(steps) = delay_steps(&settings::get(app).capture) else {
+        return Err(AppError::new("feature_off", "Activá «Captura con espera» en Configuración › Funciones opcionales."));
+    };
+    hide_menu(app);
+    if COUNTING.swap(true, Ordering::SeqCst) {
+        return Ok(false);
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut toast_id = None;
+        let mut turned_off = false;
+        for left in steps {
+            // Turned off during the wait: stop without capturing.
+            if !settings::get(&app).capture.delayed_capture {
+                turned_off = true;
+                break;
+            }
+            toast_id = toast::countdown(&app, toast_id, &countdown_text(left));
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        if let Some(id) = toast_id {
+            toast::clear(&app, id);
+        }
+        COUNTING.store(false, Ordering::SeqCst);
+        if !turned_off {
+            crate::capture::start(&app, crate::capture::CaptureMode::Image);
+        }
+    });
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,5 +236,23 @@ mod tests {
         assert!(!is_second_click(None, t0, w));
         assert!(is_second_click(Some(t0), t0 + Duration::from_millis(120), w));
         assert!(!is_second_click(Some(t0), t0 + Duration::from_millis(600), w));
+    }
+
+    /// S0: the delayed capture does nothing while it is off (the default).
+    #[test]
+    fn the_delayed_capture_is_off_by_default() {
+        assert_eq!(delay_steps(&crate::settings::CaptureSettings::default()), None);
+    }
+
+    /// S9: it counts down from the chosen wait (1 ..= 10 s), one step a second.
+    #[test]
+    fn the_delayed_capture_counts_down_from_the_chosen_wait() {
+        let mut c = crate::settings::CaptureSettings { delayed_capture: true, ..Default::default() };
+        assert_eq!(delay_steps(&c), Some(vec![3, 2, 1]));
+        c.delay_secs = 0;
+        assert_eq!(delay_steps(&c), Some(vec![1]));
+        c.delay_secs = 60;
+        assert_eq!(delay_steps(&c).map(|s| (s.len(), s[0])), Some((10, 10)));
+        assert_eq!(countdown_text(3), "Captura en 3…");
     }
 }

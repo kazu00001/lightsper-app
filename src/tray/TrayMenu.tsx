@@ -2,7 +2,19 @@
 // renders from state it already holds (status, update, version) and never
 // waits on an RPC when it opens (S0: tray click → menu visible ≤ 60 ms).
 
-import { ClipboardList, Download, FileAudio, Mic, Power, RefreshCw, Settings as SettingsIcon, Camera, Check, CircleAlert } from "lucide-react";
+import {
+  ClipboardList,
+  Download,
+  FileAudio,
+  Mic,
+  Power,
+  RefreshCw,
+  Settings as SettingsIcon,
+  Camera,
+  Check,
+  CircleAlert,
+  Timer,
+} from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { app, capture, clipboard, dictation, recording, updates } from "../shared/api";
 import { useSettings } from "../shared/bootstrap";
@@ -10,6 +22,7 @@ import { on, onSelf, type RpcError } from "../shared/rpc";
 import type { AppStatus, UpdateState } from "../shared/types";
 import { CinemaCamera, Keycaps, Logo, Spinner, StatusPill } from "../shared/ui";
 import { useBackgroundAccess } from "../settings/background";
+import { trayExtras } from "./extrasApi";
 import { keyToNav, moveFocus } from "./menuNav";
 
 const IDLE: AppStatus = { dictation: "idle", video: false, replay: false, label: "ready" };
@@ -103,6 +116,9 @@ export function TrayMenu() {
     return () => ro.disconnect();
   }, []);
 
+  // Optional entries (S0: off by default, and nothing runs for them while off).
+  const delayOn = settings.capture.delayedCapture;
+
   useEffect(() => () => window.clearTimeout(noteTimer.current), []);
 
   const flash = useCallback((n: CheckNote) => {
@@ -156,6 +172,7 @@ export function TrayMenu() {
     { id: "record", enabled: true, run: hideThen(() => recording.toggle()) },
     { id: "capture", enabled: true, run: hideThen(() => capture.start("image")) },
     { id: "clipboard", enabled: true, run: hideThen(() => clipboard.togglePanel()) },
+    ...(delayOn ? [{ id: "delayedCapture", enabled: true, run: hideThen(() => trayExtras.startDelayedCapture()) }] : []),
     { id: "transcribe", enabled: true, run: hideThen(() => dictation.openTranscribeFile()) },
     { id: "settings", enabled: true, run: () => void app.openSettings().catch(reportError) },
     { id: "update", enabled: !checking, run: updateAction },
@@ -232,6 +249,14 @@ export function TrayMenu() {
 
       <div className="tray__list">
         <Row {...bind("clipboard")} icon={<ClipboardList size={17} />} label="Portapapeles" aside={<Keycaps accel={hk.clipboard} size="s" muted />} />
+        {delayOn && (
+          <Row
+            {...bind("delayedCapture")}
+            icon={<Timer size={17} />}
+            label="Captura con espera"
+            aside={<span className="tray-row__aside">{settings.capture.delaySecs} s</span>}
+          />
+        )}
         <Row {...bind("transcribe")} icon={<FileAudio size={17} />} label="Transcribir archivo…" />
         <Row {...bind("settings")} icon={<SettingsIcon size={17} />} label="Configuración" />
         <UpdateRow bind={bind("update")} update={update} checking={checking} note={note} />

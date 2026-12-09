@@ -56,4 +56,19 @@ describe("toast page", () => {
     expect(span.textContent).toBe(text);
     expect(span.hasAttribute("title")).toBe(false);
   });
+
+  // S9: the delayed capture counts down in one pill (one id, the text changes
+  // each second), then clears it at once so it is gone before the capture.
+  it("updates a countdown in place and clears it at once at the end", async () => {
+    const { Toast } = await import("./Toast");
+    await act(async () => root.render(<Toast />));
+    const show = (payload: unknown) => act(async () => handlers.get("toast:show")!({ payload }));
+    await show({ id: 7, text: "Captura en 2…", kind: "info", durationMs: 1600 });
+    const pill = host.querySelector(".toast")!;
+    await show({ id: 7, text: "Captura en 1…", kind: "info", durationMs: 1600 });
+    expect(host.querySelector(".toast")).toBe(pill);
+    expect(pill.textContent).toBe("Captura en 1…");
+    await show({ id: 7, text: "", kind: "info", durationMs: 0 });
+    expect(host.querySelector(".toast")).toBeNull();
+  });
 });
