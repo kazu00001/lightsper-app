@@ -1,6 +1,6 @@
 [package]
 name = "captiontool"
-version = "0.1.6"
+version = "0.1.7"
 description = "CaptionTool — dictation, captures, screen recording and clipboard history"
 edition = "2021"
 license = "MIT"
