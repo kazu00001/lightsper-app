@@ -32,6 +32,7 @@ use crate::error::{args, ok, AppError, AppResult};
 use crate::platform::{self, Bitmap, MonitorInfo, Rect};
 use crate::rpc::ProtoResponse;
 
+pub(crate) mod files;
 mod frame;
 mod output;
 mod overlay;
@@ -113,17 +114,41 @@ fn with_session<T>(gen: u64, f: impl FnOnce(&mut Session) -> AppResult<T>) -> Ap
     }
 }
 
-/// Monitors, re-read only when the virtual desktop changed (cheap check).
-fn monitors_cached() -> Vec<MonitorInfo> {
-    let vs = platform::virtual_screen();
-    if let Some((r, m)) = MONITORS.lock().as_ref() {
-        if *r == vs && !m.is_empty() {
-            return m.clone();
+/// Monitors, compared by their actual rects/DPI on every call (C6): a total
+/// desktop rect that stays the same can still hide a swapped or re-arranged
+/// monitor. Overlays of monitors that are gone are destroyed.
+fn monitors_cached(app: &AppHandle) -> Vec<MonitorInfo> {
+    let fresh = platform::monitors();
+    if let Some((_, old)) = MONITORS.lock().as_ref() {
+        if !old.is_empty() && !frame::monitors_changed(old, &fresh) {
+            return old.clone();
         }
     }
-    let m = platform::monitors();
-    *MONITORS.lock() = Some((vs, m.clone()));
-    m
+    store_monitors(app, fresh.clone());
+    fresh
+}
+
+/// Remember `fresh` and destroy the overlays of monitors that disappeared.
+/// Nothing changes while a session is on screen (it still uses them).
+fn store_monitors(app: &AppHandle, fresh: Vec<MonitorInfo>) {
+    if ACTIVE.load(Ordering::SeqCst) {
+        return;
+    }
+    let gone = {
+        let mut g = MONITORS.lock();
+        let gone = g.as_ref().map(|(_, old)| frame::gone_monitors(old, &fresh)).unwrap_or_default();
+        *g = Some((platform::virtual_screen(), fresh));
+        gone
+    };
+    for i in gone {
+        if let Some(w) = overlay::get(app, i) {
+            log::info!("capture: monitor {i} is gone, destroying its overlay");
+            let _ = w.destroy();
+        }
+        if let Some(shown) = SHOWN.lock().as_mut() {
+            shown.remove(&overlay::label(i));
+        }
+    }
 }
 
 /// After a session: refresh names/DPI in the background and prewarm
@@ -133,10 +158,10 @@ fn refresh_monitors_soon(app: &AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(400));
         let m = platform::monitors();
-        *MONITORS.lock() = Some((platform::virtual_screen(), m.clone()));
         if ACTIVE.load(Ordering::SeqCst) {
             return;
         }
+        store_monitors(&app, m.clone());
         for mon in &m {
             if overlay::get(&app, mon.index).is_none() {
                 overlay::ensure(&app, mon);
@@ -148,14 +173,23 @@ fn refresh_monitors_soon(app: &AppHandle) {
 // ------------------------------------------------------------ public API ----
 
 /// Create tables, load state. Called once in setup.
-pub fn init(_app: &AppHandle) -> anyhow::Result<()> {
+pub fn init(app: &AppHandle) -> anyhow::Result<()> {
+    // Housekeeping off the startup path: leftover print files (C3), copied
+    // captures past their retention and orphan files (C2).
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(20));
+        let n = files::sweep_print_temp(&crate::paths::temp_dir(&app), std::time::SystemTime::now(), files::PRINT_TEMP_MAX_AGE);
+        let (expired, orphans) = crate::media_history::enforce_retention(&app);
+        log::info!("capture housekeeping: {n} print files, {expired} expired captures, {orphans} orphan files removed");
+    });
     Ok(())
 }
 
 /// Create the hidden overlay windows (one per monitor) so the first capture is instant.
 pub fn prewarm(app: &AppHandle) {
     let t = Instant::now();
-    let mons = monitors_cached();
+    let mons = monitors_cached(app);
     for m in &mons {
         overlay::ensure(app, m);
     }
@@ -171,7 +205,7 @@ pub fn start(app: &AppHandle, mode: CaptureMode) {
     }
     let t0 = Instant::now();
     let prev = platform::foreground_window();
-    let mons = monitors_cached();
+    let mons = monitors_cached(app);
     if mons.is_empty() {
         crate::toast::error(app, "No se encontró ninguna pantalla. Probá de nuevo.");
         return;
@@ -215,6 +249,18 @@ pub fn open_image_editor(app: &AppHandle, path: PathBuf) {
     std::thread::spawn(move || {
         let t0 = Instant::now();
         let prev = platform::foreground_window();
+        // Refuse huge images before decoding them: a 50 MP photo needs ~1 GB (C7).
+        if let Ok((w, h)) = image::ImageReader::open(&path)
+            .and_then(|r| r.with_guessed_format())
+            .map_err(|e| e.to_string())
+            .and_then(|r| r.into_dimensions().map_err(|e| e.to_string()))
+        {
+            if let Some(msg) = frame::editor_size_error(w, h) {
+                log::warn!("capture editor: {} is {w}x{h}, over the limit", path.display());
+                crate::toast::error(&app, &msg);
+                return;
+            }
+        }
         let img = match image::open(&path) {
             Ok(i) => i.to_rgba8(),
             Err(e) => {
@@ -225,7 +271,7 @@ pub fn open_image_editor(app: &AppHandle, path: PathBuf) {
         };
         let bmp = Bitmap::from_rgba(img.width(), img.height(), img.as_raw());
         let (cx, cy) = platform::cursor_pos();
-        let mons = monitors_cached();
+        let mons = monitors_cached(&app);
         let Some(m) = mons.iter().find(|m| m.rect.contains(cx, cy)).or_else(|| mons.first()).cloned() else {
             return;
         };
@@ -331,19 +377,36 @@ fn open_session(
     DISMISSED.store(false, Ordering::SeqCst);
     let mut focus_window = None;
     let mut hwnds = Vec::new();
+    let (mut t_ensure, mut t_emit, mut t_place, mut t_show) = (0.0, 0.0, 0.0, 0.0);
+    let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let t_loop = Instant::now();
     for (m, payload) in targets {
+        let t = Instant::now();
         let Some(w) = overlay::ensure(app, &m) else { continue };
+        t_ensure += ms(t);
+        let t = Instant::now();
         let _ = app.emit_to(overlay::label(m.index).as_str(), EV_BEGIN, payload);
+        t_emit += ms(t);
+        let t = Instant::now();
         overlay::place(&w, m.rect);
+        t_place += ms(t);
+        let t = Instant::now();
         platform::show_no_activate(&w);
+        t_show += ms(t);
         hwnds.push(platform::hwnd_of(&w));
         if m.index == focus {
             focus_window = Some(w);
         }
     }
+    let t = Instant::now();
     if let Some(w) = focus_window {
         platform::show_and_focus(&w);
     }
+    log::info!(
+        "latency: capture overlays ensure {t_ensure:.1} emit {t_emit:.1} place {t_place:.1} show {t_show:.1} focus {:.1} (loop {:.1}ms)",
+        ms(t),
+        ms(t_loop)
+    );
     log::info!("latency: capture hotkey->shown {:.1}ms ({kind:?})", started.elapsed().as_secs_f64() * 1000.0);
     install_escape_guard(app, gen, hwnds);
 }
@@ -597,6 +660,17 @@ pub async fn rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
                 let _ =
                     app.emit_to(overlay::label(i).as_str(), EV_CLAIM, json!({ "gen": a.gen, "monitor": a.monitor }));
             }
+            ok(true)
+        }
+        // Failures seen by the overlay page, so they reach the log file (C9).
+        "pageError" => {
+            #[derive(Deserialize)]
+            struct A {
+                context: String,
+                message: String,
+            }
+            let a: A = args(a)?;
+            log::warn!("capture page [{}]: {}", a.context.chars().take(40).collect::<String>(), a.message.chars().take(500).collect::<String>());
             ok(true)
         }
         "cancel" => {

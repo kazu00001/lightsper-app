@@ -198,7 +198,7 @@ function pixelate(ctx: CanvasRenderingContext2D, box: Rect, src: ImageSource) {
   if (!src.img || box.w < 1 || box.h < 1) return;
   const s = toImagePx(box, src.frame, src.scale);
   if (s.w < 1 || s.h < 1) return;
-  const block = Math.max(6, Math.round(9 * src.scale));
+  const block = blurBlockSize(src.scale);
   const tw = Math.max(1, Math.round(s.w / block));
   const th = Math.max(1, Math.round(s.h / block));
   scratch ??= document.createElement("canvas");
@@ -211,7 +211,31 @@ function pixelate(ctx: CanvasRenderingContext2D, box: Rect, src: ImageSource) {
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(scratch, 0, 0, tw, th, box.x, box.y, box.w, box.h);
+  // Deterministic per-block brightness noise so the block averages cannot be
+  // matched back to glyph shapes.
+  const bw = box.w / tw;
+  const bh = box.h / th;
+  for (let iy = 0; iy < th; iy++) {
+    for (let ix = 0; ix < tw; ix++) {
+      const j = blockJitter(ix, iy);
+      ctx.fillStyle = j >= 0 ? `rgba(255,255,255,${j * 0.16})` : `rgba(0,0,0,${-j * 0.16})`;
+      ctx.fillRect(box.x + ix * bw, box.y + iy * bh, bw + 0.5, bh + 0.5);
+    }
+  }
   ctx.restore();
+}
+
+/** Pixelation block (image px). Large enough that text is not recoverable. */
+export function blurBlockSize(scale: number): number {
+  return Math.max(16, Math.round(18 * scale));
+}
+
+/** Deterministic noise in [-1, 1] for block (ix, iy). */
+export function blockJitter(ix: number, iy: number): number {
+  let h = Math.imul(ix + 1, 374761393) ^ Math.imul(iy + 1, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return ((h >>> 0) % 2001) / 1000 - 1;
 }
 
 function pathPoints(ctx: CanvasRenderingContext2D, pts: Point[], closed: boolean) {
