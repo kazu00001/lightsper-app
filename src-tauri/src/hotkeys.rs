@@ -60,6 +60,11 @@ impl Action {
 /// shortcut id → action, for the currently registered set.
 static REGISTERED: Mutex<Option<HashMap<u32, Action>>> = Mutex::new(None);
 static SUSPENDED: Mutex<bool> = Mutex::new(false);
+/// Serializes (re)registration: the settings watcher, the RPC and startup can
+/// all ask for it, and two runs interleaving would unregister each other's work.
+static REGISTER_LOCK: Mutex<()> = Mutex::new(());
+/// Hotkeys that failed in the last registration, for the `status` RPC.
+static FAILED: Mutex<Vec<FailedHotkey>> = Mutex::new(Vec::new());
 
 // ------------------------------------------------------------ validation ----
 
@@ -150,13 +155,40 @@ pub fn print_screen_owner(h: &Hotkeys) -> Option<Action> {
     Action::ALL.into_iter().find(|a| parse(&a.get(h)).map(|sc| sc.key == Code::PrintScreen && sc.mods.is_empty()).unwrap_or(false))
 }
 
+/// Why a hotkey did not register: another app holds it, or the stored
+/// combination itself is not usable.
+pub fn failure_reason(e: &Invalid) -> &'static str {
+    if e.code == "in_use" {
+        "taken"
+    } else {
+        "invalid"
+    }
+}
+
 /// One toast for the hotkeys that failed to register at startup.
 pub fn startup_notice(errors: &[(Action, Invalid)]) -> Option<String> {
+    let taken = errors.iter().filter(|(_, e)| failure_reason(e) == "taken").count();
     match errors {
         [] => None,
-        [(a, _)] => Some(format!("El atajo de {} no se activó: otra app ya lo usa. Cambialo en Configuración.", a.label())),
-        many => Some(format!("{} atajos no se activaron: otra app ya los usa. Cambialos en Configuración.", many.len())),
+        [(a, e)] if failure_reason(e) == "taken" => {
+            Some(format!("El atajo de {} no se activó: otra app ya lo usa. Cambialo en Configuración.", a.label()))
+        }
+        [(a, _)] => Some(format!("El atajo de {} no es válido y no se activó. Revisalo en Configuración.", a.label())),
+        many if taken == many.len() => Some(format!("{} atajos no se activaron: otra app ya los usa. Cambialos en Configuración.", many.len())),
+        many if taken == 0 => Some(format!("{} atajos guardados no son válidos y no se activaron. Revisalos en Configuración.", many.len())),
+        many => Some(format!("{} atajos no se activaron. Revisalos en Configuración.", many.len())),
     }
+}
+
+/// One entry of the `failed` list returned by the `status` RPC.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FailedHotkey {
+    pub action: Action,
+    pub reason: &'static str,
+}
+
+pub fn failed_list(errors: &[(Action, Invalid)]) -> Vec<FailedHotkey> {
+    errors.iter().map(|(a, e)| FailedHotkey { action: *a, reason: failure_reason(e) }).collect()
 }
 
 fn busy(app: &AppHandle) -> bool {
@@ -197,6 +229,13 @@ pub fn run(app: &AppHandle, action: Action) {
 
 /// (Re)register every hotkey from settings. Returns per-action errors.
 pub fn register_all(app: &AppHandle) -> Vec<(Action, Invalid)> {
+    let _serial = REGISTER_LOCK.lock();
+    let errors = register_all_locked(app);
+    *FAILED.lock() = failed_list(&errors);
+    errors
+}
+
+fn register_all_locked(app: &AppHandle) -> Vec<(Action, Invalid)> {
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
     let mut map = HashMap::new();
@@ -320,8 +359,8 @@ pub async fn rpc(app: &AppHandle, method: &str, a: Value) -> AppResult<Value> {
             let a: SetArgs = args(a)?;
             match full_check(app, a.action, &a.accel) {
                 Ok(accel) => {
+                    // The settings watcher re-registers on the change.
                     settings::update(app, &serde_json::json!({ "hotkeys": { a.action.patch_key(): accel } }))?;
-                    register_all(app);
                     ok(CheckResult { ok: true, accel: Some(accel), error: None })
                 }
                 Err(e) => ok(CheckResult { ok: false, accel: None, error: Some(e) }),
@@ -353,13 +392,13 @@ pub async fn rpc(app: &AppHandle, method: &str, a: Value) -> AppResult<Value> {
                     return Err(AppError::new("duplicate", format!("Impr Pant ya es el atajo de {}. Cambialo primero.", owner.label())));
                 }
             }
+            // The settings watcher re-registers on the change.
             settings::update(app, &serde_json::json!({ "hotkeys": { "printScreenTakeover": a.enabled } }))?;
-            register_all(app);
             ok(true)
         }
         "status" => {
             let errors = REGISTERED.lock().as_ref().map(|m| m.len()).unwrap_or(0);
-            ok(serde_json::json!({ "suspended": *SUSPENDED.lock(), "registered": errors }))
+            ok(serde_json::json!({ "suspended": *SUSPENDED.lock(), "registered": errors, "failed": *FAILED.lock() }))
         }
         _ => Err(AppError::unknown_method("hotkeys", method)),
     }
@@ -398,6 +437,34 @@ mod tests {
             startup_notice(&[(Action::Dictation, e()), (Action::Record, e())]).as_deref(),
             Some("2 atajos no se activaron: otra app ya los usa. Cambialos en Configuración.")
         );
+    }
+
+    #[test]
+    fn startup_notice_does_not_blame_another_app_for_an_invalid_shortcut() {
+        let bad = || invalid("invalid", "Esa combinación no es válida.");
+        let taken = || invalid("in_use", "Otra app ya usa ese atajo.");
+        let one = startup_notice(&[(Action::Capture, bad())]).unwrap();
+        assert!(!one.contains("otra app"), "{one}");
+        assert!(one.contains("captura de imagen") && one.contains("no es válido"));
+        let all_bad = startup_notice(&[(Action::Capture, bad()), (Action::Record, bad())]).unwrap();
+        assert!(!all_bad.contains("otra app"), "{all_bad}");
+        let mixed = startup_notice(&[(Action::Capture, bad()), (Action::Record, taken())]).unwrap();
+        assert!(!mixed.contains("otra app"), "{mixed}");
+        assert!(mixed.starts_with("2 atajos"));
+    }
+
+    #[test]
+    fn failed_list_classifies_taken_and_invalid() {
+        let errs = vec![
+            (Action::Dictation, invalid("in_use", "x")),
+            (Action::Record, invalid("invalid", "y")),
+            (Action::Replay, invalid("needs_modifier", "z")),
+        ];
+        let list = failed_list(&errs);
+        assert_eq!(list.iter().map(|f| f.reason).collect::<Vec<_>>(), ["taken", "invalid", "invalid"]);
+        let json = serde_json::to_value(&list).unwrap();
+        assert_eq!(json[0], serde_json::json!({ "action": "dictation", "reason": "taken" }));
+        assert_eq!(json[1]["action"], "record");
     }
 
     #[test]

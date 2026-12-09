@@ -475,6 +475,7 @@ pub fn set_tool_window<R: Runtime>(w: &WebviewWindow<R>) {
 
 /// Show topmost without activating (dictation folder, toasts, recording bar).
 pub fn show_no_activate<R: Runtime>(w: &WebviewWindow<R>) {
+    webview_shown(w);
     let hwnd = hwnd_of(w);
     if hwnd == 0 {
         let _ = w.show();
@@ -491,6 +492,64 @@ pub fn show_no_activate<R: Runtime>(w: &WebviewWindow<R>) {
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
+    }
+}
+
+// ---------------------------------------------- hidden webview memory ----
+
+/// A webview hidden this long is asked to trim its memory (WebView2
+/// MemoryUsageTargetLevel=Low). Short hides (popups, toasts) never pay the
+/// cost of paging back in.
+const LOW_MEMORY_AFTER: Duration = Duration::from_secs(20);
+
+static MEM_STATE: parking_lot::Mutex<Option<std::collections::HashMap<String, (u64, bool)>>> = parking_lot::Mutex::new(None);
+
+fn set_memory_level<R: Runtime>(w: &WebviewWindow<R>, low: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    };
+    use windows::core::Interface;
+    let _ = w.with_webview(move |pw| unsafe {
+        let Ok(core) = pw.controller().CoreWebView2() else { return };
+        let Ok(core19) = core.cast::<ICoreWebView2_19>() else { return };
+        let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+        let _ = core19.SetMemoryUsageTargetLevel(level);
+    });
+}
+
+/// The window was hidden: lower its webview's memory target if it stays hidden.
+fn webview_hidden<R: Runtime>(w: &WebviewWindow<R>) {
+    let label = w.label().to_string();
+    let gen = {
+        let mut m = MEM_STATE.lock();
+        let e = m.get_or_insert_with(Default::default).entry(label.clone()).or_insert((0, false));
+        e.0 += 1;
+        e.0
+    };
+    let w = w.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(LOW_MEMORY_AFTER);
+        let mut m = MEM_STATE.lock();
+        if let Some(e) = m.get_or_insert_with(Default::default).get_mut(&label) {
+            if e.0 == gen && !e.1 {
+                e.1 = true;
+                drop(m);
+                set_memory_level(&w, true);
+            }
+        }
+    });
+}
+
+/// The window is shown again: back to the normal memory target.
+fn webview_shown<R: Runtime>(w: &WebviewWindow<R>) {
+    let was_low = {
+        let mut m = MEM_STATE.lock();
+        let e = m.get_or_insert_with(Default::default).entry(w.label().to_string()).or_insert((0, false));
+        e.0 += 1;
+        std::mem::replace(&mut e.1, false)
+    };
+    if was_low {
+        set_memory_level(w, false);
     }
 }
 
@@ -567,6 +626,32 @@ pub fn set_run_entry(name: &str, command: &str) -> Result<()> {
     Ok(())
 }
 
+const STARTUP_APPROVED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
+/// Raw Task Manager state (Startup apps) of the HKCU Run entry `name`.
+pub fn startup_approved(name: &str) -> Option<Vec<u8>> {
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_BINARY};
+    let key = wide(STARTUP_APPROVED_KEY);
+    let name = wide(name);
+    let mut buf = [0u8; 64];
+    let mut size = buf.len() as u32;
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(key.as_ptr()),
+            PCWSTR(name.as_ptr()),
+            RRF_RT_REG_BINARY,
+            None,
+            Some(buf.as_mut_ptr() as *mut c_void),
+            Some(&mut size),
+        )
+    };
+    if r != ERROR_SUCCESS {
+        return None;
+    }
+    Some(buf[..size as usize].to_vec())
+}
+
 /// Clip a window to `r`: outside it the window is neither drawn nor clickable.
 /// Unlike `set_ignore_cursor_events`, this never touches tao's window flags,
 /// so it cannot hide a window shown with `show_no_activate`.
@@ -606,6 +691,7 @@ pub fn set_window_region<R: Runtime>(w: &WebviewWindow<R>, r: super::Region) {
 /// Tauri first (keeps its state in sync for a later `show()`), then for real.
 pub fn hide_window<R: Runtime>(w: &WebviewWindow<R>) {
     let _ = w.hide();
+    webview_hidden(w);
     let hwnd = hwnd_of(w);
     if hwnd != 0 {
         unsafe {
@@ -616,6 +702,7 @@ pub fn hide_window<R: Runtime>(w: &WebviewWindow<R>) {
 
 /// Show, raise and focus one of our windows (capture overlay, panels).
 pub fn show_and_focus<R: Runtime>(w: &WebviewWindow<R>) {
+    webview_shown(w);
     let _ = w.show();
     let hwnd = hwnd_of(w);
     if hwnd != 0 {
@@ -713,8 +800,9 @@ pub fn arm_menu_mask_on_release() {
                 unsafe { up.Anonymous.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY };
             }
             send(&[key_input(VK_MASK, false), key_input(VK_MASK, true), up]);
-            // Not from inside the hook: removing a handler takes the lock the hook holds.
-            std::thread::spawn(|| super::kbhook::set_handler("menu-mask", None));
+            // Not from inside the hook: removing a handler takes the lock the hook
+            // holds. A hotkey pressed meanwhile re-arms the mask: keep its handler.
+            std::thread::spawn(|| super::kbhook::remove_handler_unless("menu-mask", || MASK_ARMED.load(Ordering::SeqCst)));
             true
         })),
     );
