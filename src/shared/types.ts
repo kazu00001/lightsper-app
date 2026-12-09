@@ -272,3 +272,10 @@ export interface ShelfItem {
   name: string;
   addedAt: number;
 }
+
+/** Response of `hotkeys.status`. `failed` may be absent (older backends): no failures. */
+export interface HotkeyStatus {
+  suspended: boolean;
+  registered: number;
+  failed?: { action: string; reason: "taken" | "invalid" }[];
+}

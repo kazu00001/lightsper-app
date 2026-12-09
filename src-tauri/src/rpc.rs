@@ -201,6 +201,19 @@ async fn app_rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
             platform::reveal_path(&a.path).map_err(AppError::from)?;
             ok(true)
         }
+        // Errors caught in a window (error boundary, window.onerror) land in the log.
+        "clientLog" => {
+            #[derive(Deserialize)]
+            struct A {
+                level: String,
+                message: String,
+            }
+            let a: A = args(a)?;
+            let msg: String = a.message.chars().take(2000).collect();
+            let level = if a.level == "warn" { log::Level::Warn } else { log::Level::Error };
+            log::log!(level, "window '{}': {msg}", window.label());
+            ok(true)
+        }
         "setAutostart" => {
             #[derive(Deserialize)]
             struct A {
