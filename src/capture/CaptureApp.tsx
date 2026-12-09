@@ -55,6 +55,8 @@ type Drag =
   | { kind: "bar"; which: "tools" | "actions"; offset: Point; size: Size };
 
 const MIN_SEL = 4;
+/** Window detection off (or nothing to offer): one stable empty list. */
+const NO_WINDOWS: Rect[] = [];
 /** Video picker screen height (the 84px row and max-height in capture.css). */
 const MONITOR_SCREEN_H = 84;
 const HANDLE_HIT = 10;
@@ -176,7 +178,7 @@ export function CaptureApp() {
   const drawing = tool !== "pointer";
   // Windows a click can take (CSS px, front to back); empty while off.
   const wins = useMemo(
-    () => (winOn && session?.mode === "image" && session.windows?.length ? session.windows.map((r) => fromImagePx(r, layout.frame, layout.scale)) : []),
+    () => (winOn && session?.mode === "image" && session.windows?.length ? session.windows.map((r) => fromImagePx(r, layout.frame, layout.scale)) : NO_WINDOWS),
     [winOn, session, layout],
   );
 
