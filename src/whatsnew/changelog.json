@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.2.0",
+      "date": "2026-12-09",
+      "items": [
+        { "title": "Funciones opcionales", "body": "En Configuración hay una sección nueva con 12 extras. Vienen todos apagados: prendé solo los que quieras.", "art": "settings" },
+        { "title": "Dictado a tu manera", "body": "Mantené apretado el atajo para hablar, decí «nueva línea» o «borrar eso», y usá «Dictar y enviar» para pegar y apretar Enter. También elegís cuánto se guardan tus transcripciones.", "art": "dictation" },
+        { "title": "Capturas con más trucos", "body": "Elegí una ventana con un clic, copiá el texto de una captura sin internet, numerá pasos en el editor y sacá capturas con espera desde la bandeja.", "art": "capture" },
+        { "title": "Videos para compartir", "body": "Copiá un tramo como GIF desde el recortador y hacé que tus clics se vean en las grabaciones.", "art": "record" },
+        { "title": "Portapapeles y atajos", "body": "Pegá con Ctrl + 1 a Ctrl + 9 desde el panel y pausá todos los atajos desde la bandeja cuando juegues.", "art": "clipboard" },
+        { "title": "Más pulida y más rápida", "body": "Cada ventana se ve más prolija y responde antes: menos saltos, letras nítidas y animaciones más suaves.", "art": "speed" }
+      ]
+    },
+    {
       "version": "0.1.9",
       "date": "2026-12-09",
       "items": [
