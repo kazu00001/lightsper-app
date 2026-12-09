@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "file-dialogs",
+  "description": "Open-file/folder picker: recorder (transcribe a file) and settings (background, replay folder).",
+  "windows": ["settings", "recorder"],
+  "permissions": ["dialog:allow-open"]
+}

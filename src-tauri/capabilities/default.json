@@ -1,33 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions for every CaptionTool window",
+  "description": "Baseline for every Lightsper window: events, app/window/webview getters, drag-drop and the dev tools toggle. Window actions, dialogs and the opener are granted only to the windows that use them (see the other files in this folder).",
   "windows": ["*"],
-  "permissions": [
-    "core:default",
-    "core:window:allow-show",
-    "core:window:allow-hide",
-    "core:window:allow-close",
-    "core:window:allow-minimize",
-    "core:window:allow-maximize",
-    "core:window:allow-unmaximize",
-    "core:window:allow-toggle-maximize",
-    "core:window:allow-start-dragging",
-    "core:window:allow-set-focus",
-    "core:window:allow-set-size",
-    "core:window:allow-set-position",
-    "core:window:allow-set-ignore-cursor-events",
-    "core:window:allow-is-maximized",
-    "core:webview:allow-internal-toggle-devtools",
-    "core:event:default",
-    "dialog:default",
-    "dialog:allow-open",
-    "dialog:allow-save",
-    "opener:default",
-    "opener:allow-open-url",
-    "opener:allow-open-path",
-    "opener:allow-reveal-item-in-dir",
-    "process:default",
-    "process:allow-restart"
-  ]
+  "permissions": ["core:default", "core:webview:allow-internal-toggle-devtools"]
 }
