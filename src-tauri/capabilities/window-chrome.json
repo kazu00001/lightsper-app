@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "window-chrome",
   "description": "Title-bar actions of the windows that draw their own: close, minimize, maximize/restore and drag.",
-  "windows": ["settings", "onboarding", "recorder", "dictation", "trimmer-*"],
+  "windows": ["settings", "onboarding", "recorder", "dictation", "shelf", "trimmer-*"],
   "permissions": [
     "core:window:allow-close",
     "core:window:allow-minimize",
