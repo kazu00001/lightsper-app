@@ -19,6 +19,7 @@ import { EngineChoice, LocalSetup } from "./EngineStep";
 import { GroqGuide } from "./GroqGuide";
 import { STRINGS, type Strings } from "./i18n";
 import { buildSteps, canAdvance, flowReduce, initialFlow, progress, type Flow, type FlowAction, type StepId } from "./steps";
+import { useOptimisticSave } from "./useOptimisticSave";
 
 const GROQ_CONSOLE = "https://console.groq.com/keys";
 const MAC_PANES = {
@@ -28,7 +29,10 @@ const MAC_PANES = {
 };
 
 export function Onboarding() {
-  const [settings, update] = useSettings();
+  const [live, update] = useSettings();
+  const [error, setError] = useState<string | null>(null);
+  // A failed save is reported in the stored language: the switch did not land.
+  const [settings, save] = useOptimisticSave(live, update, () => setError(STRINGS[live.uiLanguage === "en" ? "en" : "es"].saveError));
   const lang = settings.uiLanguage === "en" ? "en" : "es";
   const t = STRINGS[lang];
   const [platform, setPlatform] = useState<string | null>(null);
@@ -39,7 +43,6 @@ export function Onboarding() {
   const onLocalReady = useCallback((v: boolean) => setLocalReady(v), []);
   const [blockedHint, setBlockedHint] = useState(false);
   const [finishing, setFinishing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   useBackgroundAccess(settings);
 
   useEffect(() => {
@@ -60,8 +63,6 @@ export function Onboarding() {
     setBlockedHint(a.type === "next" && next === flow && flow.index >= 0);
     setFlow(next);
   };
-
-  const save = (patch: DeepPartial<Settings>) => void update(patch).catch(() => setError(t.saveError));
 
   const setLang = (l: "es" | "en") => {
     const patch: DeepPartial<Settings> = { uiLanguage: l };

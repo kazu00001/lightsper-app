@@ -2,12 +2,12 @@
 // other persisted operations (dictionary rules, hotkeys, autostart…) are
 // tracked so the same "Guardando…" / "Guardado automáticamente" shows.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSettings } from "../shared/bootstrap";
 import type { RpcError } from "../shared/rpc";
 import type { DeepPartial, Settings } from "../shared/types";
 import type { SaveState } from "../shared/ui";
-import { createAutosave, type Autosave, type AutosaveState } from "./autosave";
+import { createAutosave, mergePatch, type Autosave, type AutosaveState } from "./autosave";
 
 export interface SectionSave {
   settings: Settings;
@@ -26,7 +26,12 @@ export function errorText(e: unknown, fallback = "Algo salió mal. Probá de nue
 }
 
 export function useSectionSave(): SectionSave {
-  const [settings, update] = useSettings();
+  const [live, update] = useSettings();
+  // Unsaved changes drawn on top of the live settings, so a control moves on
+  // the click instead of after the write and broadcast. Dropped once every
+  // write has landed; kept on error, like the autosave keeps the patch.
+  const [overlay, setOverlay] = useState<DeepPartial<Settings> | null>(null);
+  const settings = useMemo(() => (overlay ? (mergePatch<DeepPartial<Settings>>(live, overlay) as Settings) : live), [live, overlay]);
   const [auto, setAuto] = useState<{ s: AutosaveState; e: string | null }>({ s: "saved", e: null });
   const [op, setOp] = useState<{ s: AutosaveState; e: string | null }>({ s: "saved", e: null });
   const ref = useRef<Autosave<DeepPartial<Settings>> | null>(null);
@@ -35,7 +40,10 @@ export function useSectionSave(): SectionSave {
   useEffect(() => {
     const a = createAutosave<DeepPartial<Settings>>({
       save: (p) => update(p).catch((e) => Promise.reject(new Error(errorText(e, "No se pudo guardar. Probá de nuevo.")))),
-      onState: (s, e) => setAuto({ s, e }),
+      onState: (s, e) => {
+        setAuto({ s, e });
+        if (s === "saved") setOverlay(null);
+      },
       minSavingMs: MIN_SAVING_MS,
     });
     ref.current = a;
@@ -47,6 +55,7 @@ export function useSectionSave(): SectionSave {
   }, [update]);
 
   const save = useCallback((patch: DeepPartial<Settings>) => {
+    setOverlay((o) => mergePatch(o ?? {}, patch));
     ref.current?.schedule(patch);
   }, []);
 
