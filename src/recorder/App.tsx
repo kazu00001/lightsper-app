@@ -14,6 +14,7 @@ import { playSound, warmUpSounds } from "../shared/sounds";
 import type { DictationPhase, DictationState, PendingAudio } from "../shared/types";
 import { Button, ConfirmButton, formatDuration, formatWhen, IconButton, SaveIndicator, Spinner, type SaveState } from "../shared/ui";
 import { dictInternal, EV, type RecorderTab } from "../dictation/api";
+import { Digits } from "../recbar/Digits";
 import { elapsedNow, soundFor } from "../dictation/logic";
 import { canSave, fileName, isMediaPath, MEDIA_EXTS } from "./logic";
 import "./recorder.css";
@@ -167,7 +168,10 @@ function RecordTab({ st, receivedAt, level, onRecordingStart }: { st: DictationS
       <section className="rec-live" data-phase={st.phase}>
         <div className="rec-live__time">
           <i className="rec-live__dot" />
-          {formatDuration(elapsed)}
+          {/* One flex item: the row's gap would split the digit cells. */}
+          <span className="rec-live__clock">
+            <Digits text={formatDuration(elapsed)} />
+          </span>
           {/* Always mounted: they slide open and closed instead of popping in. */}
           <span className="rec-tag" data-on={st.phase === "paused"}>
             En pausa

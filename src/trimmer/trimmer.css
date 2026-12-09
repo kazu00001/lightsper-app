@@ -183,7 +183,9 @@
   white-space: nowrap;
 }
 
-.tr__time span {
+/* The total; a direct child only, so the digit cells inside keep the
+   current time's color and size. */
+.tr__time > span {
   color: var(--text-3);
   font-size: 17px;
   font-weight: 600;

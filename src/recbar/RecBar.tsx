@@ -21,6 +21,7 @@ import {
   IconStop,
   IconUndo,
 } from "./icons";
+import { Digits } from "./Digits";
 import { elapsedNow, EVENT_PEN, EVENT_STATE, recInternal, type PenEvent, type RecState } from "./recApi";
 
 const TOOLBOX: { tool: Tool; label: string; Icon: () => ReactElement }[] = [
@@ -145,7 +146,9 @@ export function RecBar() {
             </span>
           ))}
         </span>
-        <span className={`rb__clock ${paused ? "is-paused" : ""}`}>{formatDuration(elapsed)}</span>
+        <span className={`rb__clock ${paused ? "is-paused" : ""}`}>
+          <Digits text={formatDuration(elapsed)} />
+        </span>
       </div>
 
       {/* Controls stay while saving (disabled), so the bar keeps its width. */}

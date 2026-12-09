@@ -1,0 +1,7 @@
+/* One cell per digit, as wide as the widest digit of the display face at
+   weight 700 ('4' ≈ 0.448 em), so a ticking readout never changes width. */
+.ct-dg {
+  display: inline-block;
+  width: 0.45em;
+  text-align: center;
+}

@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointer
 import { app as appApi, recording } from "../shared/api";
 import { RpcError } from "../shared/rpc";
 import { Button, IconButton, Keycaps, Spinner } from "../shared/ui";
+import { Digits } from "../recbar/Digits";
 import { IconClose, IconFolder, IconPause, IconPlay, IconScissors } from "../recbar/icons";
 import { formatTime, MIN_CLIP, setHandle, xToTime, type Range } from "./timeline";
 
@@ -207,10 +208,15 @@ export function Trimmer({ path }: { path: string }) {
               {playing ? <IconPause /> : <IconPlay />}
             </IconButton>
             <span className="tr__time">
-              {formatTime(time)} <span>/ {formatTime(duration)}</span>
+              <Digits text={formatTime(time)} />{" "}
+              <span>
+                / <Digits text={formatTime(duration)} />
+              </span>
             </span>
             <div className="tr__spacer" />
-            <span className="tr__len">Tramo: {formatTime(clipLen)}</span>
+            <span className="tr__len">
+              Tramo: <Digits text={formatTime(clipLen)} />
+            </span>
           </div>
 
           <div className={`tr__track ${playing ? "is-playing" : ""}`} ref={track} onPointerDown={onTrackDown("seek")} onPointerMove={onTrackMove} onPointerUp={onTrackUp} onPointerCancel={onTrackUp}>
@@ -243,11 +249,20 @@ export function Trimmer({ path }: { path: string }) {
             <Button size="s" variant="ghost" onClick={() => setRange((r) => setHandle(r, "start", time, duration))}>
               Marcar inicio <Keycaps accel="KeyI" size="s" muted />
             </Button>
-            <span className="tr__mark">{formatTime(range.start)}</span>
+            {/* One grid item: the mark is an inline grid. */}
+            <span className="tr__mark">
+              <span>
+                <Digits text={formatTime(range.start)} />
+              </span>
+            </span>
             <Button size="s" variant="ghost" onClick={() => setRange((r) => setHandle(r, "end", time, duration))}>
               Marcar fin <Keycaps accel="KeyO" size="s" muted />
             </Button>
-            <span className="tr__mark">{formatTime(range.end)}</span>
+            <span className="tr__mark">
+              <span>
+                <Digits text={formatTime(range.end)} />
+              </span>
+            </span>
             <div className="tr__spacer" />
             {phase.kind === "saved" && (
               <span className="tr__ok" role="status">
