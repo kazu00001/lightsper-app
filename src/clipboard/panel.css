@@ -480,6 +480,36 @@
   filter: drop-shadow(0 0 4px rgba(255, 181, 71, 0.45));
   animation: cb-fade-in var(--dur) var(--ease-out);
 }
+/* Quick paste with numbers (optional): Ctrl+N's key, a small cap like the
+   footer hints, in the same 26 px slot as the pin. Always the last item,
+   so the numbers form one column whichever row is selected. */
+.cb-row__key {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  /* Sits closer to the action keys than the row's 12 px gap. */
+  margin-left: -6px;
+}
+.cb-row__key kbd {
+  min-width: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--key-border);
+  border-radius: var(--r-xs);
+  background: var(--well);
+  box-shadow: 0 1px 0 var(--key-drop);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
+  text-align: center;
+  color: var(--text-3);
+}
+.cb-row.is-selected .cb-row__key kbd {
+  color: var(--text);
+}
 .cb-row__actions {
   flex: none;
   display: flex;

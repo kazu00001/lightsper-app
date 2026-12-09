@@ -25,10 +25,20 @@ function row(p: Partial<ClipRow>): ClipRow {
   };
 }
 
-function render(item: ClipRow): HTMLElement {
+function render(item: ClipRow, extra: { quickKey?: number; selected?: boolean } = {}): HTMLElement {
   const host = document.createElement("div");
   host.innerHTML = renderToStaticMarkup(
-    <Row item={item} index={0} selected={false} armed={false} fullText={undefined} now={0} onHover={() => {}} onAction={() => {}} />,
+    <Row
+      item={item}
+      index={0}
+      selected={extra.selected ?? false}
+      armed={false}
+      fullText={undefined}
+      now={0}
+      onHover={() => {}}
+      onAction={() => {}}
+      quickKey={extra.quickKey}
+    />,
   );
   return host.firstElementChild as HTMLElement;
 }
@@ -49,5 +59,25 @@ describe("Row preview", () => {
   it("leaves plain text previews as they were", () => {
     const el = render(row({ text: "  hola   mundo  " }));
     expect(el.querySelector(".cb-row__text")!.textContent).toBe("hola mundo");
+  });
+});
+
+describe("Row quick paste number", () => {
+  it("shows no number and no shortcut without a quick key (feature off)", () => {
+    const el = render(row({}));
+    expect(el.querySelector(".cb-row__key")).toBeNull();
+    expect(el.hasAttribute("aria-keyshortcuts")).toBe(false);
+  });
+
+  it("shows its number and announces Ctrl+N", () => {
+    const el = render(row({}), { quickKey: 3 });
+    expect(el.querySelector(".cb-row__key")!.textContent).toBe("3");
+    expect(el.getAttribute("aria-keyshortcuts")).toBe("Control+3");
+  });
+
+  it("keeps the number while the row is selected", () => {
+    const el = render(row({}), { quickKey: 1, selected: true });
+    expect(el.querySelector(".cb-row__key")!.textContent).toBe("1");
+    expect(el.querySelector(".cb-row__actions")).not.toBeNull();
   });
 });
