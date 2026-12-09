@@ -41,12 +41,12 @@
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T1 | S1 S6 | inline | done | RED observed (missing module), 7 tests green |
-| T2 | S2 S5 S8 | inline | done | 6 Rust tests green; RED not observed: tests written alongside the code |
-| T3 | S3 S4 S7 S8 | inline | done | RED observed, 5 card tests green; visual review in preview |
-| T4 | S1 | inline | done | RED observed, 3 list tests green |
-| T5 | S6 | inline | done | RED observed, release-lib 21 tests green |
-| T6 | all | inline | todo | |
+| T1 | S1 S6 | inline | done (c308881) | RED observed (missing module), 7 tests green |
+| T2 | S2 S5 S8 | inline | done (c308881) | 6 Rust tests green; RED not observed: tests written alongside the code |
+| T3 | S3 S4 S7 S8 | inline | done (a1aec68) | RED observed, 5 card tests green; visual review in preview |
+| T4 | S1 | inline | done (a1aec68) | RED observed, 3 list tests green |
+| T5 | S6 | inline | done (a7edf64) | RED observed, release-lib 21 tests green |
+| T6 | all | inline | done | typecheck ok; vitest 202 passed; cargo 323 passed; installer built; user test pending |
 
 - **T1 — Changelog data.**
   - `changelog.json` with v0.1.1–v0.1.9 and the welcome entry.
@@ -75,3 +75,4 @@
 - **L6** Show rule. The card shows only when the current version is newer than `lastSeenVersion`, or when `lastSeenVersion` is empty. A downgrade shows nothing. When no entry exists, the old "Lightsper se actualizó a la versión X." toast stays.
 - **L7 (2026-12-09)** Handed off to a new session while the user asked about something else. Visual review of every art, the welcome card and 0.1.9 found one bug: the front card of the "whatsnew" art was covered by its transformed back cards. Fixed by lifting it with z-index. The temporary preview page was removed.
 - **L8** T5 done. The release script reads `src/whatsnew/changelog.json`, refuses a version without cards, defaults the notes to one `- Title: body` line per card, and stamps the release date on the entry. README and docs/releasing.md are updated.
+- **L9** All checks green. Commits c308881, a1aec68 and a7edf64 are on feat/novedades, not pushed. The test installer Lightsper_0.1.8_x64-setup.exe was built in ~/.cache/ctt and includes the capture fix 973a988 from the sibling session. Next: the user tests it with probar-lightsper.cmd, then decides on push, PR and the v0.1.9 release.
