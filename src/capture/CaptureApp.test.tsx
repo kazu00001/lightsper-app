@@ -203,6 +203,13 @@ describe("toolbars", () => {
     expect(p.y + toolsDock().offsetHeight).toBe(EDITOR_SEL.y + EDITOR_SEL.h);
   });
 
+  it("keeps the vertical tools beside a wide image in the editor", async () => {
+    await begin({ mode: "editor", image: [3600, 900], sourceName: "panorama.png" });
+    const sel = host.querySelector<HTMLElement>(".cap-sel")!;
+    const right = pos(sel).x + parseFloat(sel.style.width);
+    expect(pos(toolsDock()).x).toBe(right + 8);
+  });
+
   it("anchors the outer tooltips of a bar that touches the screen edge", async () => {
     await beginEditor();
     expect(actionsDock().querySelector(".cap-bar")!.hasAttribute("data-tip-align")).toBe(false);

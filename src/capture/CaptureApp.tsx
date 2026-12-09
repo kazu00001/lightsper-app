@@ -56,7 +56,9 @@ const MIN_SEL = 4;
 const HANDLE_HIT = 10;
 const DEFAULT_COLOR = COLORS[0];
 const DEFAULT_STROKE = 4;
-const EDITOR_PAD = { x: 48, top: 64, bottom: 96 };
+// x: room for the 46px vertical tools bar plus its 8px gap and 8px margin,
+// so a wide image keeps the bar beside it instead of on top of it.
+const EDITOR_PAD = { x: 64, top: 64, bottom: 96 };
 const CURSORS: Record<Handle, string> = {
   nw: "nwse-resize",
   se: "nwse-resize",
