@@ -93,6 +93,50 @@ fn to_opus(ffmpeg: &std::path::Path, wav: &[u8]) -> std::io::Result<Vec<u8>> {
     Ok(out.stdout)
 }
 
+/// How long ffmpeg stays warm enough to skip another warm-up run.
+pub const ENCODER_WARM_EVERY: Duration = Duration::from_secs(60);
+
+/// An encode slower than this means ffmpeg started cold; it is logged so a
+/// regression shows up in the logs instead of only as "dictation feels slow".
+const SLOW_ENCODE_MS: u128 = 400;
+
+static ENCODER_WARMED: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+pub fn encoder_needs_warm(last: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    last.is_none_or(|t| now.duration_since(t) >= ENCODER_WARM_EVERY)
+}
+
+/// Run `ffmpeg -version` in the background so the encode at the end of the
+/// dictation starts warm. After some idle time Windows drops the 100 MB
+/// executable from memory and the first launch takes ~1 s instead of ~30 ms.
+/// Call when a dictation starts: the user's speech hides the cost.
+pub fn prewarm_encoder() {
+    {
+        let mut last = ENCODER_WARMED.lock().unwrap_or_else(|e| e.into_inner());
+        let now = std::time::Instant::now();
+        if !encoder_needs_warm(*last, now) {
+            return;
+        }
+        *last = Some(now);
+    }
+    let Some(ffmpeg) = crate::recording::tools::get().map(|t| t.ffmpeg) else { return };
+    let _ = std::thread::Builder::new().name("ct-ffmpeg-warm".into()).spawn(move || {
+        use std::process::{Command, Stdio};
+        let t0 = std::time::Instant::now();
+        let mut cmd = Command::new(&ffmpeg);
+        cmd.args(["-hide_banner", "-version"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        match cmd.status() {
+            Ok(_) => log::debug!("groq: encoder warmed in {} ms", t0.elapsed().as_millis()),
+            Err(e) => log::warn!("groq: encoder warm-up failed: {e}"),
+        }
+    });
+}
+
 async fn encode_upload_async(samples16k: &[f32]) -> Upload {
     let samples = samples16k.to_vec();
     tokio::task::spawn_blocking(move || encode_upload(&samples))
@@ -234,6 +278,9 @@ pub async fn transcribe(samples16k: &[f32], model: &str, language: &str, prompt:
     let t0 = std::time::Instant::now();
     let audio = encode_upload_async(samples16k).await;
     let (kind, kb, encoded_ms) = (audio.name, audio.bytes.len() / 1024, t0.elapsed().as_millis());
+    if encoded_ms > SLOW_ENCODE_MS {
+        log::warn!("groq: slow encode {encoded_ms} ms (ffmpeg started cold?)");
+    }
     let fields = form_fields(model, language, prompt);
     let res = match send_once(&key, audio.clone(), fields.clone(), timeout_for(secs)).await {
         Err(e) if retryable(&e) => {
@@ -284,6 +331,14 @@ pub async fn transcribe_file_raw(path: &std::path::Path, model: &str, language: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn encoder_warms_when_never_warmed_or_idle_long_enough() {
+        let now = std::time::Instant::now();
+        assert!(encoder_needs_warm(None, now));
+        assert!(encoder_needs_warm(Some(now - ENCODER_WARM_EVERY), now));
+        assert!(!encoder_needs_warm(Some(now - Duration::from_secs(5)), now));
+    }
 
     #[test]
     fn timed_fields_ask_for_segments() {
