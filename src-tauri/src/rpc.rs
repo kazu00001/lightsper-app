@@ -43,8 +43,16 @@ impl ProtoResponse {
 pub async fn rpc(app: AppHandle, window: WebviewWindow, module: String, method: String, args: Value) -> Result<Value, AppError> {
     let res = dispatch(&app, &window, &module, &method, args).await;
     if let Err(e) = &res {
+        // Method and error only: argument values may hold the Groq key or user text.
         if e.code == "internal" || e.code == "unknown_method" {
             log::error!("rpc {module}.{method} from '{}': {e}", window.label());
+        } else {
+            log::warn!(
+                "rpc {module}.{method} from '{}' failed: code={} detail={}",
+                window.label(),
+                e.code,
+                e.detail.as_deref().unwrap_or("-")
+            );
         }
     }
     res
@@ -201,6 +209,10 @@ async fn app_rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
         "logs" => ok(crate::logbuf::lines()),
         "openPath" => {
             let a: PathArg = args(a)?;
+            if !may_open(&a.path) {
+                log::warn!("rpc app.openPath refused an executable or script type");
+                return Err(AppError::new("path_not_allowed", "No se puede abrir ese tipo de archivo"));
+            }
             platform::open_path(&a.path).map_err(AppError::from)?;
             ok(true)
         }
@@ -276,6 +288,10 @@ async fn app_rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
         "allowAssetDir" => {
             // Let the asset protocol serve files from a user-picked folder.
             let a: PathArg = args(a)?;
+            if !asset_dir_allowed(&a.path, &protected_dirs()) {
+                log::warn!("rpc app.allowAssetDir refused a root or system folder");
+                return Err(AppError::new("path_not_allowed", "Esa carpeta no se puede usar. Elegí una imagen en otra carpeta."));
+            }
             let _ = app.asset_protocol_scope().allow_directory(&a.path, true);
             ok(true)
         }
@@ -283,9 +299,115 @@ async fn app_rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
     }
 }
 
+/// File types that ShellExecute would run (or that run code when opened).
+const EXECUTABLE_EXTENSIONS: &[&str] = &[
+    "exe", "bat", "cmd", "com", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msi", "msp", "mst", "lnk", "scr",
+    "pif", "hta", "cpl", "reg", "msc", "jar", "gadget", "application", "appref-ms", "url", "scf", "inf", "sct", "ws",
+    "dll", "sys", "chm", "docm", "xlsm", "pptm",
+];
+
+/// Whether `app.openPath` may hand `path` to the shell: folders and ordinary
+/// documents yes, anything executable or scriptable no.
+fn may_open(path: &std::path::Path) -> bool {
+    if path.is_dir() {
+        return true;
+    }
+    !is_executable_type(path)
+}
+
+fn is_executable_type(path: &std::path::Path) -> bool {
+    // Windows ignores trailing dots and spaces ("a.exe." is "a.exe").
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let name = name.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+    match name.rsplit_once('.') {
+        Some((_, ext)) => EXECUTABLE_EXTENSIONS.contains(&ext),
+        None => false,
+    }
+}
+
+fn norm_path(p: &std::path::Path) -> String {
+    let s = p.to_string_lossy().replace('/', "\\");
+    let s = s.strip_prefix(r"\\?\").unwrap_or(&s);
+    s.trim_end_matches('\\').to_ascii_lowercase()
+}
+
+/// Folders that must never join the asset scope. The flag is true for system
+/// trees (blocked with everything below them) and false for the profile folder
+/// and `C:\Users`, which are blocked only themselves (their Pictures or Desktop
+/// subfolders are fine).
+fn protected_dirs() -> Vec<(PathBuf, bool)> {
+    let mut v = Vec::new();
+    for var in ["SystemRoot", "windir", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData"] {
+        if let Some(p) = std::env::var_os(var) {
+            v.push((PathBuf::from(p), true));
+        }
+    }
+    if let Some(p) = std::env::var_os("USERPROFILE") {
+        let p = PathBuf::from(p);
+        if let Some(parent) = p.parent() {
+            v.push((parent.to_path_buf(), false));
+        }
+        v.push((p, false));
+    }
+    v
+}
+
+/// Whether the asset protocol may serve `path` recursively: not a drive root,
+/// no `..`, not a protected folder, and not a parent of one (which would
+/// expose it).
+fn asset_dir_allowed(path: &std::path::Path, protected: &[(PathBuf, bool)]) -> bool {
+    use std::path::Component;
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return false;
+    }
+    let n = norm_path(path);
+    // Drive root ("c:"), UNC share root or empty.
+    let depth = n.split('\\').filter(|s| !s.is_empty()).count();
+    if n.is_empty() || n.starts_with("\\\\") && depth <= 2 || !n.starts_with("\\\\") && depth <= 1 {
+        return false;
+    }
+    for (pr, subtree) in protected {
+        let pn = norm_path(pr);
+        if pn.is_empty() {
+            continue;
+        }
+        if n == pn || (*subtree && n.starts_with(&format!("{pn}\\"))) || pn.starts_with(&format!("{n}\\")) {
+            return false;
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
-    use super::percent_decode;
+    use super::{asset_dir_allowed, is_executable_type, percent_decode};
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn executable_types_are_refused() {
+        for f in ["a.exe", r"C:\x\B.BAT", "c.cmd", "d.ps1", "e.vbs", "f.JS", "g.msi", "h.lnk", "i.hta", "j.reg", "k.exe.", "l.scr "] {
+            assert!(is_executable_type(Path::new(f)), "{f}");
+        }
+        for f in ["a.mp4", "b.png", "noext", r"C:\Videos\clip.webm", "notes.txt"] {
+            assert!(!is_executable_type(Path::new(f)), "{f}");
+        }
+    }
+
+    #[test]
+    fn asset_dir_rules() {
+        let prot = vec![
+            (PathBuf::from(r"C:\Windows"), true),
+            (PathBuf::from(r"C:\Program Files"), true),
+            (PathBuf::from(r"C:\Users\me"), false),
+            (PathBuf::from(r"C:\Users"), false),
+        ];
+        for bad in [r"C:\", "C:", r"C:\Windows", r"C:\Windows\System32", r"c:\program files\x", r"C:\Users", r"C:\Users\me", r"C:\Users\me\..\x", r"\\?\C:\"] {
+            assert!(!asset_dir_allowed(Path::new(bad), &prot), "{bad}");
+        }
+        for good in [r"C:\Users\me\Pictures", r"D:\fondos", r"C:\Users\other\Desktop"] {
+            assert!(asset_dir_allowed(Path::new(good), &prot), "{good}");
+        }
+    }
 
     #[test]
     fn decodes_uri_components() {
