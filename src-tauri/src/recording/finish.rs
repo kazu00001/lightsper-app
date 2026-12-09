@@ -44,6 +44,10 @@ pub fn concat(ffmpeg: &Path, work: &Path, segments: &[PathBuf], out: &Path) -> R
         Duration::from_secs(600),
     );
     let _ = std::fs::remove_file(&list);
+    if r.is_err() {
+        // A failed join can leave a truncated MP4 in the user's Videos.
+        let _ = std::fs::remove_file(out);
+    }
     r.map(|_| ())
 }
 
