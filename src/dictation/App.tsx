@@ -14,7 +14,7 @@ import type { DictationPhase, DictationState, FolderModel } from "../shared/type
 import { formatDuration } from "../shared/ui";
 import { dictInternal, EV, type DeliveryEvent } from "./api";
 import { Folder } from "./Folder";
-import { deliveryNote, timerFace, elapsedNow, errorActions, preview, showDoneBubble, showErrorBubble, soundFor, toVisual, type DeliveryOutcome } from "./logic";
+import { deliveryNote, timerFace, elapsedNow, errorActions, isUndoDiscard, retryLabel, preview, showDoneBubble, showErrorBubble, soundFor, toVisual, type DeliveryOutcome } from "./logic";
 import "./dictation.css";
 
 const IDLE: DictationState = { phase: "idle", elapsedMs: 0, muted: false, text: null, error: null, sessionId: null };
@@ -187,9 +187,9 @@ export function App() {
                 )}
               </button>
               <div className="dw-bubble__actions">
-                {actions.retry && (
+                {(actions.retry || isUndoDiscard(st.error?.code)) && (
                   <button type="button" className="dw-chip dw-chip--primary" onClick={() => void dictInternal.retryLast().catch(() => {})}>
-                    <RotateCcw size={14} /> Reintentar
+                    <RotateCcw size={14} /> {retryLabel(st.error?.code)}
                   </button>
                 )}
                 {actions.settings && (

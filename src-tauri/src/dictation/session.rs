@@ -52,7 +52,37 @@ pub struct DictationState {
 
 enum Ctl {
     Stop { transcribe: bool },
-    Cancel,
+    /// `keep`: a long recording was discarded; save its audio so it can be
+    /// brought back ("Deshacer").
+    Cancel { keep: bool },
+}
+
+/// Recordings at least this long keep their audio when discarded.
+const KEEP_DISCARDED_AFTER: Duration = Duration::from_secs(10);
+/// A recording this long that carries no sound at all means a dead mic.
+const SILENT_MIN_SECS: f32 = 1.5;
+const SILENT_PEAK: f32 = 0.001;
+/// How often the audio recorded so far is appended to disk.
+const DISK_FLUSH_EVERY: Duration = Duration::from_secs(1);
+
+/// Sessions whose audio is still being saved after a discard.
+static SAVING: Lazy<Mutex<std::collections::HashSet<String>>> = Lazy::new(|| Mutex::new(std::collections::HashSet::new()));
+
+fn keeps_discarded(elapsed: Duration) -> bool {
+    elapsed >= KEEP_DISCARDED_AFTER
+}
+
+fn discarded_message(secs: u64) -> String {
+    format!("Descartaste la grabación de {}:{:02}.", secs / 60, secs % 60)
+}
+
+/// The whole recording is (almost) digital silence: muted or dead microphone.
+fn is_silent_recording(pcm: &[f32]) -> bool {
+    pcm.len() as f32 >= SILENT_MIN_SECS * RATE as f32 && dsp::peak(pcm) < SILENT_PEAK
+}
+
+fn mic_silent_error() -> AppError {
+    AppError::new("mic_silent", "Tu micrófono no envió sonido. ¿Está silenciado?")
 }
 
 type Waiter = tokio::sync::oneshot::Sender<AppResult<Option<String>>>;
@@ -366,6 +396,8 @@ pub fn start(app: &AppHandle, kind: Kind) -> AppResult<()> {
     if cfg.engine != "local" {
         crate::net::prewarm(groq::PREWARM_URL);
         groq::prewarm_encoder();
+    } else {
+        local::prewarm_model(app);
     }
     if let Some(t) = target {
         paste::remember_focus(&t);
@@ -384,6 +416,7 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
     let mut auto_stopped = false;
     let mut last_plan = Instant::now();
     let mut last_level = -1.0f32;
+    let mut disk = DiskCopy::new(&app, &sid);
     let (label, event) = match kind {
         Kind::Folder => (window::FOLDER, "dictation:level"),
         Kind::Recorder => (window::RECORDER, "dictation:recorder-level"),
@@ -396,6 +429,7 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
                 capture::end();
                 rs.process(&capture::drain(), &mut pcm);
                 let _ = app.emit_to(label, event, 0.0f32);
+                disk.close();
                 let up = uploader.take();
                 let app2 = app.clone();
                 let handle = tauri::async_runtime::spawn(async move { finalize(app2, gen, sid, pcm, cut, up, cfg, transcribe).await });
@@ -405,17 +439,38 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
                 }
                 return;
             }
-            Ok(Ctl::Cancel) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+            Ok(Ctl::Cancel { keep }) => {
+                capture::end();
+                rs.process(&capture::drain(), &mut pcm);
+                if let Some(u) = uploader.take() {
+                    u.abort();
+                }
+                disk.close();
+                if keep {
+                    if let Err(e) = save_session(&app, &sid, &pcm, "saved") {
+                        log::warn!("dictation: could not keep the discarded audio: {e}");
+                    }
+                    SAVING.lock().remove(&sid);
+                } else {
+                    disk.discard();
+                }
+                let _ = app.emit_to(label, event, 0.0f32);
+                return;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
                 capture::end();
                 let _ = capture::drain();
                 if let Some(u) = uploader.take() {
                     u.abort();
                 }
+                disk.close();
+                disk.discard();
                 let _ = app.emit_to(label, event, 0.0f32);
                 return;
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
+        disk.flush(&pcm);
         if !logged {
             if let Some(t) = capture::first_sample_at() {
                 log::info!("latency: dictation hotkey->listening {}ms", t.saturating_duration_since(t0).as_millis());
@@ -457,6 +512,64 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
     }
 }
 
+/// The recording so far, appended to `sessions/<id>.wav` once a second, so a
+/// crash or a power cut keeps what was said (recovered at startup).
+struct DiskCopy {
+    app: AppHandle,
+    sid: String,
+    sink: Option<dsp::WavSink>,
+    written: usize,
+    last: Instant,
+    failed: bool,
+}
+
+impl DiskCopy {
+    fn new(app: &AppHandle, sid: &str) -> Self {
+        Self { app: app.clone(), sid: sid.to_string(), sink: None, written: 0, last: Instant::now(), failed: false }
+    }
+
+    fn flush(&mut self, pcm: &[f32]) {
+        if self.failed || self.last.elapsed() < DISK_FLUSH_EVERY || pcm.len() <= self.written {
+            return;
+        }
+        self.last = Instant::now();
+        if let Err(e) = self.write(pcm) {
+            log::warn!("dictation: could not write the recording to disk: {e}");
+            self.failed = true;
+            self.sink = None;
+        }
+    }
+
+    fn write(&mut self, pcm: &[f32]) -> AppResult<()> {
+        if self.sink.is_none() {
+            let path = crate::paths::sessions_dir(&self.app).join(format!("{}.wav", self.sid));
+            self.sink = Some(dsp::WavSink::create(&path)?);
+            store::session_upsert(&crate::db::conn(&self.app), &self.sid, &path, 0, "recording", None)?;
+        }
+        let sink = self.sink.as_mut().expect("sink");
+        sink.append(&pcm[self.written..])?;
+        sink.sync_header()?;
+        self.written = pcm.len();
+        Ok(())
+    }
+
+    /// Stop writing (the final save replaces the file).
+    fn close(&mut self) {
+        self.sink = None;
+    }
+
+    /// Forget a recording that was thrown away: its file and row.
+    fn discard(&mut self) {
+        if self.written == 0 && !self.failed {
+            return;
+        }
+        let path = store::session_delete(&crate::db::conn(&self.app), &self.sid).ok().flatten();
+        if let Some(p) = path {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
 fn save_session(app: &AppHandle, sid: &str, pcm: &[f32], status_: &str) -> AppResult<()> {
     if pcm.is_empty() {
         return Ok(());
@@ -485,6 +598,14 @@ async fn finalize(app: AppHandle, gen: u64, sid: String, pcm: Vec<f32>, cut: usi
             Ok(Err(e)) => Err(e),
             Err(e) => Err(AppError::internal(e)),
         }
+    } else if is_silent_recording(&pcm) {
+        if let Some(u) = uploader {
+            u.abort();
+        }
+        if let Err(e) = save.await.map_err(AppError::internal).and_then(|r| r) {
+            log::warn!("dictation: could not keep audio: {e}");
+        }
+        Err(mic_silent_error())
     } else {
         let raw = match uploader {
             Some(u) => u.finish(pcm[cut.min(pcm.len())..].to_vec()).await,
@@ -538,6 +659,9 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
         s.task = None;
         (s.kind, s.target.clone())
     };
+    if let Err(e) = &result {
+        log_failure("transcription", e);
+    }
     publish(app);
     if kind != Kind::Folder {
         return;
@@ -586,7 +710,18 @@ fn done_hide_after(outcome: paste::Outcome) -> u64 {
     }
 }
 
+/// Why a dictation failed, in the log (nothing was recorded there before).
+fn log_failure(stage: &str, e: &AppError) {
+    let line = groq::describe_failure(e);
+    if closes_silently(e) {
+        log::info!("dictation: {stage}: {line}");
+    } else {
+        log::warn!("dictation: {stage} failed: {line}");
+    }
+}
+
 fn fail(app: &AppHandle, gen: u64, e: AppError) {
+    log_failure("recording", &e);
     let kind = {
         let mut s = S.lock();
         if s.gen != gen {
@@ -667,7 +802,10 @@ pub fn toggle(app: &AppHandle) {
         Some(Cmd::Stop) => {
             stop(app, true);
         }
-        _ => {} // transcribing: the folder already shows it
+        _ => {
+            // Transcribing: the folder shows it; say why the key did nothing.
+            crate::toast::show(app, "Todavía estoy transcribiendo.", crate::toast::Kind::Info);
+        }
     }
 }
 
@@ -726,13 +864,30 @@ pub fn set_muted(app: &AppHandle, muted: bool) -> bool {
 }
 
 pub fn cancel(app: &AppHandle) -> bool {
-    let (gen, sid, was_transcribing) = {
+    let (gen, sid, was_transcribing, keep) = {
         let mut s = S.lock();
         let Some(_) = state::next(s.phase, Cmd::Cancel) else { return false };
         let was_transcribing = s.phase == Phase::Transcribing;
-        s.phase = Phase::Idle;
+        let elapsed = s.clock.elapsed(Instant::now());
+        // A long recording is not thrown away: the bubble offers "Deshacer".
+        let keep = s.kind == Kind::Folder && keeps_discarded(elapsed);
+        if keep {
+            s.phase = Phase::Error;
+            s.error = Some(AppError::new("discarded", discarded_message(elapsed.as_secs())));
+            s.held = false;
+            if let Some(sid) = &s.session_id {
+                SAVING.lock().insert(sid.clone());
+            }
+        } else {
+            s.phase = Phase::Idle;
+        }
         if let Some(tx) = s.ctl.take() {
-            let _ = tx.send(Ctl::Cancel);
+            let _ = tx.send(Ctl::Cancel { keep });
+        } else if keep {
+            // Already past capture: nothing is being saved by a session thread.
+            if let Some(sid) = &s.session_id {
+                SAVING.lock().remove(sid);
+            }
         }
         if let Some(t) = s.task.take() {
             t.abort();
@@ -740,22 +895,34 @@ pub fn cancel(app: &AppHandle) -> bool {
         if let Some(w) = s.waiter.take() {
             let _ = w.send(Err(AppError::new("cancelled", "Grabación descartada.")));
         }
-        if let Some(t) = s.target.take() {
-            paste::forget(&t);
+        if !keep {
+            if let Some(t) = s.target.take() {
+                paste::forget(&t);
+            }
         }
         s.clock.pause(Instant::now());
-        (s.gen, s.session_id.clone(), was_transcribing)
+        (s.gen, s.session_id.clone(), was_transcribing, keep)
     };
-    to_idle(app, gen);
+    if keep {
+        publish(app);
+        schedule_hide(app, gen, 12_000);
+    } else {
+        to_idle(app, gen);
+    }
     if was_transcribing {
-        // Drop the audio being kept for this session (after its write ends).
+        // The audio was being kept for this session (after its write ends):
+        // drop it, or leave it retryable when the recording was long.
         if let Some(sid) = sid {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(1500)).await;
-                let path = store::session_delete(&crate::db::conn(&app), &sid).ok().flatten();
-                if let Some(p) = path {
-                    let _ = std::fs::remove_file(p);
+                if keep {
+                    let _ = store::session_set_status(&crate::db::conn(&app), &sid, "saved", None);
+                } else {
+                    let path = store::session_delete(&crate::db::conn(&app), &sid).ok().flatten();
+                    if let Some(p) = path {
+                        let _ = std::fs::remove_file(p);
+                    }
                 }
             });
         }
@@ -862,6 +1029,13 @@ pub fn retry_folder(app: &AppHandle) -> bool {
     publish(app);
     let app2 = app.clone();
     let handle = tauri::async_runtime::spawn(async move {
+        // "Deshacer" right after a discard: wait until the audio is on disk.
+        for _ in 0..200 {
+            if !SAVING.lock().contains(&sid) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         let res = retry_session(&app2, &sid).await.map(Some);
         complete(&app2, gen, res).await;
     });
@@ -962,5 +1136,31 @@ mod tests {
     fn copied_or_undelivered_text_keeps_the_bubble_up() {
         assert_eq!(done_hide_after(paste::Outcome::Copied), 9_000);
         assert_eq!(done_hide_after(paste::Outcome::None), 9_000);
+    }
+
+    #[test]
+    fn only_a_recording_with_no_sound_for_a_while_is_a_dead_mic() {
+        let rate = RATE as usize;
+        assert!(is_silent_recording(&vec![0.0; 2 * rate]));
+        assert!(is_silent_recording(&vec![0.0004; 2 * rate]));
+        assert!(!is_silent_recording(&vec![0.0; rate]), "too short to say");
+        let mut quiet_speech = vec![0.0; 2 * rate];
+        quiet_speech[1000] = 0.05;
+        assert!(!is_silent_recording(&quiet_speech));
+    }
+
+    #[test]
+    fn long_recordings_keep_their_audio_when_discarded() {
+        assert!(!keeps_discarded(Duration::from_secs(9)));
+        assert!(keeps_discarded(Duration::from_secs(10)));
+        assert_eq!(discarded_message(65), "Descartaste la grabación de 1:05.");
+    }
+
+    #[test]
+    fn a_silent_mic_error_explains_itself_and_is_not_a_silent_close() {
+        let e = mic_silent_error();
+        assert_eq!(e.code, "mic_silent");
+        assert!(e.message.contains("silenciado"));
+        assert!(!closes_silently(&e));
     }
 }
