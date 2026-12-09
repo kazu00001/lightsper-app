@@ -253,7 +253,9 @@ export function DeviceSelect({
   }, [load]);
 
   const options = [{ value: DEFAULT_DEVICE, label: defaultLabel }, ...(devices ?? []).map((d) => ({ value: d.id, label: d.name }))];
-  if (value && devices && !devices.some((d) => d.id === value)) options.push({ value, label: `${value} (${missingLabel})` });
+  // The id is the device name, so the stored choice can be shown before the
+  // list arrives (or when it cannot be read); "missing" only once it is known.
+  if (value && !(devices ?? []).some((d) => d.id === value)) options.push({ value, label: devices ? `${value} (${missingLabel})` : value });
   return (
     <span className="device-select">
       <Select
