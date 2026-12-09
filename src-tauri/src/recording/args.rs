@@ -342,6 +342,7 @@ pub fn concat_list(files: &[impl AsRef<Path>]) -> String {
 }
 
 /// Join segments without re-encoding.
+#[cfg(test)]
 pub fn concat_args(list: &Path, out: &Path) -> Vec<String> {
     concat_args_with(list, out, false)
 }
