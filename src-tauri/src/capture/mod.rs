@@ -635,6 +635,9 @@ struct OcrArgs {
     monitor: usize,
     /// Selection in image px relative to the view.
     rect: Rect,
+    /// Areas hidden with Difuminar (same space as `rect`): left out of the read.
+    #[serde(default)]
+    masks: Vec<Rect>,
 }
 
 #[derive(Deserialize)]
@@ -763,9 +766,18 @@ pub async fn rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
             let bitmap = bitmap.ok_or_else(|| AppError::bad_args("no frame in this session"))?;
             let crop = frame::sel_to_src(src, a.rect)
                 .ok_or_else(|| AppError::new("empty_selection", "Elegí un área antes de continuar."))?;
+            // Pixelated text must not reach the clipboard: blank it before reading.
+            let masks: Vec<Rect> = a
+                .masks
+                .iter()
+                .filter_map(|m| frame::sel_to_src(src, *m))
+                .map(|m| frame::relative_to(m, crop))
+                .collect();
             let t = Instant::now();
             let read = tauri::async_runtime::spawn_blocking(move || {
-                ocr::recognize(&bitmap.crop(crop.x, crop.y, crop.w, crop.h))
+                let mut part = bitmap.crop(crop.x, crop.y, crop.w, crop.h);
+                frame::blank_rects(&mut part, &masks);
+                ocr::recognize(&part)
             })
             .await
             .map_err(AppError::internal)?;
@@ -789,11 +801,11 @@ pub async fn rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
                 crop.h,
                 t.elapsed().as_millis()
             );
+            // Closed while reading (Escape): nothing to copy, nothing to say.
+            with_session(a.gen, |_| Ok(()))?;
             if text.is_empty() {
                 return ok(json!({ "status": "empty" }));
             }
-            // Closed while reading (Escape): nothing to copy.
-            with_session(a.gen, |_| Ok(()))?;
             platform::clipboard_set_text(&text, false).map_err(|e| {
                 log::error!("capture ocr copy: {e:#}");
                 AppError::new("copy_failed", "No se pudo copiar el texto. Probá de nuevo.")

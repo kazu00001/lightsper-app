@@ -332,6 +332,21 @@ describe("pick a window with one click (S4)", () => {
     expect(toolsDock()).toBeTruthy();
   });
 
+  it("on: a click that wobbles a pixel or two keeps the window lit until it is picked", async () => {
+    settings.capture.windowDetect = true;
+    await begin({ windows: WINDOWS, cursor: [300, 300] });
+    await act(async () => void pointer(capRoot(), "pointerdown", 300, 300));
+    await act(async () => void pointer(capRoot(), "pointermove", 302, 301));
+    await act(async () => runFrames());
+    expect(selBox()).toBeNull();
+    expect(winBox()).toBeTruthy();
+    expect(host.querySelector(".cap-size")).toBeNull();
+    expect(host.querySelector(".cap-hint")?.textContent).toContain("clic en una ventana");
+    await act(async () => void pointer(capRoot(), "pointerup", 302, 301));
+    expect(selBox()!.style.width).toBe("800px");
+    expect(pos(selBox()!)).toEqual({ x: 200, y: 100 });
+  });
+
   it("on: dragging still selects an area", async () => {
     settings.capture.windowDetect = true;
     await begin({ windows: WINDOWS, cursor: [300, 300] });
@@ -364,6 +379,7 @@ const actionLabels = () => [...actionsDock().querySelectorAll("button")].map((b)
 
 describe("copy the capture's text (S5)", () => {
   const BEFORE = ["Volver a seleccionar", "Imprimir", "Guardar", "Copiar y cerrar", "Cerrar"];
+  const READ = "Copiar texto y cerrar";
 
   it("off: the actions bar keeps exactly its previous keys", async () => {
     await begin();
@@ -377,33 +393,92 @@ describe("copy the capture's text (S5)", () => {
     rpc.replies.ocr = () => new Promise((r) => (finish = r));
     await begin();
     await drag(capRoot(), { x: 100, y: 100 }, { x: 400, y: 300 });
-    expect(actionLabels()).toEqual(["Volver a seleccionar", "Imprimir", "Guardar", "Copiar texto", "Copiar y cerrar", "Cerrar"]);
-    await act(async () => button(actionsDock(), "Copiar texto")!.click());
+    expect(actionLabels()).toEqual(["Volver a seleccionar", "Imprimir", "Guardar", READ, "Copiar y cerrar", "Cerrar"]);
+    await act(async () => button(actionsDock(), READ)!.click());
     const ocr = rpc.calls.find((c) => c.method === "ocr");
-    expect(ocr).toMatchObject({ mod: "capture", args: { gen: 1, monitor: 0, rect: { x: 100, y: 100, w: 300, h: 200 } } });
-    expect(host.querySelector(".cap-hint")?.textContent).toBe("Leyendo el texto…");
+    expect(ocr).toMatchObject({ mod: "capture", args: { gen: 1, monitor: 0, rect: { x: 100, y: 100, w: 300, h: 200 }, masks: [] } });
+    expect(host.querySelector(".cap-hint")?.textContent).toContain("Leyendo el texto…");
     await act(async () => finish({ status: "done" }));
     expect(rpc.toasts).toEqual([]);
   });
 
-  it("on: says so and stays open when there is no text", async () => {
+  it("on: says so and stays open when there is no text, focus kept on the key", async () => {
     settings.capture.ocr = true;
     rpc.replies.ocr = { status: "empty" };
     await begin();
     await drag(capRoot(), { x: 100, y: 100 }, { x: 400, y: 300 });
-    await act(async () => button(actionsDock(), "Copiar texto")!.click());
-    expect(rpc.toasts).toEqual([{ text: "No encontré texto en el recuadro.", kind: "info" }]);
+    const key = button(actionsDock(), READ)!;
+    key.focus();
+    await act(async () => key.click());
+    expect(rpc.toasts).toEqual([{ text: "No hay texto en el recuadro. Probá con un área más grande o más nítida.", kind: "info" }]);
     expect(host.querySelector(".cap-hint")).toBeNull();
-    expect(button(actionsDock(), "Copiar texto")).toBeTruthy();
+    // Same element: the bar was not remounted, so focus stays put.
+    expect(button(actionsDock(), READ)).toBe(key);
+    expect(document.activeElement).toBe(key);
+  });
+
+  it("on: while reading, the bars stay, show they are busy, and the cursor says so", async () => {
+    settings.capture.ocr = true;
+    rpc.replies.ocr = () => new Promise(() => {});
+    await begin();
+    await drag(capRoot(), { x: 100, y: 100 }, { x: 400, y: 300 });
+    const bar = actionsDock().querySelector(".cap-bar")!;
+    await act(async () => button(actionsDock(), READ)!.click());
+    expect(actionsDock().querySelector(".cap-bar")).toBe(bar);
+    expect(bar.getAttribute("aria-busy")).toBe("true");
+    expect(capRoot().style.cursor).toBe("progress");
+    await act(async () => void pointer(capRoot(), "pointermove", 200, 200));
+    expect(capRoot().style.cursor).toBe("progress");
+  });
+
+  it("on: Escape cancels while reading, even with a drawing tool picked", async () => {
+    settings.capture.ocr = true;
+    rpc.replies.ocr = () => new Promise(() => {});
+    await begin();
+    await drag(capRoot(), { x: 100, y: 100 }, { x: 400, y: 300 });
+    await key("p");
+    await act(async () => button(actionsDock(), READ)!.click());
+    expect(host.querySelector(".cap-hint")?.textContent).toContain("Esc");
+    await key("Escape");
+    expect(rpc.calls.filter((c) => c.method === "cancel")).toEqual([{ mod: "capture", method: "cancel", args: { gen: 1 } }]);
+  });
+
+  it("on: no toast when the capture closed while reading", async () => {
+    settings.capture.ocr = true;
+    let finish: (v: unknown) => void = () => {};
+    rpc.replies.ocr = () => new Promise((r) => (finish = r));
+    await begin();
+    await drag(capRoot(), { x: 100, y: 100 }, { x: 400, y: 300 });
+    await act(async () => button(actionsDock(), READ)!.click());
+    await act(async () => listeners.get("capture:end")!({ gen: 1 }));
+    expect(capRoot().style.cursor).toBe("");
+    await act(async () => finish({ status: "empty" }));
+    expect(rpc.toasts).toEqual([]);
+  });
+
+  it("on: leaves the areas hidden with Difuminar out of the reading", async () => {
+    settings.capture.ocr = true;
+    rpc.replies.ocr = () => new Promise(() => {});
+    await beginEditor();
+    await key("b");
+    // One blur inside the image, one half outside it.
+    await drag(capRoot(), { x: 400, y: 200 }, { x: 500, y: 260 });
+    await drag(capRoot(), { x: 300, y: 300 }, { x: 420, y: 340 });
+    await act(async () => button(actionsDock(), READ)!.click());
+    const ocr = rpc.calls.find((c) => c.method === "ocr");
+    expect(ocr?.args.masks).toEqual([
+      { x: 40, y: 76, w: 100, h: 60 },
+      { x: 0, y: 176, w: 60, h: 40 },
+    ]);
   });
 
   it("turns on live, without reopening the capture", async () => {
     await begin();
     await drag(capRoot(), { x: 100, y: 100 }, { x: 400, y: 300 });
-    expect(button(actionsDock(), "Copiar texto")).toBeNull();
+    expect(button(actionsDock(), READ)).toBeNull();
     settings.capture.ocr = true;
     await rerender();
-    expect(button(actionsDock(), "Copiar texto")).toBeTruthy();
+    expect(button(actionsDock(), READ)).toBeTruthy();
   });
 });
 

@@ -397,7 +397,7 @@ export const ActionsBar = memo(function ActionsBar(p: ActionsBarProps) {
         <Save size={18} />
       </Btn>
       {p.onReadText && (
-        <Btn label="Copiar texto" tipSide={s} onClick={p.onReadText}>
+        <Btn label="Copiar texto y cerrar" tipSide={s} onClick={p.onReadText}>
           <ScanText size={18} />
         </Btn>
       )}

@@ -183,8 +183,8 @@ export function CaptureApp() {
   );
 
   // Latest values for imperative handlers (pointer, keyboard, canvas).
-  const live = useRef({ sel, anns, layout, phase, tool, shape, color, stroke, selectedId, textEdit, busy, free, settings, wins });
-  live.current = { sel, anns, layout, phase, tool, shape, color, stroke, selectedId, textEdit, busy, free, settings, wins };
+  const live = useRef({ sel, anns, layout, phase, tool, shape, color, stroke, selectedId, textEdit, busy, reading, free, settings, wins });
+  live.current = { sel, anns, layout, phase, tool, shape, color, stroke, selectedId, textEdit, busy, reading, free, settings, wins };
 
   // ------------------------------------------------------------ session ----
 
@@ -246,6 +246,8 @@ export function CaptureApp() {
       setReading(false);
       setImgReady(false);
       imgRef.current?.removeAttribute("src");
+      // A busy cursor set while reading must not greet the next capture.
+      if (rootRef.current) rootRef.current.style.cursor = "";
       // Report once the empty state is on screen, so the next show never
       // flashes this capture.
       requestAnimationFrame(() => requestAnimationFrame(() => void captureApi.overlayCleared(gen, monitorIndex).catch(() => {})));
@@ -446,25 +448,38 @@ export function CaptureApp() {
   }, [commitText]);
 
   // Optional "Copiar texto" (S5): Rust reads the frozen frame inside the
-  // selection (annotations aside), copies the text and closes the capture.
+  // selection (annotations aside, but areas hidden with Difuminar are left
+  // out), copies the text and closes the capture. The bars stay up, marked
+  // busy, and Escape cancels.
   const readText = useCallback(async () => {
     const s = sessionRef.current;
     if (live.current.textEdit) commitText();
-    const { sel, layout, busy } = live.current;
+    const { sel, layout, busy, anns } = live.current;
     if (!s || !sel || busy || s.mode === "video") return;
     const clip = intersectRect(sel, layout.frame);
     if (!clip) return;
+    const masks = anns.flatMap((a) => {
+      const r = a.kind === "blur" ? intersectRect(a.box, clip) : null;
+      return r ? [toImagePx(r, layout.frame, layout.scale)] : [];
+    });
     setBusy(true);
     setReading(true);
+    // At once, not on the next mouse move.
+    if (rootRef.current) rootRef.current.style.cursor = "progress";
+    const done = () => {
+      setBusy(false);
+      setReading(false);
+      // Back to the stylesheet's cursor; the next move refines it.
+      if (rootRef.current) rootRef.current.style.cursor = "";
+    };
     try {
-      const res = await captureApi.ocr(s.gen, monitorIndex, toImagePx(clip, layout.frame, layout.scale));
+      const res = await captureApi.ocr(s.gen, monitorIndex, toImagePx(clip, layout.frame, layout.scale), masks);
       if (res.status === "done") return;
-      setBusy(false);
-      setReading(false);
-      void appApi.toast("No encontré texto en el recuadro.", "info");
+      done();
+      if (sessionRef.current?.gen !== s.gen) return;
+      void appApi.toast("No hay texto en el recuadro. Probá con un área más grande o más nítida.", "info");
     } catch (e) {
-      setBusy(false);
-      setReading(false);
+      done();
       if (sessionRef.current?.gen !== s.gen) return;
       void captureApi.pageError("ocr", describeError(e)).catch(() => {});
       void appApi.toast(friendlyMessage(e), "error");
@@ -478,6 +493,7 @@ export function CaptureApp() {
   }, []);
 
   const reselect = useCallback(() => {
+    if (live.current.busy) return;
     if (sessionRef.current?.mode === "editor") {
       setSel(live.current.layout.frame);
       return;
@@ -579,6 +595,9 @@ export function CaptureApp() {
     switch (d.kind) {
       case "new": {
         const q = shift ? squareFrom(d.start, p) : p;
+        // A click wobbles a pixel or two: until the drag is real, stay idle
+        // (the hovered window stays lit; pointerup handles the click).
+        if (!d.prevSel && Math.abs(q.x - d.start.x) < MIN_SEL && Math.abs(q.y - d.start.y) < MIN_SEL) break;
         flushSync(() => {
           setSel(clampRect(normRect(d.start, q), layout.bounds));
           setPhase("selecting");
@@ -634,9 +653,11 @@ export function CaptureApp() {
   const updateCursor = (p: Point) => {
     const el = rootRef.current;
     if (!el) return;
-    const { phase, tool, sel, anns } = live.current;
+    const { phase, tool, sel, anns, busy } = live.current;
     let cursor = "crosshair";
-    if (sessionRef.current?.mode === "video") cursor = "crosshair";
+    // Reading the text: clicks on the canvas are ignored, say so.
+    if (busy) cursor = "progress";
+    else if (sessionRef.current?.mode === "video") cursor = "crosshair";
     else if (phase === "edit" && tool === "text") cursor = "text";
     else if (phase === "edit" && tool === "pointer" && sel) {
       const h = hitHandle(sel, p, HANDLE_HIT);
@@ -812,8 +833,17 @@ export function CaptureApp() {
   onKey.current = (e: KeyboardEvent) => {
     const s = sessionRef.current;
     if (!s) return;
-    const { phase, tool, sel, textEdit, busy } = live.current;
-    if (textEdit || busy) return;
+    const { phase, tool, sel, textEdit, busy, reading } = live.current;
+    if (textEdit) return;
+    if (busy) {
+      // Reading the text can take a while: Escape cancels it (the late
+      // result is dropped on both sides).
+      if (reading && e.key === "Escape") {
+        e.preventDefault();
+        close();
+      }
+      return;
+    }
     const k = e.key.toLowerCase();
     const ctrl = e.ctrlKey || e.metaKey;
     const tKey = performance.now();
@@ -877,7 +907,9 @@ export function CaptureApp() {
 
   // ------------------------------------------------------------ toolbars ----
 
-  const showBars = !!session && session.mode !== "video" && phase === "edit" && !!sel && !busy;
+  // While reading the text the bars stay (marked busy): unmounting them would
+  // drop the keyboard focus and replay their entrance on an empty result.
+  const showBars = !!session && session.mode !== "video" && phase === "edit" && !!sel && (!busy || reading);
   // A moved bar shows an extra "Devolver a su lugar" key: re-measure on both changes.
   const toolsMoved = !!free.tools;
   const actionsMoved = !!free.actions;
@@ -991,7 +1023,7 @@ export function CaptureApp() {
       {visible && mode === "editor" && session?.sourceName && !reading && <div className="cap-hint cap-hint--editor">{session.sourceName}</div>}
       {visible && reading && (
         <div className="cap-hint" role="status">
-          Leyendo el texto…
+          Leyendo el texto… <span className="cap-hint-sep">·</span> <kbd>Esc</kbd> cancelar
         </div>
       )}
 

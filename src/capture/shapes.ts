@@ -379,11 +379,19 @@ export function drawAnn(ctx: CanvasRenderingContext2D, ann: Ann, src: ImageSourc
       ctx.stroke();
       const label = String(num);
       ctx.fillStyle = stepInk(ann.color);
-      ctx.font = STEP_FONT.replace("{size}", String(Math.round(r * (label.length > 1 ? 0.95 : 1.15))));
+      // One digit size for every number (9 and 10 match); only a label wider
+      // than the circle's room shrinks, and just enough to fit.
+      const base = Math.round(r * 1.15);
+      ctx.font = STEP_FONT.replace("{size}", String(base));
+      let m = ctx.measureText(label);
+      const room = r * 1.5;
+      if (m.width > room) {
+        ctx.font = STEP_FONT.replace("{size}", String(Math.floor((base * room) / m.width)));
+        m = ctx.measureText(label);
+      }
       ctx.textAlign = "center";
       ctx.textBaseline = "alphabetic";
       // Center the digits' ink on the circle, not the font's em box.
-      const m = ctx.measureText(label);
       ctx.fillText(label, at.x, at.y + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
       break;
     }
