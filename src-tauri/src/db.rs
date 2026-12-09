@@ -20,10 +20,21 @@ pub(crate) enum Opened {
     InMemory,
 }
 
-const PRAGMAS: &str = "PRAGMA journal_mode=WAL;
+// busy_timeout goes first: switching to WAL needs a lock, and a file briefly
+// held by an antivirus or sync client must be waited for, not given up on.
+const PRAGMAS: &str = "PRAGMA busy_timeout=3000;
+         PRAGMA journal_mode=WAL;
          PRAGMA synchronous=NORMAL;
-         PRAGMA foreign_keys=ON;
-         PRAGMA busy_timeout=3000;";
+         PRAGMA foreign_keys=ON;";
+
+/// True when this session is NOT using the user's real database (it was
+/// recovered empty or lives in memory). Anything that deletes files because
+/// "no row points to them" must not run then.
+static DEGRADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn is_degraded() -> bool {
+    DEGRADED.load(std::sync::atomic::Ordering::SeqCst)
+}
 
 fn is_corruption(e: &rusqlite::Error) -> bool {
     matches!(
@@ -124,6 +135,7 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
     let (conn, opened) = open_recovering(&path, &stamp);
     app.manage(Db(Mutex::new(conn)));
+    DEGRADED.store(opened != Opened::Normal, std::sync::atomic::Ordering::SeqCst);
     let msg = match opened {
         Opened::Normal => return Ok(()),
         Opened::Recovered(_) => {
@@ -159,6 +171,30 @@ pub fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_briefly_locked_database_is_still_opened() {
+        let d = scratch("locked");
+        let p = d.join("captiontool.db");
+        {
+            let c = Connection::open(&p).unwrap();
+            c.execute_batch("PRAGMA journal_mode=DELETE; CREATE TABLE t(x);").unwrap();
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let p2 = p.clone();
+        let holder = std::thread::spawn(move || {
+            let c = Connection::open(&p2).unwrap();
+            c.execute_batch("BEGIN EXCLUSIVE; INSERT INTO t VALUES(1);").unwrap();
+            tx.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(1200));
+            c.execute_batch("COMMIT").unwrap();
+        });
+        rx.recv().unwrap();
+        let (_c, opened) = open_recovering(&p, "T9");
+        holder.join().unwrap();
+        assert_eq!(opened, Opened::Normal);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("lightsper-dbtest-{name}-{}", std::process::id()));

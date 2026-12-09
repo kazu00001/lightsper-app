@@ -242,12 +242,21 @@ fn delete_owned_files(app: &AppHandle, item: &MediaItem) {
     }
 }
 
+/// Whether files no row points to may be deleted. Never when the session is not
+/// on the user's real database (recovered empty, or in memory), when a row could
+/// not be read, or when the history is empty: in all three the missing rows say
+/// nothing about whether the files are still wanted.
+pub(crate) fn orphan_sweep_allowed(db_degraded: bool, rows_all_read: bool, no_rows: bool) -> bool {
+    !db_degraded && rows_all_read && !no_rows
+}
+
 /// Apply the retention settings to copied captures and sweep orphan files
 /// from the app's captures/thumbs folders. Returns (expired items, orphans).
 pub fn enforce_retention(app: &AppHandle) -> (usize, usize) {
     let cs = crate::settings::get(app).capture;
     let captures = crate::paths::captures_dir(app);
     let thumbs = crate::paths::thumbs_dir(app);
+    let mut rows_all_read = true;
     let rows: Vec<MediaItem> = {
         let conn = crate::db::conn(app);
         let Ok(mut st) = conn.prepare(
@@ -256,7 +265,16 @@ pub fn enforce_retention(app: &AppHandle) -> (usize, usize) {
             return (0, 0);
         };
         let Ok(it) = st.query_map([], row) else { return (0, 0) };
-        let rows = it.filter_map(Result::ok).collect();
+        let mut rows = Vec::new();
+        for r in it {
+            match r {
+                Ok(r) => rows.push(r),
+                Err(e) => {
+                    log::warn!("media history: unreadable row ({e}); orphan sweep skipped");
+                    rows_all_read = false;
+                }
+            }
+        }
         rows
     };
     // Only captures kept by the app itself are subject to retention.
@@ -274,6 +292,12 @@ pub fn enforce_retention(app: &AppHandle) -> (usize, usize) {
             delete_owned_files(app, item);
             removed += 1;
         }
+    }
+    if !orphan_sweep_allowed(crate::db::is_degraded(), rows_all_read, rows.is_empty()) {
+        if removed > 0 {
+            let _ = app.emit(EVENT_CHANGED, ());
+        }
+        return (removed, 0);
     }
     // Orphans: files in our folders that no remaining row points to.
     let alive: Vec<&MediaItem> = rows.iter().filter(|r| !expired.contains(&r.id)).collect();
@@ -369,5 +393,21 @@ mod schema_tests {
             .query_row("EXPLAIN QUERY PLAN SELECT id FROM media_history WHERE path = ?1", ["x"], |r| r.get(3))
             .unwrap();
         assert!(plan.contains("media_history_path"), "{plan}");
+    }
+}
+
+#[cfg(test)]
+mod sweep_tests {
+    use super::orphan_sweep_allowed;
+
+    #[test]
+    fn no_orphan_sweep_unless_the_real_history_was_fully_read() {
+        // Recovered-empty or in-memory database: every file would look orphaned.
+        assert!(!orphan_sweep_allowed(true, true, false));
+        // A row failed to decode: its files would look orphaned.
+        assert!(!orphan_sweep_allowed(false, false, false));
+        // Empty history: nothing to compare the folder against.
+        assert!(!orphan_sweep_allowed(false, true, true));
+        assert!(orphan_sweep_allowed(false, true, false));
     }
 }

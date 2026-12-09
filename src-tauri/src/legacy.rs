@@ -10,7 +10,10 @@ use std::path::Path;
 
 /// Whether the old install should be removed: it exists and we are not it.
 pub(crate) fn should_remove(old_uninstaller_exists: bool, current_exe: &Path, old_dir: &Path) -> bool {
-    old_uninstaller_exists && !current_exe.starts_with(old_dir)
+    // Windows paths are case-insensitive: a shortcut with another casing must
+    // still be recognised as the old install itself.
+    let lower = |p: &Path| std::path::PathBuf::from(p.to_string_lossy().to_lowercase());
+    old_uninstaller_exists && !lower(current_exe).starts_with(lower(old_dir))
 }
 
 /// The old install is removed at most this many times; after that we stop
@@ -118,6 +121,15 @@ mod tests {
         assert!(should_remove(true, new_exe, old));
         assert!(!should_remove(true, old_exe, old));
         assert!(!should_remove(false, new_exe, old));
+    }
+
+    #[test]
+    fn removal_ignores_path_case() {
+        let old = Path::new(r"C:\Users\u\AppData\Local\CaptionTool");
+        let exe = Path::new(r"c:\users\u\appdata\local\captiontool\captiontool.exe");
+        assert!(!should_remove(true, exe, old));
+        let other = Path::new(r"c:\users\u\appdata\local\lightsper\captiontool.exe");
+        assert!(should_remove(true, other, old));
     }
 
     #[test]
