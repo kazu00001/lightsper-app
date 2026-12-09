@@ -21,6 +21,9 @@ export interface Begin {
   focused: boolean;
   cursor: [number, number];
   sourceName: string | null;
+  /** Window detection (optional, S4): windows on this monitor in image px,
+   *  front to back. Absent while the setting is off. */
+  windows?: Rect[];
 }
 
 export interface OutputResult {

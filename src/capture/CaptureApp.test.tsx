@@ -284,6 +284,81 @@ async function click(x: number, y: number) {
   await act(async () => void pointer(capRoot(), "pointerup", x, y));
 }
 
+describe("pick a window with one click (S4)", () => {
+  // Front to back, in image px of this monitor.
+  const WINDOWS = [
+    { x: 200, y: 100, w: 800, h: 600 },
+    { x: 0, y: 0, w: 1920, h: 1040 },
+  ];
+  const winBox = () => host.querySelector<HTMLElement>(".cap-win");
+  const selBox = () => host.querySelector<HTMLElement>(".cap-sel");
+
+  it("off: shows no window and a click selects nothing, as before", async () => {
+    await begin({ windows: WINDOWS, cursor: [300, 300] });
+    expect(winBox()).toBeNull();
+    expect(host.querySelector(".cap-hint")?.textContent).toContain("Arrastrá para elegir un área");
+    await click(300, 300);
+    expect(selBox()).toBeNull();
+    expect(docks()).toHaveLength(0);
+  });
+
+  it("on: marks the window under the mouse as soon as the capture opens", async () => {
+    settings.capture.windowDetect = true;
+    await begin({ windows: WINDOWS, cursor: [300, 300] });
+    expect(pos(winBox()!)).toEqual({ x: 200, y: 100 });
+    expect(winBox()!.style.width).toBe("800px");
+    expect(winBox()!.style.height).toBe("600px");
+    expect(host.querySelector(".cap-hint")?.textContent).toContain("clic en una ventana");
+  });
+
+  it("on: follows the mouse to the window under it", async () => {
+    settings.capture.windowDetect = true;
+    await begin({ windows: WINDOWS, cursor: [300, 300] });
+    await act(async () => void pointer(capRoot(), "pointermove", 1500, 900));
+    expect(pos(winBox()!)).toEqual({ x: 0, y: 0 });
+    expect(winBox()!.style.width).toBe("1920px");
+    await act(async () => void pointer(capRoot(), "pointermove", 1500, 1060));
+    expect(winBox()).toBeNull();
+  });
+
+  it("on: a click takes the window whole", async () => {
+    settings.capture.windowDetect = true;
+    await begin({ windows: WINDOWS, cursor: [300, 300] });
+    await click(300, 300);
+    expect(selBox()!.style.width).toBe("800px");
+    expect(selBox()!.style.height).toBe("600px");
+    expect(pos(selBox()!)).toEqual({ x: 200, y: 100 });
+    expect(winBox()).toBeNull();
+    expect(toolsDock()).toBeTruthy();
+  });
+
+  it("on: dragging still selects an area", async () => {
+    settings.capture.windowDetect = true;
+    await begin({ windows: WINDOWS, cursor: [300, 300] });
+    await drag(capRoot(), { x: 100, y: 100 }, { x: 400, y: 300 });
+    expect(selBox()!.style.width).toBe("300px");
+    expect(selBox()!.style.height).toBe("200px");
+  });
+
+  it("on: copies exactly the window's pixels under a fractional zoom", async () => {
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1.25 });
+    settings.capture.windowDetect = true;
+    rpc.replies.output = { status: "done" };
+    const win = { x: 250, y: 125, w: 1000, h: 750 };
+    await begin({ image: [2400, 1350], scale: 1.25, windows: [win], cursor: [400, 400] });
+    await click(320, 320);
+    await key("c", { ctrlKey: true });
+    const out = rpc.calls.find((c) => c.method === "output");
+    expect(out?.args.rect).toEqual(win);
+  });
+
+  it("on: the editor ignores windows", async () => {
+    settings.capture.windowDetect = true;
+    await begin({ mode: "editor", image: [1200, 800], sourceName: "foto.png", windows: WINDOWS, cursor: [300, 300] });
+    expect(winBox()).toBeNull();
+  });
+});
+
 describe("numbered steps (S7)", () => {
   /** A 2D context that keeps the texts of the last redraw. */
   function recordCanvas(): () => string[] {

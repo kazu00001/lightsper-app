@@ -21,6 +21,7 @@ import {
   clampRect,
   dockToolbars,
   fitImage,
+  fromImagePx,
   screenFrame,
   HANDLES,
   handlePoints,
@@ -33,6 +34,7 @@ import {
   sizeLabelPos,
   tipAlign,
   toImagePx,
+  windowAt,
   type Handle,
   type Point,
   type Rect,
@@ -143,12 +145,15 @@ export function CaptureApp() {
   const [busy, setBusy] = useState(false);
   const [outsideTick, setOutsideTick] = useState(0);
   const [videoHover, setVideoHover] = useState(false);
+  /** Window detection (S4): the window under the mouse while nothing is selected. */
+  const [hoverWin, setHoverWin] = useState<Rect | null>(null);
   const [{ canUndo, canRedo }, setUndoState] = useState({ canUndo: false, canRedo: false });
 
   const orientation = settings.uiState.captureToolbarOrientation ?? "vertical";
   const selectionColor = settings.capture.selectionColor || "#ffffff";
   // Optional extras (off by default), read live from the settings.
   const stepOn = !!settings.capture.stepTool;
+  const winOn = !!settings.capture.windowDetect;
 
   const rootRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
@@ -166,10 +171,15 @@ export function CaptureApp() {
   const layout = useMemo(() => computeLayout(session, viewport), [session, viewport]);
   const mode = session?.mode ?? "image";
   const drawing = tool !== "pointer";
+  // Windows a click can take (CSS px, front to back); empty while off.
+  const wins = useMemo(
+    () => (winOn && session?.mode === "image" && session.windows?.length ? session.windows.map((r) => fromImagePx(r, layout.frame, layout.scale)) : []),
+    [winOn, session, layout],
+  );
 
   // Latest values for imperative handlers (pointer, keyboard, canvas).
-  const live = useRef({ sel, anns, layout, phase, tool, shape, color, stroke, selectedId, textEdit, busy, free, settings });
-  live.current = { sel, anns, layout, phase, tool, shape, color, stroke, selectedId, textEdit, busy, free, settings };
+  const live = useRef({ sel, anns, layout, phase, tool, shape, color, stroke, selectedId, textEdit, busy, free, settings, wins });
+  live.current = { sel, anns, layout, phase, tool, shape, color, stroke, selectedId, textEdit, busy, free, settings, wins };
 
   // ------------------------------------------------------------ session ----
 
@@ -184,6 +194,7 @@ export function CaptureApp() {
     setSel(null);
     setPhase("idle");
     setToolState("pointer");
+    setHoverWin(null);
   }, []);
 
   const begin = useCallback(
@@ -252,6 +263,17 @@ export function CaptureApp() {
       window.removeEventListener("resize", onResize);
     };
   }, [begin, end, resetEditing]);
+
+  // Window detection: mark the window under the mouse as soon as the capture
+  // opens, before the first mouse move.
+  useEffect(() => {
+    if (!session || !wins.length) {
+      setHoverWin(null);
+      return;
+    }
+    const [cx, cy] = session.cursor;
+    setHoverWin(windowAt(wins, { x: layout.frame.x + cx / layout.scale, y: layout.frame.y + cy / layout.scale }));
+  }, [session, wins, layout]);
 
   // Report "visible" after the frozen frame is decoded and painted.
   useEffect(() => {
@@ -652,8 +674,14 @@ export function CaptureApp() {
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (drag.current) queue(e);
-    else updateCursor(point(e));
+    if (drag.current) return queue(e);
+    const p = point(e);
+    updateCursor(p);
+    const { wins, phase } = live.current;
+    if (wins.length && phase === "idle") {
+      const w = windowAt(wins, p);
+      setHoverWin((cur) => (cur === w ? cur : w));
+    }
   };
 
   const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -679,15 +707,19 @@ export function CaptureApp() {
           else void captureApi.pickVideo(s.gen, monitorIndex, toImagePx(r, { x: 0, y: 0, w: 0, h: 0 }, dpr), false).catch(reportError);
           return;
         }
-        if (tiny) {
+        // Window detection: a click (no drag) from scratch takes the window under it.
+        const win = tiny && !d.prevSel && s.mode === "image" ? windowAt(live.current.wins, p) : null;
+        if (tiny && !win) {
           setSel(null);
           setPhase("idle");
           return;
         }
-        setSel(r);
+        const picked = win ? clampRect(win, live.current.layout.bounds) : r;
+        setHoverWin(null);
+        setSel(picked);
         setPhase("edit");
         if (s.mode === "image" && live.current.settings.capture.copyOnRelease) {
-          live.current.sel = r;
+          live.current.sel = picked;
           void finish("copy");
         }
         break;
@@ -872,7 +904,10 @@ export function CaptureApp() {
       onPointerCancel={onPointerUp}
       onDoubleClick={onDoubleClick}
       onPointerEnter={() => setVideoHover(true)}
-      onPointerLeave={() => setVideoHover(false)}
+      onPointerLeave={() => {
+        setVideoHover(false);
+        setHoverWin(null);
+      }}
     >
       <img
         ref={imgRef}
@@ -888,6 +923,8 @@ export function CaptureApp() {
         <>
           {sel ? (
             <div className="cap-dim" style={{ transform: `translate(${sel.x}px, ${sel.y}px)`, width: sel.w, height: sel.h }} />
+          ) : hoverWin && phase === "idle" ? (
+            <div className="cap-win" style={{ transform: `translate(${hoverWin.x}px, ${hoverWin.y}px)`, width: hoverWin.w, height: hoverWin.h }} />
           ) : (
             <div className={`cap-dim-full ${mode === "video" && videoHover ? "is-hover" : ""}`} />
           )}
@@ -912,7 +949,8 @@ export function CaptureApp() {
 
       {visible && mode === "image" && phase === "idle" && session?.focused && (
         <div className="cap-hint" role="status">
-          Arrastrá para elegir un área <span className="cap-hint-sep">·</span> <kbd>Ctrl</kbd>+<kbd>A</kbd> pantalla completa{" "}
+          {wins.length ? "Hacé clic en una ventana o arrastrá un área" : "Arrastrá para elegir un área"} <span className="cap-hint-sep">·</span>{" "}
+          <kbd>Ctrl</kbd>+<kbd>A</kbd> pantalla completa{" "}
           <span className="cap-hint-sep">·</span> <kbd>Esc</kbd> salir
         </div>
       )}

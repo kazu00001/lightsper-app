@@ -103,6 +103,16 @@ export function toImagePx(sel: Rect, frame: Rect, scale: number): Rect {
 }
 
 /** "W × H" label: above the selection's top-left corner, inside when it does not fit. */
+/** Inverse of toImagePx: image px of the view → CSS px of the overlay. */
+export function fromImagePx(r: Rect, frame: Rect, scale: number): Rect {
+  return { x: frame.x + r.x / scale, y: frame.y + r.y / scale, w: r.w / scale, h: r.h / scale };
+}
+
+/** The first (frontmost) window that contains `p`, or null. */
+export function windowAt(wins: readonly Rect[], p: Point): Rect | null {
+  return wins.find((w) => rectContains(w, p)) ?? null;
+}
+
 export function sizeLabelPos(sel: Rect, label: Size, screen: Size, gap = 6): Point {
   const above = sel.y - gap - label.h;
   const y = above >= 0 ? above : sel.y + gap;
