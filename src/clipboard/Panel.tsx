@@ -485,7 +485,14 @@ export function Panel() {
             }}
           />
           {typed && (
-            <button type="button" className="cb-search__clear" aria-label="Borrar búsqueda" onClick={() => setQuery("")}>
+            <button
+              type="button"
+              className="cb-search__clear"
+              aria-label="Borrar búsqueda"
+              // Keep focus in the search field so typing can resume at once.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setQuery("")}
+            >
               <IconClose />
             </button>
           )}
@@ -522,7 +529,7 @@ export function Panel() {
         <div className="cb-banner">
           <IconEyeOff />
           <span>Modo incógnito: no se guarda nada nuevo.</span>
-          <Button size="s" variant="ghost" onClick={() => void update({ clipboard: { incognito: false } })}>
+          <Button size="s" variant="ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => void update({ clipboard: { incognito: false } })}>
             Desactivar
           </Button>
         </div>
@@ -540,7 +547,7 @@ export function Panel() {
             <strong>{empty.title}</strong>
             <span>{empty.hint}</span>
             {incognito && !query && filter === "all" && (
-              <Button size="s" variant="secondary" onClick={() => void update({ clipboard: { incognito: false } })}>
+              <Button size="s" variant="secondary" onMouseDown={(e) => e.preventDefault()} onClick={() => void update({ clipboard: { incognito: false } })}>
                 Desactivar incógnito
               </Button>
             )}
