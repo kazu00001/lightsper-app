@@ -38,9 +38,25 @@ describe("Timer", () => {
     }
   });
 
-  it("reserves nothing once the recording is over", () => {
+  // Keeping the reserve through transcribing stops the keys from sliding while
+  // they retract; keeping it at idle means the hidden window already has the
+  // capture size when the hotkey shows it.
+  it("keeps the reserve while transcribing and at idle", () => {
     const html = render({ phase: "transcribing", face: "transcribing" });
-    expect(html).not.toContain("dw-timer--ghost");
+    expect(html).toContain("dw-timer--ghost");
     expect(html).toContain("Transcribiendo…");
+    expect(render({ phase: "idle" })).toContain("dw-timer--ghost");
+  });
+
+  it("reserves nothing once the session ended", () => {
+    expect(render({ phase: "done", face: "transcribing" })).not.toContain("dw-timer--ghost");
+    expect(render({ phase: "error" })).not.toContain("dw-timer--ghost");
+  });
+
+  it("reserves at idle exactly what a fresh recording needs", () => {
+    const ghost = (html: string) => html.match(/<div class="dw-timer dw-timer--ghost"[\s\S]*?<\/div>/)?.[0];
+    const idle = ghost(render({ phase: "idle", elapsedMs: 83_000 }));
+    expect(idle).toBeDefined();
+    expect(idle).toBe(ghost(render({ phase: "recording", elapsedMs: 0 })));
   });
 });
