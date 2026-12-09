@@ -12,7 +12,7 @@
 //! background. Stopping only uploads the tail.
 
 use std::sync::mpsc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -467,6 +467,8 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
         Kind::Folder => (window::FOLDER, "dictation:level"),
         Kind::Recorder => (window::RECORDER, "dictation:recorder-level"),
     };
+    // "Mantener apretado para hablar": double Escape discards, while recording.
+    let _esc = (kind == Kind::Folder && cfg.hold_to_talk).then(|| EscGuard::install(&app, gen));
     loop {
         let msg = rx.recv_timeout(Duration::from_millis(50));
         rs.process(&capture::drain(), &mut pcm);
@@ -908,6 +910,123 @@ fn toggle_as(app: &AppHandle, send: bool) -> Option<u64> {
     None
 }
 
+// -------------------------------------------------------- hold to talk ----
+
+/// "Mantener apretado para hablar" (S1), kept in step with the setting.
+static HOLD_TO_TALK: AtomicBool = AtomicBool::new(false);
+/// A press held at least this long is a hold: releasing the key stops and
+/// transcribes. A shorter one is a tap and works like the plain hotkey.
+const HOLD_MIN: Duration = Duration::from_millis(400);
+/// The press that started the current dictation: when, and its generation.
+static HOLD_PRESS: Mutex<Option<(Instant, u64)>> = Mutex::new(None);
+/// A press may wait for the microphone; its release waits for it.
+static HOLD_SEQ: Mutex<()> = Mutex::new(());
+
+pub fn set_hold_to_talk(on: bool) {
+    HOLD_TO_TALK.store(on, Ordering::SeqCst);
+}
+
+pub fn holds_to_talk() -> bool {
+    HOLD_TO_TALK.load(Ordering::SeqCst)
+}
+
+fn is_hold(pressed: Instant, released: Instant) -> bool {
+    released.saturating_duration_since(pressed) >= HOLD_MIN
+}
+
+/// The dictation hotkey went down (`down`) or up at `at`, with hold to talk
+/// on. Down works like `toggle`; up after a hold stops the dictation that
+/// press started and transcribes it.
+pub fn hold_key(app: &AppHandle, down: bool, at: Instant) {
+    let _seq = HOLD_SEQ.lock();
+    if down {
+        let started = toggle_as(app, false);
+        *HOLD_PRESS.lock() = started.map(|gen| (at, gen));
+        return;
+    }
+    let press = HOLD_PRESS.lock().take();
+    if let Some((pressed, gen)) = press {
+        if is_hold(pressed, at) && S.lock().gen == gen {
+            stop(app, true);
+        }
+    }
+}
+
+// ------------------------------------------------------- double escape ----
+
+/// Two Escape presses this close discard a hold-to-talk dictation.
+const ESC_WINDOW: Duration = Duration::from_millis(700);
+const VK_ESCAPE: u16 = 0x1B;
+const ESC_HOOK: &str = "dictation-esc";
+/// The session whose Escape handler is installed.
+static ESC_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// Double Escape: a held key (auto-repeat) is one press; a second press
+/// needs a release in between.
+#[derive(Debug, Default)]
+struct EscPresses {
+    held: bool,
+    last: Option<Instant>,
+}
+
+impl EscPresses {
+    /// True on the second press within `ESC_WINDOW`.
+    fn key(&mut self, down: bool, at: Instant) -> bool {
+        if !down {
+            self.held = false;
+            return false;
+        }
+        if self.held {
+            return false;
+        }
+        self.held = true;
+        match self.last.take() {
+            Some(prev) if at.saturating_duration_since(prev) <= ESC_WINDOW => true,
+            _ => {
+                self.last = Some(at);
+                false
+            }
+        }
+    }
+}
+
+/// Watches Escape (never swallowing it) while one session records.
+struct EscGuard {
+    gen: u64,
+}
+
+impl EscGuard {
+    fn install(app: &AppHandle, gen: u64) -> Self {
+        ESC_GEN.store(gen, Ordering::SeqCst);
+        let app = app.clone();
+        let presses = Mutex::new(EscPresses::default());
+        crate::platform::kbhook::set_handler(
+            ESC_HOOK,
+            Some(Arc::new(move |ev: crate::platform::kbhook::KeyEvent| {
+                if ev.vk == VK_ESCAPE && presses.lock().key(ev.down, Instant::now()) {
+                    // Never wait inside the keyboard hook.
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        if S.lock().gen == gen {
+                            cancel(&app);
+                        }
+                    });
+                }
+                false
+            })),
+        );
+        Self { gen }
+    }
+}
+
+impl Drop for EscGuard {
+    fn drop(&mut self) {
+        let gen = self.gen;
+        // A newer session may already watch Escape: leave its handler.
+        crate::platform::kbhook::remove_handler_unless(ESC_HOOK, move || ESC_GEN.load(Ordering::SeqCst) != gen);
+    }
+}
+
 pub fn stop(app: &AppHandle, transcribe: bool) -> bool {
     {
         let mut s = S.lock();
@@ -1256,6 +1375,40 @@ mod tests {
         assert!(!keeps_discarded(Duration::from_secs(9)));
         assert!(keeps_discarded(Duration::from_secs(10)));
         assert_eq!(discarded_message(65), "Descartaste la grabación de 1:05.");
+    }
+
+    #[test]
+    fn a_hold_stops_on_release_but_a_short_tap_keeps_recording() {
+        let t0 = Instant::now();
+        assert!(!is_hold(t0, t0 + Duration::from_millis(150)), "a tap works like today");
+        assert!(!is_hold(t0, t0 + Duration::from_millis(399)));
+        assert!(is_hold(t0, t0 + Duration::from_millis(400)));
+        assert!(is_hold(t0, t0 + Duration::from_secs(20)));
+        // A release reported before its press is never a hold.
+        assert!(!is_hold(t0 + Duration::from_secs(1), t0));
+    }
+
+    #[test]
+    fn hold_to_talk_is_off_until_its_setting_turns_it_on() {
+        assert!(!holds_to_talk());
+    }
+
+    #[test]
+    fn double_escape_discards_but_one_or_a_held_escape_does_not() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut e = EscPresses::default();
+        assert!(!e.key(true, ms(0)), "one press arms");
+        assert!(!e.key(true, ms(100)), "auto-repeat of a held key is the same press");
+        assert!(!e.key(false, ms(150)));
+        assert!(e.key(true, ms(600)), "second press within the window discards");
+
+        let mut e = EscPresses::default();
+        assert!(!e.key(true, ms(0)));
+        assert!(!e.key(false, ms(50)));
+        assert!(!e.key(true, ms(800)), "too late: arms again");
+        assert!(!e.key(false, ms(850)));
+        assert!(e.key(true, ms(1200)));
     }
 
     #[test]
