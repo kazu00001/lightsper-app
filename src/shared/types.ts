@@ -298,6 +298,8 @@ export interface ShelfItem {
 /** Response of `hotkeys.status`. `failed` may be absent (older backends): no failures. */
 export interface HotkeyStatus {
   suspended: boolean;
+  /** Paused from the tray ("Pausar atajos"). */
+  paused?: boolean;
   registered: number;
   failed?: { action: string; reason: "taken" | "invalid" }[];
 }

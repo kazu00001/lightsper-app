@@ -25,17 +25,39 @@ export function useDefaultHotkeys(): Settings["hotkeys"] | null {
   return d;
 }
 
+/** Whether the hotkeys are paused from the tray; re-read when the window regains focus. */
+function useHotkeysPaused(): boolean {
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const read = () =>
+      void hotkeys
+        .status()
+        .then((s) => alive && setPaused(!!s.paused))
+        .catch(() => {});
+    read();
+    window.addEventListener("focus", read);
+    return () => {
+      alive = false;
+      window.removeEventListener("focus", read);
+    };
+  }, []);
+  return paused;
+}
+
 export function HotkeysSection() {
   const sv = useSectionSave();
   const hk = sv.settings.hotkeys;
   const status = useAppStatus();
   const locked = isBusy(status);
   const defaults = useDefaultHotkeys();
+  const paused = useHotkeysPaused();
 
   return (
     <>
       <SectionHeader id="hotkeys" save={sv} />
       {locked && <Notice tone="warn">Terminá la grabación para cambiar los atajos.</Notice>}
+      {paused && !locked && <Notice tone="info">Los atajos están en pausa. Reanudalos desde el menú de la bandeja.</Notice>}
 
       <Group title="Tus atajos">
         {HOTKEY_ROWS.map((r) => (

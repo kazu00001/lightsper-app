@@ -214,6 +214,25 @@ pub fn startup_notice(errors: &[(Action, Invalid)]) -> Option<String> {
     }
 }
 
+/// Toast for an optional hotkey that did not register when its feature was
+/// turned on. Its combination is only checked against the base hotkeys while
+/// it is on, so a base hotkey may already have it: say so instead of blaming
+/// another app.
+pub fn optional_notice(action: Action, errors: &[(Action, Invalid)], h: &Hotkeys) -> Option<String> {
+    let (_, e) = errors.iter().find(|(a, _)| *a == action)?;
+    let wanted = parse(&action.get(h)).ok().map(|sc| canonical(&sc));
+    let base = Action::ALL
+        .iter()
+        .copied()
+        .filter(|&o| o != action)
+        .find(|o| wanted.is_some() && parse(&o.get(h)).ok().map(|sc| canonical(&sc)) == wanted);
+    Some(match (base, failure_reason(e)) {
+        (Some(o), _) => format!("El atajo de {} no se activó: ya lo usa el atajo de {}. Cambialo en Configuración › Atajos.", action.label(), o.label()),
+        (None, "taken") => format!("El atajo de {} no se activó: otra app ya lo usa. Cambialo en Configuración › Atajos.", action.label()),
+        (None, _) => format!("El atajo de {} no es válido y no se activó. Revisalo en Configuración › Atajos.", action.label()),
+    })
+}
+
 /// One entry of the `failed` list returned by the `status` RPC.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FailedHotkey {
@@ -255,19 +274,20 @@ fn registered_action(shortcut: &Shortcut) -> Option<Action> {
 }
 
 /// Whether a hotkey goes through "Mantener apretado para hablar" (its press
-/// and release are timed) instead of running its action on the press.
+/// and release are timed) instead of running its action on the press. Both
+/// dictation hotkeys do: "Dictar y enviar" works like the dictation.
 #[cfg_attr(not(feature = "dictation"), allow(dead_code))]
 fn times_hold(hold_to_talk: bool, action: Action) -> bool {
-    hold_to_talk && action == Action::Dictation
+    hold_to_talk && matches!(action, Action::Dictation | Action::DictateSend)
 }
 
 /// A hotkey went down at `at`. With "Mantener apretado para hablar" on, the
-/// dictation hotkey also times the press; everything else runs its action.
+/// dictation hotkeys also time the press; everything else runs its action.
 fn pressed(app: &AppHandle, action: Action, at: Instant) {
     #[cfg(feature = "dictation")]
     if times_hold(crate::dictation::holds_to_talk(), action) {
         log::info!("hotkey: {action:?} (hold to talk)");
-        crate::dictation::hold_key(app, true, at);
+        crate::dictation::hold_key(app, true, at, action == Action::DictateSend);
         return;
     }
     let _ = at;
@@ -275,12 +295,12 @@ fn pressed(app: &AppHandle, action: Action, at: Instant) {
 }
 
 /// A hotkey went up. Only "Mantener apretado para hablar" listens: releasing
-/// the dictation hotkey after a hold stops and transcribes.
+/// a dictation hotkey after a hold stops and transcribes.
 fn released(app: &AppHandle, shortcut: &Shortcut) {
     #[cfg(feature = "dictation")]
-    if crate::dictation::holds_to_talk() && registered_action(shortcut).is_some_and(|a| times_hold(true, a)) {
+    if let Some(action) = registered_action(shortcut).filter(|&a| times_hold(crate::dictation::holds_to_talk(), a)) {
         let (app, at) = (app.clone(), Instant::now());
-        std::thread::spawn(move || crate::dictation::hold_key(&app, false, at));
+        std::thread::spawn(move || crate::dictation::hold_key(&app, false, at, action == Action::DictateSend));
     }
     #[cfg(not(feature = "dictation"))]
     let _ = (app, shortcut);
@@ -517,7 +537,7 @@ pub async fn rpc(app: &AppHandle, method: &str, a: Value) -> AppResult<Value> {
         }
         "status" => {
             let errors = REGISTERED.lock().as_ref().map(|m| m.len()).unwrap_or(0);
-            ok(serde_json::json!({ "suspended": *SUSPENDED.lock(), "registered": errors, "failed": *FAILED.lock() }))
+            ok(serde_json::json!({ "suspended": *SUSPENDED.lock(), "paused": is_paused(), "registered": errors, "failed": *FAILED.lock() }))
         }
         _ => Err(AppError::unknown_method("hotkeys", method)),
     }
@@ -528,13 +548,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_dictation_hotkey_times_a_hold_and_only_when_it_is_on() {
+    fn only_the_dictation_hotkeys_time_a_hold_and_only_when_it_is_on() {
         // Off: every hotkey runs its action on the press, releases are ignored.
-        for a in Action::ALL {
+        for a in [Action::ALL.as_slice(), &[Action::DictateSend]].concat() {
             assert!(!times_hold(false, a), "{a:?}");
         }
+        // "Dictar y enviar" works like the dictation: hold, talk, let go.
         assert!(times_hold(true, Action::Dictation));
-        for a in [Action::Capture, Action::Record, Action::Clipboard, Action::Replay, Action::DictateSend] {
+        assert!(times_hold(true, Action::DictateSend));
+        for a in [Action::Capture, Action::Record, Action::Clipboard, Action::Replay] {
             assert!(!times_hold(true, a), "{a:?}");
         }
     }
@@ -623,6 +645,26 @@ mod tests {
         let mixed = startup_notice(&[(Action::Capture, bad()), (Action::Record, taken())]).unwrap();
         assert!(!mixed.contains("otra app"), "{mixed}");
         assert!(mixed.starts_with("2 atajos"));
+    }
+
+    #[test]
+    fn optional_notice_names_the_base_hotkey_that_already_has_the_combination() {
+        let mut hk = Hotkeys::default();
+        let taken = || invalid("in_use", "Otra app ya usa ese atajo.");
+        // Registered fine: nothing to say.
+        assert_eq!(optional_notice(Action::DictateSend, &[(Action::Capture, taken())], &hk), None);
+        // A base hotkey has it: name it, never "otra app".
+        hk.capture = hk.dictate_send.clone();
+        assert_eq!(
+            optional_notice(Action::DictateSend, &[(Action::DictateSend, taken())], &hk).as_deref(),
+            Some("El atajo de dictar y enviar no se activó: ya lo usa el atajo de captura de imagen. Cambialo en Configuración › Atajos.")
+        );
+        // Nobody here has it: another app does.
+        hk.capture = Hotkeys::default().capture;
+        let other = optional_notice(Action::DictateSend, &[(Action::DictateSend, taken())], &hk).unwrap();
+        assert!(other.contains("otra app ya lo usa"), "{other}");
+        let bad = optional_notice(Action::DictateSend, &[(Action::DictateSend, invalid("invalid", "x"))], &hk).unwrap();
+        assert!(bad.contains("no es válido") && !bad.contains("otra app"), "{bad}");
     }
 
     #[test]
