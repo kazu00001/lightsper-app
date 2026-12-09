@@ -48,6 +48,9 @@ export interface Settings {
     videoFps: 24 | 30 | 60;
     videoShowCursor: boolean;
     lastSaveDir: string | null;
+    keepCopiedCaptures: boolean;
+    copiedCapturesDays: number;
+    copiedCapturesMax: number;
   };
   replay: {
     enabled: boolean;

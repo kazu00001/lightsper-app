@@ -9,6 +9,7 @@ use std::time::Instant;
 use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
 
+use super::files;
 use super::frame::{self, ImageFmt};
 use super::{end, restore, with_session, Kind};
 use crate::error::{ok, AppError, AppResult};
@@ -61,7 +62,9 @@ async fn copy(app: &AppHandle, gen: u64, bmp: Arc<Bitmap>, t: Timing) -> AppResu
     log::info!("latency: capture key->clipboard ready {:.0}ms ({}x{})", t.total_ms(), bmp.w, bmp.h);
     toast::success(app, "Copiado");
     end(app, gen, false);
-    persist(app, bmp, None);
+    if settings::get(app).capture.keep_copied_captures {
+        persist(app, bmp, None);
+    }
     ok(json!({ "status": "done" }))
 }
 
@@ -121,7 +124,8 @@ async fn save(app: &AppHandle, gen: u64, bmp: Arc<Bitmap>) -> AppResult<Value> {
     let b = bmp.clone();
     let p = path.clone();
     let written = blocking(move || -> anyhow::Result<()> {
-        std::fs::write(&p, encode(&b, fmt)?)?;
+        // Never truncate an existing file before the new bytes are complete (C4).
+        files::write_atomic(&p, &encode(&b, fmt)?)?;
         Ok(())
     })
     .await?;
@@ -190,6 +194,10 @@ fn persist(app: &AppHandle, bmp: Arc<Bitmap>, saved: Option<PathBuf>) {
         match res {
             Ok(()) => log::info!("capture: history saved in {} ms", t.elapsed().as_millis()),
             Err(e) => log::warn!("capture history: {e:#}"),
+        }
+        let (expired, orphans) = media_history::enforce_retention(&app);
+        if expired + orphans > 0 {
+            log::info!("capture: retention removed {expired} copied captures and {orphans} orphan files");
         }
     });
 }

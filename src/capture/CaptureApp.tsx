@@ -13,6 +13,8 @@ import { ctUrl, on } from "../shared/rpc";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { captureApi, EV_BEGIN, EV_CLAIM, EV_END, type Begin, type OutputAction } from "./api";
 import { flatten } from "./flatten";
+import { cancelPlan } from "./drag";
+import { describeError, friendlyMessage } from "./errors";
 import {
   clampBar,
   clampRect,
@@ -40,7 +42,7 @@ import { loadCollapsed, saveCollapsed } from "./prefs";
 
 type Phase = "idle" | "selecting" | "edit";
 type Drag =
-  | { kind: "new"; start: Point }
+  | { kind: "new"; start: Point; prevSel: Rect | null; prevEdit: boolean }
   | { kind: "move"; start: Point; orig: Rect }
   | { kind: "resize"; handle: Handle; orig: Rect }
   | { kind: "draw"; ann: Ann; start: Point }
@@ -395,7 +397,8 @@ export function CaptureApp() {
       setBusy(false);
       if (sessionRef.current?.gen !== s.gen) return;
       void captureApi.restore(s.gen);
-      void appApi.toast(e instanceof Error && e.message !== "empty" ? e.message : "No se pudo terminar la captura. Probá de nuevo.", "error");
+      void captureApi.pageError("output", describeError(e)).catch(() => {});
+      void appApi.toast(friendlyMessage(e), "error");
     }
   }, [commitText]);
 
@@ -513,7 +516,8 @@ export function CaptureApp() {
       case "draw": {
         const a = d.ann;
         if (a.kind === "pen" || a.kind === "highlighter") {
-          d.ann = { ...a, points: [...a.points, ...(pend.pts.length ? pend.pts : [p])] };
+          // Append in place: copying the whole stroke per frame is quadratic.
+          for (const q of pend.pts.length ? pend.pts : [p]) a.points.push(q);
         } else if (a.kind === "line" || a.kind === "arrow") {
           d.ann = { ...a, b: shift ? snap45(a.a, p) : p };
         } else if ("box" in a) {
@@ -577,7 +581,7 @@ export function CaptureApp() {
     if (s.mode === "video" || phase === "idle") {
       if (s.monitorCount > 1) void captureApi.claim(s.gen, monitorIndex).catch(() => {});
       if (s.mode !== "video" && !rectContains(layout.bounds, p)) return;
-      drag.current = { kind: "new", start: p };
+      drag.current = { kind: "new", start: p, prevSel: null, prevEdit: false };
       capture();
       return;
     }
@@ -598,7 +602,7 @@ export function CaptureApp() {
           // Outside the frame: start a new selection (annotations stay put).
           setSelectedId(null);
           if (s.monitorCount > 1) void captureApi.claim(s.gen, monitorIndex).catch(() => {});
-          drag.current = { kind: "new", start: p };
+          drag.current = { kind: "new", start: p, prevSel: sel, prevEdit: phase === "edit" };
           setPhase("selecting");
         } else {
           setSelectedId(null);
@@ -688,8 +692,8 @@ export function CaptureApp() {
   };
 
   const reportError = (e: unknown) => {
-    const msg = e instanceof Error ? e.message : "Algo salió mal. Probá de nuevo.";
-    void appApi.toast(msg, "error");
+    void captureApi.pageError("rpc", describeError(e)).catch(() => {});
+    void appApi.toast(friendlyMessage(e), "error");
   };
 
   const barGrip = (which: "tools" | "actions") => (e: ReactPointerEvent) => {
@@ -717,8 +721,18 @@ export function CaptureApp() {
     if (e.key === "Escape") {
       e.preventDefault();
       if (drag.current) {
+        // Cancel the drag and put back what it had already changed (C8).
+        const plan = cancelPlan(drag.current);
         drag.current = null;
         pending.current = null;
+        if (raf.current) {
+          cancelAnimationFrame(raf.current);
+          raf.current = 0;
+        }
+        if (plan.sel !== undefined) setSel(plan.sel);
+        if (plan.phase) setPhase(plan.phase);
+        const restored = plan.ann;
+        if (restored) setAnns(live.current.anns.map((a) => (a.id === restored.id ? restored : a)));
         redraw();
         return;
       }
@@ -771,7 +785,7 @@ export function CaptureApp() {
         ? cur
         : next,
     );
-  });
+  }, [showBars, orientation, collapsed, tool, phase, selectedId, canUndo, canRedo, session]);
 
   const measured = barSizes.tools.w > 0 && barSizes.actions.w > 0;
   const dock = showBars && sel && measured ? dockToolbars(sel, viewport, barSizes, { toolsOrientation: orientation }) : null;
