@@ -120,6 +120,13 @@ describe("tray menu", () => {
     expect(host.textContent).toContain("Grabando");
   });
 
+  it("shows a spinner on the dictation key while transcribing, keeping the short label", async () => {
+    await act(async () => listeners.get("status:changed")!({ dictation: "transcribing", video: false, replay: false, label: "transcribing" }));
+    const key = host.querySelector("#tray-dictation")!;
+    expect(key.querySelector(".tray-big__label")!.textContent).toBe("Dictado");
+    expect(key.querySelector(".tray-big__icon .ct-spinner")).not.toBeNull();
+  });
+
   it("turns the update item into 'Actualizar Lightsper vX' when a version is available", async () => {
     await act(async () => listeners.get("update:state")!({ phase: "available", version: "2.0.0" }));
     expect(host.querySelector("#tray-update")!.textContent).toContain("Actualizar Lightsper v2.0.0");
