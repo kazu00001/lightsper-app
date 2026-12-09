@@ -24,15 +24,16 @@ vi.mock("../shared/rpc", () => {
 const api = vi.hoisted(() => ({}) as Record<string, Record<string, ReturnType<typeof vi.fn>>>);
 vi.mock("../shared/api", () => api);
 
-vi.mock("../shared/bootstrap", () => ({
-  useSettings: () => [
-    {
-      appearance: { customBackground: null },
-      hotkeys: { dictation: "Alt+Shift+Space", capture: "Alt+Shift+KeyS", record: "Alt+Shift+KeyR", clipboard: "Alt+Shift+KeyV" },
-    },
-    vi.fn(),
-  ],
+const extras = vi.hoisted(() => ({}) as Record<string, ReturnType<typeof vi.fn>>);
+vi.mock("./extrasApi", () => ({ trayExtras: extras }));
+
+/** The optional entries are off unless a test turns them on. */
+const settings = vi.hoisted(() => ({
+  appearance: { customBackground: null },
+  hotkeys: { dictation: "Alt+Shift+Space", capture: "Alt+Shift+KeyS", record: "Alt+Shift+KeyR", clipboard: "Alt+Shift+KeyV" },
+  capture: { delayedCapture: false, delaySecs: 3 },
 }));
+vi.mock("../shared/bootstrap", () => ({ useSettings: () => [settings, vi.fn()] }));
 
 let root: Root;
 let host: HTMLDivElement;
@@ -40,6 +41,11 @@ let host: HTMLDivElement;
 beforeEach(async () => {
   calls.length = 0;
   listeners.clear();
+  settings.capture.delayedCapture = false;
+  settings.capture.delaySecs = 3;
+  Object.assign(extras, {
+    startDelayedCapture: rpc("extras.startDelayedCapture"),
+  });
   Object.assign(api, {
     app: {
       status: rpc("app.status", { dictation: "idle", video: false, replay: false, label: "ready" }),
@@ -130,5 +136,35 @@ describe("tray menu", () => {
   it("turns the update item into 'Actualizar Lightsper vX' when a version is available", async () => {
     await act(async () => listeners.get("update:state")!({ phase: "available", version: "2.0.0" }));
     expect(host.querySelector("#tray-update")!.textContent).toContain("Actualizar Lightsper v2.0.0");
+  });
+});
+
+const BASE_ITEMS = ["dictation", "record", "capture", "clipboard", "transcribe", "settings", "update", "quit"];
+const itemIds = () => [...host.querySelectorAll("[role=menuitem]")].map((e) => e.id.replace(/^tray-/, ""));
+const rerender = async () => {
+  const { TrayMenu } = await import("./TrayMenu");
+  await act(async () => root.render(<TrayMenu />));
+};
+
+describe("optional tray entries (S0)", () => {
+  it("with every optional entry off, the menu keeps exactly the base items and asks nothing more", () => {
+    expect(itemIds()).toEqual(BASE_ITEMS);
+    expect(host.querySelector(".tray")!.className).toBe("tray");
+    expect(calls.filter((c) => c.startsWith("extras."))).toEqual([]);
+    key("ArrowUp");
+    expect(activeId()).toBe("tray-quit");
+  });
+
+  it("S9: 'Captura con espera' shows the wait, hides the menu, then starts the countdown", async () => {
+    settings.capture.delayedCapture = true;
+    settings.capture.delaySecs = 5;
+    await rerender();
+    expect(itemIds()).toEqual(["dictation", "record", "capture", "clipboard", "delayedCapture", "transcribe", "settings", "update", "quit"]);
+    const row = host.querySelector<HTMLElement>("#tray-delayedCapture")!;
+    expect(row.textContent).toContain("Captura con espera");
+    expect(row.textContent).toContain("5 s");
+    calls.length = 0;
+    await act(async () => row.click());
+    expect(calls).toEqual(["app.trayHide", "extras.startDelayedCapture"]);
   });
 });

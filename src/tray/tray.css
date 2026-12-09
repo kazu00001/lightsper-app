@@ -230,6 +230,15 @@ body,
   }
 }
 
+/* Optional entries: a short muted note at the row's end. */
+.tray-row__aside {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .tray-badge {
   flex: none;
   font-size: var(--fs-xs);

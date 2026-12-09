@@ -23,7 +23,10 @@ export function Toast() {
     let un: (() => void) | null = null;
     let dead = false;
     void listen<ToastPayload>("toast:show", (e) => {
-      setToast(e.payload);
+      // `durationMs: 0` ends a countdown (S9): drop the pill at once, the
+      // window is hidden right after. Its steps share one id, so the text
+      // changes inside the same pill.
+      setToast(e.payload.durationMs > 0 ? e.payload : null);
       setLeaving(false);
     }).then(async (u) => {
       if (dead) {

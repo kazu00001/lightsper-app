@@ -622,6 +622,9 @@ pub async fn rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
             std::thread::spawn(move || start(&app, a.mode));
             ok(true)
         }
+        // Optional (S9): the tray's "Captura con espera" counts down, then
+        // calls `start` above.
+        "startDelayed" => ok(crate::tray::start_delayed_capture(app)?),
         // Page (re)loaded: catch up with a session that began before it listened.
         "current" => {
             let a: GenArg = args(a)?;
