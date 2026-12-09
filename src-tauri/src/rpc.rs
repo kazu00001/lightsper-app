@@ -192,19 +192,7 @@ async fn app_rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
             crate::whatsnew::finish_onboarding(app);
             ok(true)
         }
-        "showWhatsNew" => {
-            #[derive(Deserialize)]
-            struct A {
-                target: String,
-            }
-            let a: A = args(a)?;
-            crate::whatsnew::show(app, &a.target);
-            ok(true)
-        }
-        "closeWhatsNew" => {
-            crate::whatsnew::close(app);
-            ok(true)
-        }
+        "takePendingWhatsNew" => ok(crate::whatsnew::take_pending()),
         "hideWindow" => {
             let _ = window.hide();
             ok(true)

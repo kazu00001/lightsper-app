@@ -1,11 +1,10 @@
 // Settings › Updates › Novedades: every version's card, newest first, and the
 // welcome card. "Ver" opens the card over Settings.
 
-import { useMemo, useState } from "react";
-import { createPortal } from "react-dom";
+import { useState } from "react";
 import { Button, Field, Group } from "../shared/ui";
-import { RELEASES, cardFor } from "./changelog";
-import { WhatsNewCard } from "./WhatsNewCard";
+import { RELEASES } from "./changelog";
+import { WhatsNewOverlay } from "./WhatsNewOverlay";
 
 const dateParts = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short", year: "numeric" });
 
@@ -19,8 +18,6 @@ export function formatReleaseDate(iso: string): string {
 
 export function WhatsNewList() {
   const [open, setOpen] = useState<string | null>(null);
-  const card = useMemo(() => (open ? cardFor(open) : null), [open]);
-  const close = () => setOpen(null);
 
   return (
     <Group title="Novedades">
@@ -36,13 +33,7 @@ export function WhatsNewList() {
           Ver
         </Button>
       </Field>
-      {card &&
-        createPortal(
-          <div className="wn-overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-            <WhatsNewCard card={card} onClose={close} />
-          </div>,
-          document.body,
-        )}
+      {open && <WhatsNewOverlay target={open} onClose={() => setOpen(null)} />}
     </Group>
   );
 }

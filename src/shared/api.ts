@@ -43,9 +43,8 @@ export const app = {
   openOnboarding: () => call<boolean>("app", "openOnboarding"),
   finishOnboarding: () => call<boolean>("app", "finishOnboarding"),
   hideWindow: () => call<boolean>("app", "hideWindow"),
-  /** Open the floating "what's new" card: a version ("0.1.9") or "welcome". */
-  showWhatsNew: (target: string) => call<boolean>("app", "showWhatsNew", { target }),
-  closeWhatsNew: () => call<boolean>("app", "closeWhatsNew"),
+  /** The "what's new" card Rust wants Settings to show ("0.1.9" or "welcome"), taken once. */
+  takePendingWhatsNew: () => call<string | null>("app", "takePendingWhatsNew"),
   quit: () => call<boolean>("app", "quit"),
   restart: () => call<never>("app", "restart"),
   logs: () => call<LogLine[]>("app", "logs"),

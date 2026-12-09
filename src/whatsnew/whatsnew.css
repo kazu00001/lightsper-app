@@ -524,17 +524,6 @@
   }
 }
 
-/* Floating window: the card sits in the bottom-right corner of its window. */
-.wn-stage {
-  display: grid;
-  align-items: end;
-  justify-items: end;
-  height: 100vh;
-  padding: 8px;
-}
-.wn-stage .wn-card {
-  animation: wn-pop 280ms var(--ease-out) backwards;
-}
 @keyframes wn-pop {
   from {
     opacity: 0;
@@ -542,7 +531,7 @@
   }
 }
 
-/* Settings: the same card over the window. */
+/* The card centered over Settings. */
 .wn-overlay {
   position: fixed;
   inset: 0;
@@ -565,7 +554,6 @@
 @media (prefers-reduced-motion: reduce) {
   .wn-text,
   .wn-art__inner,
-  .wn-stage .wn-card,
   .wn-overlay,
   .wn-overlay .wn-card,
   .wn-caret {

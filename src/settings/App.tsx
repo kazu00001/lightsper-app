@@ -20,6 +20,7 @@ import { HotkeysSection } from "./sections/Hotkeys";
 import { SoundsSection } from "./sections/Sounds";
 import { TranscriptionSection } from "./sections/Transcription";
 import { UpdatesSection, useUpdateState } from "./sections/Updates";
+import { WhatsNewHost } from "../whatsnew/WhatsNewHost";
 
 const VIEWS: Record<SectionId, ComponentType> = {
   transcription: TranscriptionSection,
@@ -128,6 +129,7 @@ export function SettingsApp() {
 
   return (
     <div className="settings">
+      <WhatsNewHost />
       <Titlebar title={title} />
       <div className={`settings__body ${collapsed ? "is-collapsed" : ""}`}>
         <Sidebar ref={sidebarRef} bgRef={bgRef} searchRef={searchRef} active={section} collapsed={collapsed} update={updateState} onSelect={go} onToggle={toggle} />

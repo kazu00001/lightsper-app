@@ -1,19 +1,14 @@
-//! What's new cards ("Novedades", src/whatsnew). After an update, the card of
-//! the new version opens once in a small floating window; on a first install
-//! the welcome card opens when onboarding finishes. The notes live in
+//! What's new cards ("Novedades", src/whatsnew). After an update, the next
+//! start opens Settings with the new version's card over it, once; on a first
+//! install the welcome card opens there when onboarding finishes. The notes live in
 //! src/whatsnew/changelog.json, shared with the frontend and the release script.
 
-use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use parking_lot::Mutex;
+use tauri::{AppHandle, Emitter};
 
-use crate::platform::{self, Rect};
-use crate::winmgr::{self, WinOpts};
+use crate::winmgr;
 use crate::{settings, toast};
 
-pub const LABEL: &str = "whatsnew";
-/// Window size in CSS px, including the margin the card's shadow paints into.
-const W: f64 = 440.0;
-const H: f64 = 560.0;
 pub const WELCOME: &str = "welcome";
 
 const CHANGELOG: &str = include_str!("../../src/whatsnew/changelog.json");
@@ -102,43 +97,26 @@ pub fn finish_onboarding(app: &AppHandle) {
     show(app, WELCOME);
 }
 
-#[derive(Clone, Serialize)]
-struct ShowPayload<'a> {
-    target: &'a str,
+/// The card Settings should show next, taken once by the page.
+static PENDING: Mutex<Option<String>> = Mutex::new(None);
+
+fn set_pending(target: &str) {
+    *PENDING.lock() = Some(target.to_string());
 }
 
-/// Open the floating card for a version ("x.y.z") or the welcome card.
+/// The card waiting to be shown, if any (RPC `app.takePendingWhatsNew`).
+pub fn take_pending() -> Option<String> {
+    PENDING.lock().take()
+}
+
+/// Open Settings on Actualizaciones with a card centered over it: a version
+/// ("x.y.z") or the welcome card. Settings takes the card from the pending
+/// slot when its page mounts, or on `whatsnew:pending` if already open, so a
+/// page still loading never misses it.
 pub fn show(app: &AppHandle, target: &str) {
-    let existing = app.get_webview_window(LABEL);
-    let mut o = WinOpts::overlay(LABEL, &format!("whatsnew.html?v={target}"));
-    o.title = "Novedades de Lightsper".into();
-    o.size = (W, H);
-    let w = match winmgr::build(app, &o) {
-        Ok(w) => w,
-        Err(e) => {
-            log::error!("whatsnew window: {e}");
-            return;
-        }
-    };
-    if existing.is_some() {
-        // Already open: switch the card it shows.
-        let _ = w.emit_to(LABEL, "whatsnew:show", ShowPayload { target });
-    }
-    if let Some(m) = platform::monitor_under_cursor() {
-        let (pw, ph) = (platform::web_px(W, m.scale), platform::web_px(H, m.scale));
-        let margin = (8.0 * m.scale) as i32;
-        let x = m.work.right() - pw - margin;
-        let y = m.work.bottom() - ph - margin;
-        platform::set_window_rect(&w, Rect::new(x, y, pw, ph));
-    }
-    winmgr::show_when_ready(&w);
-}
-
-/// The card was dismissed: free the window.
-pub fn close(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window(LABEL) {
-        let _ = w.close();
-    }
+    set_pending(target);
+    winmgr::open_settings(app, Some("updates".into()));
+    let _ = app.emit_to("settings", "whatsnew:pending", ());
 }
 
 #[cfg(test)]
@@ -175,6 +153,14 @@ mod tests {
         assert!(newer("0.2.0", "0.1.99"));
         assert!(!newer("0.1.9", "0.1.9"));
         assert!(!newer("0.1.8", "0.1.9"));
+    }
+
+    #[test]
+    fn the_pending_card_is_taken_once_and_the_latest_wins() {
+        set_pending("0.1.8");
+        set_pending(WELCOME);
+        assert_eq!(take_pending().as_deref(), Some(WELCOME));
+        assert_eq!(take_pending(), None);
     }
 
     #[test]

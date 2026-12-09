@@ -1,5 +1,5 @@
-// The "what's new" card: one feature at a time, with a drawing on top. Used
-// by the floating window (whatsnew.html) and by Settings › Updates.
+// The "what's new" card: one feature at a time, with a drawing on top. Shown
+// centered over Settings (see WhatsNewOverlay).
 
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
