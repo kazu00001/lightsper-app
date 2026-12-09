@@ -223,37 +223,6 @@ fn probe_encoder(ffmpeg: &Path, cache: &Path) -> Encoder {
     enc
 }
 
-/// A GPU encoder failed at runtime: use the CPU encoder from now on (and
-/// remember it until ffmpeg changes).
-pub fn demote_encoder(app: &AppHandle, failed: Encoder) {
-    let next = failed
-        .runtime_chain()
-        .get(1)
-        .copied()
-        .unwrap_or(Encoder::X264);
-    let mut changed = false;
-    if let Some(t) = STATE.lock().tools.as_mut() {
-        if t.encoder == failed {
-            t.encoder = next;
-            changed = true;
-            let cache = dir(app).join("encoder.json");
-            let _ = std::fs::write(
-                cache,
-                serde_json::json!({ "ffmpeg": fingerprint(&t.ffmpeg), "encoder": next.name() })
-                    .to_string(),
-            );
-        }
-    }
-    if changed {
-        log::warn!(
-            "encoder {} failed at runtime; using {}",
-            failed.name(),
-            next.name()
-        );
-        set(app, |s| s.encoder = Some(next.name().into()));
-    }
-}
-
 /// Retry from the UI ("Reintentar").
 pub fn install(app: &AppHandle) {
     if get().is_none() {

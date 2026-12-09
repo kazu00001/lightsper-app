@@ -260,6 +260,7 @@ fn start(app: &AppHandle, cfg: Config) {
             wrap,
         },
         mic_tee: None,
+        on_audio_error: None,
     };
     let mut st = STATE.lock();
     st.gen += 1;
