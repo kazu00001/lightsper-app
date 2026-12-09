@@ -3,6 +3,12 @@
 /** Files `release.mjs` may find modified before it starts (tooling caches). */
 export const ALLOWED_DIRTY = [/^\.atl\//];
 
+/** npm and npx are .cmd shims on Windows: they only start through a shell.
+ * Their arguments here are paths without spaces and plain words. */
+export function needsShell(cmd, platform) {
+  return platform === "win32" && (cmd === "npm" || cmd === "npx");
+}
+
 /** Parse CLI args: `<x.y.z> [notes] [--promote] [--push] [--skip-checks]`. */
 export function parseArgs(argv) {
   const flags = new Set();

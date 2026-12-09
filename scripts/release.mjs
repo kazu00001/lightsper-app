@@ -17,7 +17,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { buildFeed, missingAssets, parseArgs, preflightProblems, targetDirFromMetadata } from "./release-lib.mjs";
+import { buildFeed, missingAssets, needsShell, parseArgs, preflightProblems, targetDirFromMetadata } from "./release-lib.mjs";
 
 const RELEASES_REPO = "kazu00001/lightsper";
 const KEY_FILE = process.env.TAURI_SIGNING_PRIVATE_KEY_PATH || join(homedir(), ".tauri", "captiontool.key");
@@ -31,9 +31,8 @@ if (!args.versionOk || args.unknown.length) {
 const { version, notes } = args;
 const tag = `v${version}`;
 
-// Only npx needs a shell on Windows (it is a .cmd); its args have no spaces.
 const run = (cmd, a, env) =>
-  execFileSync(cmd, a, { stdio: "inherit", shell: cmd === "npx" && process.platform === "win32", env: { ...process.env, ...env } });
+  execFileSync(cmd, a, { stdio: "inherit", shell: needsShell(cmd, process.platform), env: { ...process.env, ...env } });
 const out = (cmd, a) => execFileSync(cmd, a, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 const succeeds = (cmd, a) => {
   try {
