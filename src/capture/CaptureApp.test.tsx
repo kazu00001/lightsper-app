@@ -229,3 +229,23 @@ describe("text tool", () => {
     expect(ta.style.transform).toMatch(/^translate\(498px, /);
   });
 });
+
+describe("video monitor picker", () => {
+  it("draws a portrait monitor tall and narrow", async () => {
+    await begin({
+      mode: "video",
+      image: null,
+      framePath: null,
+      monitorCount: 2,
+      monitors: [
+        { index: 0, name: "A", primary: true, width: 1920, height: 1080 },
+        { index: 1, name: "B", primary: false, width: 1080, height: 1920 },
+      ],
+    });
+    const screens = host.querySelectorAll<HTMLElement>(".cap-monitor__screen");
+    expect(screens).toHaveLength(2);
+    // The screen row is 84 px tall: a 9:16 screen is 47.25 px wide.
+    expect(parseFloat(screens[1].style.maxWidth)).toBeCloseTo(47.25, 2);
+    expect(parseFloat(screens[0].style.maxWidth)).toBeGreaterThan(132);
+  });
+});
