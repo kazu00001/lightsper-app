@@ -81,6 +81,9 @@
 .ob-step.is-back {
   animation-name: ob-in-back;
 }
+.ob-step.is-initial {
+  animation: none;
+}
 @keyframes ob-in {
   from {
     opacity: 0;

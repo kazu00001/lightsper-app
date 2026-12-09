@@ -81,15 +81,16 @@ export function SettingsApp() {
   }), [go]);
 
   // New section: back to the top, then a short fade that drifts the way you
-  // moved in the list (down the list → the page rises, up → it drops).
+  // moved in the list (down the list → the page rises, up → it drops). Not
+  // on mount: the window is shown mid-fade, so the page would appear faded.
   const prevSection = useRef(section);
   useLayoutEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 });
     const order = (id: SectionId) => SECTIONS.findIndex((s) => s.id === id);
     const dir = Math.sign(order(section) - order(prevSection.current));
     prevSection.current = section;
-    if (!reducedMotion()) {
-      scrollRef.current?.firstElementChild?.animate([{ opacity: 0, transform: `translateY(${dir >= 0 ? 6 : -6}px)` }, { opacity: 1, transform: "none" }], {
+    if (dir !== 0 && !reducedMotion()) {
+      scrollRef.current?.firstElementChild?.animate([{ opacity: 0, transform: `translateY(${dir > 0 ? 6 : -6}px)` }, { opacity: 1, transform: "none" }], {
         duration: 200,
         easing: "cubic-bezier(0.22, 1, 0.36, 1)",
       });
