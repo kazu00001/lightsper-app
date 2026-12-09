@@ -373,6 +373,66 @@ pub fn missing() -> AppError {
     AppError::new("local_model_missing", "Instalá el modelo local en Configuración > Transcripción.")
 }
 
+/// Files deleted when dropped.
+struct TempFiles(Vec<PathBuf>);
+
+impl Drop for TempFiles {
+    fn drop(&mut self) {
+        for f in &self.0 {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+}
+
+/// Delete what an interrupted transcription left in `dir` (`whisper-*`).
+pub fn cleanup_temp(dir: &Path) -> usize {
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    rd.flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("whisper-"))
+        .filter(|e| std::fs::remove_file(e.path()).is_ok())
+        .count()
+}
+
+/// How long a model read stays useful before the OS may have dropped it.
+pub const MODEL_WARM_EVERY: Duration = Duration::from_secs(600);
+
+static MODEL_WARMED: parking_lot::Mutex<Option<Instant>> = parking_lot::Mutex::new(None);
+
+pub fn model_needs_warm(last: Option<Instant>, now: Instant) -> bool {
+    last.is_none_or(|t| now.duration_since(t) >= MODEL_WARM_EVERY)
+}
+
+/// Read the model file once in the background when a dictation starts, so
+/// whisper-cli (which loads the model on every run) finds it in the OS file
+/// cache instead of the disk. The user's speech hides the cost. Cheaper
+/// stand-in for a resident whisper process (audit D9).
+pub fn prewarm_model(app: &AppHandle) {
+    {
+        let mut last = MODEL_WARMED.lock();
+        let now = Instant::now();
+        if !model_needs_warm(*last, now) {
+            return;
+        }
+        *last = Some(now);
+    }
+    let id = crate::settings::get(app).transcription.local_model;
+    let Some(path) = model_path(app, &id).filter(|p| p.exists()) else { return };
+    let _ = std::thread::Builder::new().name("ct-whisper-warm".into()).spawn(move || {
+        use std::io::Read;
+        let t0 = Instant::now();
+        let Ok(mut f) = std::fs::File::open(&path) else { return };
+        let mut buf = vec![0u8; 4 << 20];
+        let mut total = 0u64;
+        while let Ok(n) = f.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            total += n as u64;
+        }
+        log::info!("whisper.cpp: model warmed ({} MB in {} ms)", total >> 20, t0.elapsed().as_millis());
+    });
+}
+
 /// Transcribe 16 kHz samples with whisper-cli.
 /// Run whisper-cli on `samples16k` with the args `make_args` builds, and
 /// return the body of `<out_base>.<ext>`.
@@ -391,6 +451,8 @@ async fn run_cli(
     let stem = format!("whisper-{}", uuid::Uuid::new_v4());
     let wav = tmp.join(format!("{stem}.wav"));
     let out_base = tmp.join(&stem);
+    // Removed when this future ends, also when a cancelled dictation drops it.
+    let _cleanup = TempFiles(vec![wav.clone(), out_base.with_extension(ext)]);
     tokio::fs::write(&wav, super::dsp::wav_bytes(samples16k)).await?;
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
     let mut cmd = tokio::process::Command::new(cli_path(app));
@@ -532,5 +594,37 @@ mod tests {
         assert_eq!(zip_entry_name("a\\b\\c.dll").as_deref(), Some("c.dll"));
         assert_eq!(zip_entry_name("Release/"), None);
         assert_eq!(zip_entry_name("x/.."), None);
+    }
+
+    #[test]
+    fn dropping_the_guard_deletes_the_temp_files() {
+        let dir = std::env::temp_dir().join(format!("ct-local-tmp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("whisper-1.wav"), dir.join("whisper-1.txt"));
+        std::fs::write(&a, b"a").unwrap();
+        std::fs::write(&b, b"b").unwrap();
+        drop(TempFiles(vec![a.clone(), b.clone(), dir.join("never-created.json")]));
+        assert!(!a.exists() && !b.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn startup_cleanup_only_touches_whisper_temp_files() {
+        let dir = std::env::temp_dir().join(format!("ct-local-clean-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("whisper-9.wav"), b"x").unwrap();
+        std::fs::write(dir.join("whisper-9.json"), b"x").unwrap();
+        std::fs::write(dir.join("other.tmp"), b"x").unwrap();
+        assert_eq!(cleanup_temp(&dir), 2);
+        assert!(dir.join("other.tmp").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_model_is_read_again_only_after_a_while() {
+        let now = Instant::now();
+        assert!(model_needs_warm(None, now));
+        assert!(!model_needs_warm(Some(now - Duration::from_secs(60)), now));
+        assert!(model_needs_warm(Some(now - MODEL_WARM_EVERY), now));
     }
 }
