@@ -540,6 +540,32 @@ pub fn set_run_entry(name: &str, command: &str) -> Result<()> {
     Ok(())
 }
 
+const STARTUP_APPROVED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
+/// Raw Task Manager state (Startup apps) of the HKCU Run entry `name`.
+pub fn startup_approved(name: &str) -> Option<Vec<u8>> {
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_BINARY};
+    let key = wide(STARTUP_APPROVED_KEY);
+    let name = wide(name);
+    let mut buf = [0u8; 64];
+    let mut size = buf.len() as u32;
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(key.as_ptr()),
+            PCWSTR(name.as_ptr()),
+            RRF_RT_REG_BINARY,
+            None,
+            Some(buf.as_mut_ptr() as *mut c_void),
+            Some(&mut size),
+        )
+    };
+    if r != ERROR_SUCCESS {
+        return None;
+    }
+    Some(buf[..size as usize].to_vec())
+}
+
 /// Clip a window to `r`: outside it the window is neither drawn nor clickable.
 /// Unlike `set_ignore_cursor_events`, this never touches tao's window flags,
 /// so it cannot hide a window shown with `show_no_activate`.
@@ -686,8 +712,9 @@ pub fn arm_menu_mask_on_release() {
                 unsafe { up.Anonymous.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY };
             }
             send(&[key_input(VK_MASK, false), key_input(VK_MASK, true), up]);
-            // Not from inside the hook: removing a handler takes the lock the hook holds.
-            std::thread::spawn(|| super::kbhook::set_handler("menu-mask", None));
+            // Not from inside the hook: removing a handler takes the lock the hook
+            // holds. A hotkey pressed meanwhile re-arms the mask: keep its handler.
+            std::thread::spawn(|| super::kbhook::remove_handler_unless("menu-mask", || MASK_ARMED.load(Ordering::SeqCst)));
             true
         })),
     );
