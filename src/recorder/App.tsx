@@ -168,8 +168,13 @@ function RecordTab({ st, receivedAt, level, onRecordingStart }: { st: DictationS
         <div className="rec-live__time">
           <i className="rec-live__dot" />
           {formatDuration(elapsed)}
-          {st.phase === "paused" && <span className="rec-tag">En pausa</span>}
-          {st.muted && <span className="rec-tag">Silenciado</span>}
+          {/* Always mounted: they slide open and closed instead of popping in. */}
+          <span className="rec-tag" data-on={st.phase === "paused"}>
+            En pausa
+          </span>
+          <span className="rec-tag" data-on={st.muted}>
+            Silenciado
+          </span>
         </div>
         <div className="rec-meter" aria-hidden>
           <i style={{ "--lvl": st.muted || st.phase === "paused" ? 0 : level } as CSSProperties} />

@@ -11,9 +11,9 @@ import { useSettings } from "../shared/bootstrap";
 import { on } from "../shared/rpc";
 import { playSound, warmUpSounds } from "../shared/sounds";
 import type { DictationPhase, DictationState, FolderModel } from "../shared/types";
-import { formatDuration } from "../shared/ui";
 import { dictInternal, EV, type DeliveryEvent } from "./api";
 import { Folder } from "./Folder";
+import { Timer } from "./Timer";
 import { deliveryNote, timerFace, elapsedNow, errorActions, isUndoDiscard, retryLabel, preview, showDoneBubble, showErrorBubble, soundFor, toVisual, type DeliveryOutcome } from "./logic";
 import "./dictation.css";
 
@@ -255,23 +255,7 @@ export function App() {
           </button>
         </div>
 
-        <div className="dw-timer" data-phase={phase}>
-          {face === "transcribing" ? (
-            <span>Transcribiendo…</span>
-          ) : (
-            <>
-              <i className="dw-timer__dot" />
-              <span className="dw-timer__time">{formatDuration(elapsed)}</span>
-              {phase === "paused" && <span className="dw-timer__tag">En pausa</span>}
-              {st.muted && capturing && <span className="dw-timer__tag">Silenciado</span>}
-            </>
-          )}
-          {(capturing || phase === "transcribing") && (
-            <button type="button" className="dw-x dw-x--s" aria-label="Descartar" title="Descartar" tabIndex={-1} onClick={() => void dictation.cancel()}>
-              <X size={11} />
-            </button>
-          )}
-        </div>
+        <Timer phase={phase} face={face} elapsedMs={elapsed} muted={st.muted} onDiscard={() => void dictation.cancel()} />
       </div>
     </div>
   );
