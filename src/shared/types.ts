@@ -79,6 +79,7 @@ export interface Settings {
     captureToolbarOrientation: "vertical" | "horizontal" | null;
     captureColor: string | null;
     captureStroke: number | null;
+    lastSeenVersion: string;
   };
 }
 

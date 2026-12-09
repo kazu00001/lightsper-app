@@ -329,6 +329,8 @@ pub struct UiState {
     pub capture_toolbar_orientation: Option<String>,
     pub capture_color: Option<String>,
     pub capture_stroke: Option<f64>,
+    /// Last version whose "what's new" card was offered ("" = none yet).
+    pub last_seen_version: String,
 }
 
 // ------------------------------------------------------------ validation ----

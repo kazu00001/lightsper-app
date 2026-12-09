@@ -1,0 +1,86 @@
+{
+  "releases": [
+    {
+      "version": "0.1.9",
+      "date": "2026-12-09",
+      "items": [
+        { "title": "Novedades en cada versión", "body": "Después de actualizar, Lightsper te muestra lo nuevo en tarjetas como esta. Tocá Siguiente para pasar a la próxima.", "art": "whatsnew" },
+        { "title": "Todas las versiones a mano", "body": "En Configuración › Actualizaciones están las novedades de cada versión. Tocá Ver para repasarlas cuando quieras.", "art": "update" }
+      ]
+    },
+    {
+      "version": "0.1.8",
+      "date": "2026-12-09",
+      "items": [
+        { "title": "Tu micrófono, siempre", "body": "El dictado usa el micrófono que elegiste y te avisa si no le llega sonido.", "art": "mic" },
+        { "title": "Contraseñas fuera del historial", "body": "El portapapeles ignora lo que copiás desde gestores de contraseñas.", "art": "clipboard" },
+        { "title": "Borrar es borrar", "body": "Al vaciar el historial también se borran las capturas que habías copiado.", "art": "capture" },
+        { "title": "Tu configuración, a salvo", "body": "Si el archivo de configuración no se puede abrir, Lightsper guarda una copia antes de empezar de nuevo.", "art": "settings" }
+      ]
+    },
+    {
+      "version": "0.1.7",
+      "date": "2026-12-09",
+      "items": [
+        { "title": "Dictado rápido, siempre", "body": "El dictado vuelve a ser rápido después de un rato sin usarlo: Lightsper prepara el compresor de audio mientras hablás.", "art": "speed" }
+      ]
+    },
+    {
+      "version": "0.1.6",
+      "date": "2026-12-03",
+      "items": [
+        { "title": "Arranca con Windows", "body": "Lightsper vuelve a abrirse al iniciar Windows. Si la entrada de inicio apuntaba a otra copia de la app, ahora se corrige sola.", "art": "startup" }
+      ]
+    },
+    {
+      "version": "0.1.5",
+      "date": "2026-12-02",
+      "items": [
+        { "title": "Dibujá mientras grabás", "body": "Lápiz, resaltador, flecha, recuadro, círculo, colores y deshacer, encima de lo que estás grabando.", "art": "draw" },
+        { "title": "Escucha desde el primer instante", "body": "El dictado escucha apenas tocás el atajo, incluso con auriculares inalámbricos. Se puede apagar en Configuración › Transcripción.", "art": "mic" }
+      ]
+    },
+    {
+      "version": "0.1.4",
+      "date": "2026-12-01",
+      "items": [
+        { "title": "Dictado más rápido", "body": "El audio se sube comprimido, así el texto llega antes.", "art": "speed" },
+        { "title": "Pegado más confiable", "body": "El pegado ya no se pierde si dejás Alt apretado, y el contador no titila al terminar.", "art": "dictation" },
+        { "title": "Actualizar con un botón", "body": "Instalar una versión nueva ahora es un solo botón.", "art": "update" }
+      ]
+    },
+    {
+      "version": "0.1.3",
+      "date": "2026-12-01",
+      "items": [
+        { "title": "Actualizaciones sin vueltas", "body": "Las actualizaciones se instalan sin la ventana de Windows: Lightsper te avisa, se cierra y vuelve a abrirse sola.", "art": "update" }
+      ]
+    },
+    {
+      "version": "0.1.2",
+      "date": "2026-12-01",
+      "items": [
+        { "title": "Ahora se llama Lightsper", "body": "Nombre y logo nuevos. Si tenías CaptionTool, se reemplaza solo.", "art": "logo" },
+        { "title": "Pegado en más apps", "body": "El dictado se pega bien en Claude y en otras apps.", "art": "dictation" }
+      ]
+    },
+    {
+      "version": "0.1.1",
+      "date": "2026-11-28",
+      "items": [
+        { "title": "Actualizaciones automáticas", "body": "Lightsper busca versiones nuevas y te avisa cuando hay una.", "art": "update" },
+        { "title": "Elegí qué pantalla grabar", "body": "Si tenés varias pantallas, elegís cuál grabar antes de empezar.", "art": "record" },
+        { "title": "Ajustes más claros", "body": "Un selector de color nuevo y la configuración reordenada para encontrar todo más rápido.", "art": "settings" }
+      ]
+    }
+  ],
+  "welcome": [
+    { "title": "Te damos la bienvenida", "body": "Dictado, capturas, grabación y portapapeles en una sola app que vive en la bandeja, al lado del reloj.", "art": "logo" },
+    { "title": "Dictá en cualquier app", "body": "Con el atajo de dictado hablás y Lightsper escribe por vos donde tengas el cursor.", "art": "dictation" },
+    { "title": "Capturas al instante", "body": "Elegí una parte de la pantalla y la captura queda copiada, lista para pegar.", "art": "capture" },
+    { "title": "Grabá tu pantalla", "body": "Grabá con audio, dibujá encima mientras explicás y recortá el video al terminar.", "art": "record" },
+    { "title": "Todo lo que copiás", "body": "El historial del portapapeles guarda textos e imágenes para volver a pegarlos cuando los necesites.", "art": "clipboard" },
+    { "title": "El estante", "body": "Una ventanita para dejar archivos, imágenes y textos un rato y soltarlos después en otra app.", "art": "shelf" },
+    { "title": "A tu manera", "body": "En Configuración elegís los atajos, el tema, el micrófono y cómo se transcribe tu voz.", "art": "settings" }
+  ]
+}

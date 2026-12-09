@@ -228,19 +228,13 @@ pub(crate) fn just_updated(marker: Option<&str>, current: &str) -> bool {
     marker.map(str::trim) == Some(current)
 }
 
-/// After the silent installer reopens the app, say the update is done.
-pub fn announce_if_updated(app: &AppHandle) {
+/// Whether the silent installer just reopened the app on the new version.
+/// Reads and removes the marker; whatsnew.rs decides what to show.
+pub fn take_update_marker(app: &AppHandle) -> bool {
     let path = marker_path(app);
-    let Ok(marker) = std::fs::read_to_string(&path) else { return };
+    let Ok(marker) = std::fs::read_to_string(&path) else { return false };
     let _ = std::fs::remove_file(&path);
-    let current = app.package_info().version.to_string();
-    if just_updated(Some(&marker), &current) {
-        let app = app.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_secs(2));
-            crate::toast::success(&app, &format!("Lightsper se actualizó a la versión {current}."));
-        });
-    }
+    just_updated(Some(&marker), &app.package_info().version.to_string())
 }
 
 /// Wait until nothing is recording or dictating, then claim the install slot.

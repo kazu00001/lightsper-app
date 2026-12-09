@@ -189,6 +189,20 @@ async fn app_rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
                 let _ = w.close();
             }
             toast::success(app, "Listo para dictar");
+            crate::whatsnew::finish_onboarding(app);
+            ok(true)
+        }
+        "showWhatsNew" => {
+            #[derive(Deserialize)]
+            struct A {
+                target: String,
+            }
+            let a: A = args(a)?;
+            crate::whatsnew::show(app, &a.target);
+            ok(true)
+        }
+        "closeWhatsNew" => {
+            crate::whatsnew::close(app);
             ok(true)
         }
         "hideWindow" => {
