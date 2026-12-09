@@ -468,6 +468,7 @@ export function Panel() {
         onHover={onHover}
         onAction={act}
         quickKey={quickPaste && i < QUICK_PASTE_ROWS ? i + 1 : undefined}
+        quickSlot={quickPaste}
       />,
     );
   }
@@ -592,6 +593,11 @@ export function Panel() {
             <span className="cb-hint">
               <kbd>Ctrl P</kbd> fijar
             </span>
+            {quickPaste && (
+              <span className="cb-hint">
+                <kbd>Ctrl 1–9</kbd> pegar
+              </span>
+            )}
             <span className="cb-hint">
               <kbd>Supr</kbd> eliminar
             </span>

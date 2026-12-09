@@ -26,6 +26,12 @@
   /* Keep text readable over a custom image. */
   box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--bg) 55%, transparent);
 }
+/* A light custom background (dark ink) needs the same darker inks as the
+   light panel colors below. */
+[data-custom-bg="true"][data-ink="dark"] .cb-panel:not(.ink-light) {
+  --cb-accent-ink: #9a5800;
+  --cb-danger-ink: #b3261e;
+}
 .cb-panel.ink-dark {
   --cb-accent-ink: #9a5800;
   --cb-danger-ink: #b3261e;
@@ -505,7 +511,7 @@
   font-variant-numeric: tabular-nums;
   line-height: 15px;
   text-align: center;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .cb-row.is-selected .cb-row__key kbd {
   color: var(--text);
