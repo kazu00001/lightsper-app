@@ -359,6 +359,54 @@ describe("pick a window with one click (S4)", () => {
   });
 });
 
+/** Every key of the actions bar, in order. */
+const actionLabels = () => [...actionsDock().querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
+
+describe("copy the capture's text (S5)", () => {
+  const BEFORE = ["Volver a seleccionar", "Imprimir", "Guardar", "Copiar y cerrar", "Cerrar"];
+
+  it("off: the actions bar keeps exactly its previous keys", async () => {
+    await begin();
+    await drag(capRoot(), { x: 100, y: 100 }, { x: 400, y: 300 });
+    expect(actionLabels()).toEqual(BEFORE);
+  });
+
+  it("on: «Copiar texto» reads the selection's pixels", async () => {
+    settings.capture.ocr = true;
+    let finish: (v: unknown) => void = () => {};
+    rpc.replies.ocr = () => new Promise((r) => (finish = r));
+    await begin();
+    await drag(capRoot(), { x: 100, y: 100 }, { x: 400, y: 300 });
+    expect(actionLabels()).toEqual(["Volver a seleccionar", "Imprimir", "Guardar", "Copiar texto", "Copiar y cerrar", "Cerrar"]);
+    await act(async () => button(actionsDock(), "Copiar texto")!.click());
+    const ocr = rpc.calls.find((c) => c.method === "ocr");
+    expect(ocr).toMatchObject({ mod: "capture", args: { gen: 1, monitor: 0, rect: { x: 100, y: 100, w: 300, h: 200 } } });
+    expect(host.querySelector(".cap-hint")?.textContent).toBe("Leyendo el texto…");
+    await act(async () => finish({ status: "done" }));
+    expect(rpc.toasts).toEqual([]);
+  });
+
+  it("on: says so and stays open when there is no text", async () => {
+    settings.capture.ocr = true;
+    rpc.replies.ocr = { status: "empty" };
+    await begin();
+    await drag(capRoot(), { x: 100, y: 100 }, { x: 400, y: 300 });
+    await act(async () => button(actionsDock(), "Copiar texto")!.click());
+    expect(rpc.toasts).toEqual([{ text: "No encontré texto en el recuadro.", kind: "info" }]);
+    expect(host.querySelector(".cap-hint")).toBeNull();
+    expect(button(actionsDock(), "Copiar texto")).toBeTruthy();
+  });
+
+  it("turns on live, without reopening the capture", async () => {
+    await begin();
+    await drag(capRoot(), { x: 100, y: 100 }, { x: 400, y: 300 });
+    expect(button(actionsDock(), "Copiar texto")).toBeNull();
+    settings.capture.ocr = true;
+    await rerender();
+    expect(button(actionsDock(), "Copiar texto")).toBeTruthy();
+  });
+});
+
 describe("numbered steps (S7)", () => {
   /** A 2D context that keeps the texts of the last redraw. */
   function recordCanvas(): () => string[] {

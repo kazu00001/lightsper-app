@@ -25,6 +25,7 @@ import {
   Printer,
   Redo2,
   Save,
+  ScanText,
   Square,
   SquareDashed,
   Star,
@@ -360,6 +361,8 @@ export interface ActionsBarProps {
   onCopy: () => void;
   onSave: () => void;
   onPrint: () => void;
+  /** Optional "Copiar texto" (S5): shown only when given. */
+  onReadText?: () => void;
   onReselect: () => void;
   onClose: () => void;
   onGripDown: (e: ReactPointerEvent) => void;
@@ -393,6 +396,11 @@ export const ActionsBar = memo(function ActionsBar(p: ActionsBarProps) {
       <Btn label="Guardar" hint="Ctrl+S" tipSide={s} onClick={p.onSave}>
         <Save size={18} />
       </Btn>
+      {p.onReadText && (
+        <Btn label="Copiar texto" tipSide={s} onClick={p.onReadText}>
+          <ScanText size={18} />
+        </Btn>
+      )}
       <Btn label="Copiar y cerrar" hint="Ctrl+C" tipSide={s} className="cap-btn--primary" onClick={p.onCopy}>
         <Copy size={18} />
       </Btn>

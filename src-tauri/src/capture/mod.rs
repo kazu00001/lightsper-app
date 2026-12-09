@@ -34,6 +34,7 @@ use crate::rpc::ProtoResponse;
 
 pub(crate) mod files;
 mod frame;
+mod ocr;
 mod output;
 mod overlay;
 mod winpick;
@@ -629,6 +630,15 @@ struct PixelsArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct OcrArgs {
+    gen: u64,
+    monitor: usize,
+    /// Selection in image px relative to the view.
+    rect: Rect,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct VideoArgs {
     gen: u64,
     monitor: usize,
@@ -738,6 +748,56 @@ pub async fn rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
                 .await
                 .map_err(AppError::internal)?;
             output::deliver(app, a.gen, a.action, Arc::new(bmp), output::Timing { since: t, key_ms: a.key_ms }).await
+        }
+        // Optional "Copiar texto" (S5): read the selection's text offline and
+        // copy it. The overlay stays up (busy) while the engine reads.
+        "ocr" => {
+            let a: OcrArgs = args(a)?;
+            if !crate::settings::get(app).capture.ocr {
+                return Err(AppError::new("ocr_off", "Activá «Copiar el texto de la captura» en Configuración."));
+            }
+            let (bitmap, src) = with_session(a.gen, |s| Ok((s.bitmap.clone(), s.view(a.monitor)?.src)))?;
+            let bitmap = bitmap.ok_or_else(|| AppError::bad_args("no frame in this session"))?;
+            let crop = frame::sel_to_src(src, a.rect)
+                .ok_or_else(|| AppError::new("empty_selection", "Elegí un área antes de continuar."))?;
+            let t = Instant::now();
+            let read = tauri::async_runtime::spawn_blocking(move || {
+                ocr::recognize(&bitmap.crop(crop.x, crop.y, crop.w, crop.h))
+            })
+            .await
+            .map_err(AppError::internal)?;
+            let text = match read {
+                Ok(text) => text,
+                Err(ocr::OcrError::Unavailable) => {
+                    return Err(AppError::new(
+                        "ocr_unavailable",
+                        "Windows no tiene un idioma para leer texto. Sumalo en Configuración de Windows › Hora e idioma.",
+                    ))
+                }
+                Err(ocr::OcrError::Failed(e)) => {
+                    log::warn!("capture ocr: {e}");
+                    return Err(AppError::new("ocr_failed", "No se pudo leer el texto. Probá de nuevo."));
+                }
+            };
+            log::info!(
+                "capture ocr: {} chars from {}x{} in {} ms",
+                text.chars().count(),
+                crop.w,
+                crop.h,
+                t.elapsed().as_millis()
+            );
+            if text.is_empty() {
+                return ok(json!({ "status": "empty" }));
+            }
+            // Closed while reading (Escape): nothing to copy.
+            with_session(a.gen, |_| Ok(()))?;
+            platform::clipboard_set_text(&text, false).map_err(|e| {
+                log::error!("capture ocr copy: {e:#}");
+                AppError::new("copy_failed", "No se pudo copiar el texto. Probá de nuevo.")
+            })?;
+            crate::toast::success(app, "Texto copiado");
+            end(app, a.gen, true);
+            ok(json!({ "status": "done" }))
         }
         "pickVideo" => {
             let a: VideoArgs = args(a)?;
