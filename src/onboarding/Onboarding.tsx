@@ -43,6 +43,8 @@ export function Onboarding() {
   const onLocalReady = useCallback((v: boolean) => setLocalReady(v), []);
   const [blockedHint, setBlockedHint] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  // The first screen is drawn in place: the window appears mid-fade otherwise.
+  const [moved, setMoved] = useState(false);
   useBackgroundAccess(settings);
 
   useEffect(() => {
@@ -61,6 +63,7 @@ export function Onboarding() {
     const next = flowReduce(flow, a, ctx);
     setError(null);
     setBlockedHint(a.type === "next" && next === flow && flow.index >= 0);
+    if (next !== flow) setMoved(true);
     setFlow(next);
   };
 
@@ -102,7 +105,7 @@ export function Onboarding() {
       </div>
 
       <div className="ob-body">
-        <div key={step ?? "welcome"} className={`ob-step ${flow.dir > 0 ? "is-fwd" : "is-back"}`}>
+        <div key={step ?? "welcome"} className={`ob-step ${flow.dir > 0 ? "is-fwd" : "is-back"}${moved ? "" : " is-initial"}`}>
           {step === null ? (
             <Welcome t={t} lang={lang} onLang={setLang} onStart={() => dispatch({ type: "next" })} ready={platform !== null} />
           ) : (
