@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { app as appApi } from "../shared/api";
+import { fontsLoaded } from "../shared/settle";
 
 export interface ToastPayload {
   id: number;
@@ -24,12 +25,16 @@ export function Toast() {
     void listen<ToastPayload>("toast:show", (e) => {
       setToast(e.payload);
       setLeaving(false);
-    }).then((u) => {
+    }).then(async (u) => {
       if (dead) {
         u();
         return;
       }
       un = u;
+      // The page renders no text until the first toast, so its face would be
+      // fetched while that toast animates in (fallback font, then a swap).
+      // Load it now, while the window is still hidden.
+      await fontsLoaded(500, '600 14.5px "Schibsted Grotesk Variable"');
       // Rust keeps toasts until now: an event sent before the listener exists is lost.
       void appApi.windowReady().catch(() => {});
     });
