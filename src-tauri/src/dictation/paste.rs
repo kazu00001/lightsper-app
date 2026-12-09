@@ -170,6 +170,12 @@ pub(crate) fn paste_dropped(before: Option<&str>, after: Option<&str>) -> bool {
     matches!((before, after), (Some(b), Some(a)) if a == b)
 }
 
+/// Whether to send Ctrl+V again: the first check saw no change, and a second
+/// one a moment later (slow Electron fields insert late) still sees none.
+pub(crate) fn needs_resend(before: Option<&str>, after: Option<&str>, later: Option<&str>) -> bool {
+    paste_dropped(before, after) && paste_dropped(before, later)
+}
+
 /// Put the old clipboard back only if nothing was copied since our write.
 fn should_restore(seq_after_write: u32, seq_now: u32) -> bool {
     seq_after_write == seq_now
@@ -200,7 +206,18 @@ pub fn deliver(text: &str, target: Option<&Target>, auto_copy: bool, auto_paste:
                 // Give the app a moment to insert, then check it did.
                 std::thread::sleep(Duration::from_millis(160));
                 let after = uia::focused_value(Duration::from_millis(150));
+                let mut resend = false;
                 if paste_dropped(before.as_deref(), after.as_deref()) {
+                    // Slow fields (Electron) can insert late: look again
+                    // before sending a second paste that would land twice.
+                    std::thread::sleep(Duration::from_millis(250));
+                    let later = uia::focused_value(Duration::from_millis(150));
+                    resend = needs_resend(before.as_deref(), after.as_deref(), later.as_deref());
+                    if !resend {
+                        log::info!("paste: landed late, not resending");
+                    }
+                }
+                if resend {
                     log::warn!("paste: the field did not change after Ctrl+V, sending it once more");
                     platform::send_paste();
                     std::thread::sleep(Duration::from_millis(160));
@@ -537,6 +554,18 @@ mod restore_tests {
         assert!(!paste_dropped(None, Some("hola")));
         assert!(!paste_dropped(Some("hola"), None));
         assert!(!paste_dropped(None, None));
+    }
+
+    #[test]
+    fn a_late_insert_is_not_pasted_twice() {
+        // Still unchanged after the second look: resend.
+        assert!(needs_resend(Some("hola"), Some("hola"), Some("hola")));
+        // The slow field caught up meanwhile: do not send it again.
+        assert!(!needs_resend(Some("hola"), Some("hola"), Some("hola mundo")));
+        // Unreadable at the second look: never risk a double paste.
+        assert!(!needs_resend(Some("hola"), Some("hola"), None));
+        // The first check already saw the change.
+        assert!(!needs_resend(Some("hola"), Some("hola mundo"), Some("hola mundo")));
     }
 
     #[test]
