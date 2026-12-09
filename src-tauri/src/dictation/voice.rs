@@ -77,9 +77,11 @@ fn trim_end(out: &mut String, marks: &[char]) {
 }
 
 /// Remove the last sentence written so far: back to the end of the sentence
-/// (or line) before it, which stays.
+/// (or line) before it, which stays. Line breaks said after that sentence go
+/// with it.
 fn delete_last_sentence(out: &mut String) {
-    trim_end(out, &['¡', '¿', ',', ';', ':']);
+    let said = out.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '¡' | '¿' | ',' | ';' | ':')).len();
+    out.truncate(said);
     let open = out.trim_end_matches(ends_sentence);
     let cut = open
         .char_indices()
@@ -162,6 +164,12 @@ mod tests {
         assert_eq!(apply("Hola. Esto está mal, borrar eso, esto está bien."), "Hola. Esto está bien.");
         // Only what was said before it, line breaks included.
         assert_eq!(apply("Primera línea. Nueva línea. Segunda. Borrar eso."), "Primera línea.\r\n");
+    }
+
+    #[test]
+    fn borrar_eso_right_after_a_line_break_removes_the_sentence_before_it() {
+        assert_eq!(apply("Uno. Nueva línea. Dos. Nueva línea. Borrar eso. Tres."), "Uno.\r\nTres.");
+        assert_eq!(apply("Hola. Punto y aparte. Borrar eso."), "");
     }
 
     #[test]
