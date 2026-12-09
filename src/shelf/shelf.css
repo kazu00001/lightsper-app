@@ -280,7 +280,16 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* Errors wrap to two lines (31 px, inside the 40 px footer) so the part
+   that says what to do is not cut off; the title carries anything longer.
+   The hint stays on one line. */
 .sh-error {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
   color: var(--danger);
   font-size: var(--fs-s);
   font-weight: 600;
