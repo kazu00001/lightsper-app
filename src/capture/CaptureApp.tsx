@@ -697,7 +697,9 @@ export function CaptureApp() {
     void appApi.toast(friendlyMessage(e), "error");
   };
 
-  const barGrip = (which: "tools" | "actions") => (e: ReactPointerEvent) => {
+  // Bar callbacks stay stable so the memoized bars skip the per-frame renders
+  // of a drag (only the .cap-dock wrapper moves).
+  const barGrip = useCallback((which: "tools" | "actions", e: ReactPointerEvent) => {
     e.stopPropagation();
     if (e.button !== 0) return;
     const el = (which === "tools" ? toolsRef : actionsRef).current;
@@ -705,7 +707,14 @@ export function CaptureApp() {
     const r = el.getBoundingClientRect();
     drag.current = { kind: "bar", which, offset: { x: e.clientX - r.left, y: e.clientY - r.top }, size: { w: r.width, h: r.height } };
     rootRef.current?.setPointerCapture(e.pointerId);
-  };
+  }, []);
+  const gripTools = useCallback((e: ReactPointerEvent) => barGrip("tools", e), [barGrip]);
+  const gripActions = useCallback((e: ReactPointerEvent) => barGrip("actions", e), [barGrip]);
+  const returnTools = useCallback(() => setFree((f) => ({ ...f, tools: null })), []);
+  const returnActions = useCallback(() => setFree((f) => ({ ...f, actions: null })), []);
+  const copy = useCallback(() => void finish("copy"), [finish]);
+  const save = useCallback(() => void finish("save"), [finish]);
+  const print = useCallback(() => void finish("print"), [finish]);
 
   // ----------------------------------------------------------- keyboard ----
 
@@ -965,10 +974,10 @@ export function CaptureApp() {
               onRedo={redo}
               onDelete={deleteSelected}
               onClear={clearAll}
-              onGripDown={barGrip("tools")}
+              onGripDown={gripTools}
               onToggleCollapse={toggleCollapse}
               onToggleOrientation={toggleOrientation}
-              onReturn={() => setFree((f) => ({ ...f, tools: null }))}
+              onReturn={returnTools}
             />
           </div>
           <div
@@ -981,13 +990,13 @@ export function CaptureApp() {
               moved={!!free.actions}
               busy={busy}
               tipSide={actionsTip}
-              onCopy={() => void finish("copy")}
-              onSave={() => void finish("save")}
-              onPrint={() => void finish("print")}
+              onCopy={copy}
+              onSave={save}
+              onPrint={print}
               onReselect={reselect}
               onClose={close}
-              onGripDown={barGrip("actions")}
-              onReturn={() => setFree((f) => ({ ...f, actions: null }))}
+              onGripDown={gripActions}
+              onReturn={returnActions}
             />
           </div>
         </>
