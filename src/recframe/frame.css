@@ -172,10 +172,12 @@ body {
   opacity: 0.7;
 }
 
+/* Size readout while resizing: above the area, clear of the move pill
+   (the recording bar sits below the area and hides anything there). */
 .rf-size {
   position: absolute;
   left: 0;
-  top: calc(100% + 8px);
+  bottom: calc(100% + 20px);
   padding: 1px 8px;
   border-radius: var(--r-xs);
   background: var(--well);
@@ -188,6 +190,11 @@ body {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   animation: rf-size-in 120ms var(--ease-out) backwards;
+}
+/* No room above (area at the top of the screen): below, as before. */
+.rf-size--below {
+  bottom: auto;
+  top: calc(100% + 8px);
 }
 @keyframes rf-size-in {
   from {

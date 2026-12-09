@@ -70,3 +70,25 @@ describe("Frame drawing layer", () => {
     expect([canvas().width, canvas().height]).toEqual([450, 300]);
   });
 });
+
+describe("Frame size readout", () => {
+  // The recording bar sits just below the area and the frame leaves a hole
+  // over it, so a readout below a small area was never drawn.
+  const dragEast = () => {
+    const grip = host.querySelector(".rf-grip--e")!;
+    pointer(grip, "pointerdown", 0);
+    pointer(grip, "pointermove", 10);
+    return host.querySelector(".rf-size")!;
+  };
+
+  it("shows above the area", () => {
+    const size = dragEast();
+    expect(size.textContent).toBe("410 × 300");
+    expect(size.classList.contains("rf-size--below")).toBe(false);
+  });
+
+  it("goes below only when there is no room above", () => {
+    frame({ rect: { ...INFO.rect, y: 20 } });
+    expect(dragEast().classList.contains("rf-size--below")).toBe(true);
+  });
+});
