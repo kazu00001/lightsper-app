@@ -80,6 +80,10 @@ export function App() {
 
   useEffect(() => {
     warmUpSounds();
+    // Until a bubble opens this page only draws Big Shoulders and SVG: load
+    // the text face now so the first bubble doesn't paint in a fallback font,
+    // then swap, rewrap and resize the window again.
+    void document.fonts?.load('600 14px "Schibsted Grotesk Variable"').catch(() => {});
     const apply = (s: DictationState) => {
       const sound = soundFor(prev.current, s.phase);
       const snd = soundsRef.current;
