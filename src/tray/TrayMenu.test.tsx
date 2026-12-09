@@ -24,15 +24,17 @@ vi.mock("../shared/rpc", () => {
 const api = vi.hoisted(() => ({}) as Record<string, Record<string, ReturnType<typeof vi.fn>>>);
 vi.mock("../shared/api", () => api);
 
-vi.mock("../shared/bootstrap", () => ({
-  useSettings: () => [
-    {
-      appearance: { customBackground: null },
-      hotkeys: { dictation: "Alt+Shift+Space", capture: "Alt+Shift+KeyS", record: "Alt+Shift+KeyR", clipboard: "Alt+Shift+KeyV" },
-    },
-    vi.fn(),
-  ],
+const extras = vi.hoisted(() => ({}) as Record<string, ReturnType<typeof vi.fn>>);
+vi.mock("./extrasApi", () => ({ trayExtras: extras, EVENT_HOTKEYS_PAUSED: "hotkeys:paused" }));
+
+/** The optional entries (S9, S11) are off unless a test turns them on. */
+const settings = vi.hoisted(() => ({
+  appearance: { customBackground: null },
+  hotkeys: { dictation: "Alt+Shift+Space", capture: "Alt+Shift+KeyS", record: "Alt+Shift+KeyR", clipboard: "Alt+Shift+KeyV" },
+  capture: { delayedCapture: false, delaySecs: 3 },
+  app: { autostart: true, pauseHotkeysMenu: false },
 }));
+vi.mock("../shared/bootstrap", () => ({ useSettings: () => [settings, vi.fn()] }));
 
 let root: Root;
 let host: HTMLDivElement;
@@ -40,6 +42,14 @@ let host: HTMLDivElement;
 beforeEach(async () => {
   calls.length = 0;
   listeners.clear();
+  settings.capture.delayedCapture = false;
+  settings.capture.delaySecs = 3;
+  settings.app.pauseHotkeysMenu = false;
+  Object.assign(extras, {
+    startDelayedCapture: rpc("extras.startDelayedCapture"),
+    hotkeysPaused: rpc("extras.hotkeysPaused", false),
+    setHotkeysPaused: rpc("extras.setHotkeysPaused"),
+  });
   Object.assign(api, {
     app: {
       status: rpc("app.status", { dictation: "idle", video: false, replay: false, label: "ready" }),
@@ -120,8 +130,79 @@ describe("tray menu", () => {
     expect(host.textContent).toContain("Grabando");
   });
 
+  it("shows a spinner on the dictation key while transcribing, keeping the short label", async () => {
+    await act(async () => listeners.get("status:changed")!({ dictation: "transcribing", video: false, replay: false, label: "transcribing" }));
+    const key = host.querySelector("#tray-dictation")!;
+    expect(key.querySelector(".tray-big__label")!.textContent).toBe("Dictado");
+    expect(key.querySelector(".tray-big__icon .ct-spinner")).not.toBeNull();
+  });
+
   it("turns the update item into 'Actualizar Lightsper vX' when a version is available", async () => {
     await act(async () => listeners.get("update:state")!({ phase: "available", version: "2.0.0" }));
     expect(host.querySelector("#tray-update")!.textContent).toContain("Actualizar Lightsper v2.0.0");
+  });
+});
+
+const BASE_ITEMS = ["dictation", "record", "capture", "clipboard", "transcribe", "settings", "update", "quit"];
+const itemIds = () => [...host.querySelectorAll("[role=menuitem]")].map((e) => e.id.replace(/^tray-/, ""));
+const rerender = async () => {
+  const { TrayMenu } = await import("./TrayMenu");
+  await act(async () => root.render(<TrayMenu />));
+};
+
+describe("optional tray entries (S0)", () => {
+  it("with every optional entry off, the menu keeps exactly the base items and asks nothing more", () => {
+    expect(itemIds()).toEqual(BASE_ITEMS);
+    expect(host.querySelector(".tray")!.className).toBe("tray");
+    expect(listeners.has("hotkeys:paused")).toBe(false);
+    expect(calls.filter((c) => c.startsWith("extras."))).toEqual([]);
+    key("ArrowUp");
+    expect(activeId()).toBe("tray-quit");
+  });
+
+  it("S9: 'Captura con espera' shows the wait, hides the menu, then starts the countdown", async () => {
+    settings.capture.delayedCapture = true;
+    settings.capture.delaySecs = 5;
+    await rerender();
+    expect(itemIds()).toEqual(["dictation", "record", "capture", "clipboard", "delayedCapture", "transcribe", "settings", "update", "quit"]);
+    const row = host.querySelector<HTMLElement>("#tray-delayedCapture")!;
+    expect(row.textContent).toContain("Captura con espera");
+    expect(row.textContent).toContain("5 s");
+    calls.length = 0;
+    await act(async () => row.click());
+    expect(calls).toEqual(["app.trayHide", "extras.startDelayedCapture"]);
+  });
+
+  it("S11: 'Pausar atajos' turns every hotkey off with one click and back on with another", async () => {
+    settings.app.pauseHotkeysMenu = true;
+    await rerender();
+    // It asks the pause state only now that the entry is on.
+    expect(calls).toContain("extras.hotkeysPaused");
+    expect(itemIds()).toEqual(["dictation", "record", "capture", "clipboard", "transcribe", "pauseHotkeys", "settings", "update", "quit"]);
+    const row = () => host.querySelector<HTMLElement>("#tray-pauseHotkeys")!;
+    expect(row().textContent).toContain("Pausar atajos");
+    calls.length = 0;
+    await act(async () => row().click());
+    expect(calls).toEqual(["app.trayHide", "extras.setHotkeysPaused"]);
+    expect(extras.setHotkeysPaused).toHaveBeenLastCalledWith(true);
+
+    await act(async () => listeners.get("hotkeys:paused")!(true));
+    expect(row().textContent).toContain("Reanudar atajos");
+    expect(host.querySelector(".tray")!.className).toContain("is-hk-paused");
+    await act(async () => row().click());
+    expect(extras.setHotkeysPaused).toHaveBeenLastCalledWith(false);
+
+    await act(async () => listeners.get("hotkeys:paused")!(false));
+    expect(row().textContent).toContain("Pausar atajos");
+  });
+
+  it("S11: stops listening for the pause when the entry is turned off", async () => {
+    settings.app.pauseHotkeysMenu = true;
+    await rerender();
+    expect(listeners.has("hotkeys:paused")).toBe(true);
+    settings.app.pauseHotkeysMenu = false;
+    await rerender();
+    expect(listeners.has("hotkeys:paused")).toBe(false);
+    expect(itemIds()).toEqual(BASE_ITEMS);
   });
 });

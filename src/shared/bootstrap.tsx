@@ -10,7 +10,8 @@ import { Component, createContext, StrictMode, useCallback, useContext, useEffec
 import { createRoot } from "react-dom/client";
 import { app as appApi, settingsApi } from "./api";
 import { on, onSelf } from "./rpc";
-import { applyTheme } from "./theme";
+import { fontsLoaded, settleWithin } from "./settle";
+import { applyTheme, type AppliedTheme } from "./theme";
 import type { DeepPartial, Settings } from "./types";
 
 type Update = (patch: DeepPartial<Settings>) => Promise<Settings>;
@@ -62,9 +63,24 @@ export function reportClientError(message: string): void {
 const errText = (e: unknown): string => (e instanceof Error ? `${e.name}: ${e.message}
 ${e.stack ?? ""}` : String(e));
 
+// A walnut panel: transparent windows (tray, overlays) must not show loose
+// text over the desktop. base.css is loaded before mount, so the tokens exist.
+const noticeStyle = {
+  margin: 8,
+  padding: 20,
+  borderRadius: "var(--r-l)",
+  background: "var(--panel)",
+  border: "1px solid var(--panel-border)",
+  boxShadow: "var(--panel-shadow)",
+  color: "var(--text)",
+  fontFamily: "var(--font)",
+  fontSize: "var(--fs-m)",
+  lineHeight: 1.5,
+} as const;
+
 function ErrorNotice({ detail }: { detail?: string }) {
   return (
-    <div role="alert" style={{ padding: 24, font: "14px/1.5 system-ui, sans-serif", color: "var(--text, #222)" }}>
+    <div role="alert" style={noticeStyle}>
       <strong>Algo salió mal en esta ventana.</strong>
       <p style={{ margin: "8px 0 0" }}>Cerrala y volvé a abrirla. Si sigue pasando, mirá el registro en Configuración › Diagnóstico.</p>
       {detail && <p style={{ margin: "8px 0 0", opacity: 0.7 }}>{detail}</p>}
@@ -115,8 +131,9 @@ function blockBrowserBehaviors() {
     },
     { capture: true },
   );
-  // No pinch/ctrl-wheel zoom.
-  window.addEventListener("wheel", (e) => e.ctrlKey && e.preventDefault(), { passive: false });
+  // No wheel listener here: a non-passive one makes every scroll wait on JS,
+  // and WebView2 already ignores Ctrl+wheel and pinch zoom (zoom hotkeys are
+  // off in every window, which disables both).
   // Dropping a file on a window must never navigate away.
   window.addEventListener("dragover", (e) => e.preventDefault());
   window.addEventListener("drop", (e) => e.preventDefault());
@@ -131,9 +148,11 @@ export async function mount(node: ReactNode, opts: MountOptions = {}): Promise<v
 
   const root = createRoot(document.getElementById("root")!);
   let initial: Settings;
+  let theme: AppliedTheme;
   try {
     initial = await settingsApi.get();
-    await applyTheme(initial, { allowBackground: opts.allowBackground });
+    // A known background applies at once; its image decodes while React renders.
+    theme = await applyTheme(initial, { allowBackground: opts.allowBackground });
   } catch (e) {
     // Still show the window, with the error, instead of leaving it hidden.
     reportClientError(`initial settings load failed: ${errText(e)}`);
@@ -152,7 +171,15 @@ export async function mount(node: ReactNode, opts: MountOptions = {}): Promise<v
     </StrictMode>,
   );
   if (opts.autoReady !== false) {
-    // Two frames: React committed and the browser painted.
-    requestAnimationFrame(() => requestAnimationFrame(() => void appApi.windowReady().catch(() => {})));
+    // Two frames: React committed and the browser painted. Then the faces
+    // that text asked for and the background image (both capped), so the
+    // window never shows the fallback font, reflows or paints the image late.
+    // Prewarmed windows only wait here while hidden.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(async () => {
+        await Promise.all([fontsLoaded(250), settleWithin(theme.decoded, 300)]);
+        void appApi.windowReady().catch(() => {});
+      }),
+    );
   }
 }

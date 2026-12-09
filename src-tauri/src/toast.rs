@@ -12,7 +12,10 @@ use crate::winmgr::{self, WinOpts};
 
 pub const LABEL: &str = "toast";
 const W: f64 = 420.0;
-const H: f64 = 72.0;
+/// Tall enough for a two-line toast with its shadow (see the tests).
+const H: f64 = 84.0;
+/// Gap between the bottom of the work area and the window.
+const BOTTOM: f64 = 22.0;
 static GEN: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Copy, Serialize, Default)]
@@ -94,13 +97,7 @@ pub fn show(app: &AppHandle, text: &str, kind: Kind) {
     let Some(w) = app.get_webview_window(LABEL) else { return };
     let id = GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let duration_ms = if matches!(kind, Kind::Error) { 3200 } else { 1600 };
-    if let Some(m) = platform::monitor_under_cursor() {
-        let pw = platform::web_px(W, m.scale);
-        let ph = platform::web_px(H, m.scale);
-        let x = m.work.x + (m.work.w - pw) / 2;
-        let y = m.work.bottom() - ph - (28.0 * m.scale) as i32;
-        platform::set_window_rect(&w, Rect::new(x, y, pw, ph));
-    }
+    place(&w);
     let _ = w.emit_to(LABEL, "toast:show", Payload { id, text, kind, duration_ms });
     platform::show_no_activate(&w);
     let app = app.clone();
@@ -113,6 +110,59 @@ pub fn show(app: &AppHandle, text: &str, kind: Kind) {
             }
         }
     });
+}
+
+/// Bottom center of the work area of the monitor under the cursor.
+fn place(w: &tauri::WebviewWindow) {
+    if let Some(m) = platform::monitor_under_cursor() {
+        let pw = platform::web_px(W, m.scale);
+        let ph = platform::web_px(H, m.scale);
+        let x = m.work.x + (m.work.w - pw) / 2;
+        let y = m.work.bottom() - ph - (BOTTOM * m.scale) as i32;
+        platform::set_window_rect(w, Rect::new(x, y, pw, ph));
+    }
+}
+
+/// Longer than a countdown step, so the page never fades the pill between two.
+const COUNTDOWN_HOLD_MS: u64 = 1600;
+
+/// The id a countdown step keeps: its own while it still owns the window,
+/// none (take a new one) once another toast replaced it.
+fn countdown_id(prev: Option<u64>, current: u64) -> Option<u64> {
+    prev.filter(|&id| id == current)
+}
+
+/// One step of a countdown (S9: "Captura con espera"). Every step keeps the
+/// id it returns, so the page swaps the text inside the same pill instead of
+/// animating a new one. Nothing hides it on a timer: `clear` ends it. Returns
+/// `None` while the toast page is not ready (the step is just not shown).
+pub fn countdown(app: &AppHandle, prev: Option<u64>, text: &str) -> Option<u64> {
+    if !winmgr::is_ready(LABEL) {
+        return None;
+    }
+    let w = app.get_webview_window(LABEL)?;
+    let id = match countdown_id(prev, GEN.load(Ordering::SeqCst)) {
+        Some(id) => id,
+        None => {
+            place(&w);
+            GEN.fetch_add(1, Ordering::SeqCst) + 1
+        }
+    };
+    let _ = w.emit_to(LABEL, "toast:show", Payload { id, text, kind: Kind::Info, duration_ms: COUNTDOWN_HOLD_MS });
+    platform::show_no_activate(&w);
+    Some(id)
+}
+
+/// End a countdown at once, unless another toast took the window since.
+pub fn clear(app: &AppHandle, id: u64) {
+    if GEN.load(Ordering::SeqCst) != id {
+        return;
+    }
+    if let Some(w) = app.get_webview_window(LABEL) {
+        // `durationMs: 0` tells the page to drop the pill right away.
+        let _ = w.emit_to(LABEL, "toast:show", Payload { id, text: "", kind: Kind::Info, duration_ms: 0 });
+        crate::platform::hide_window(&w);
+    }
 }
 
 pub fn success(app: &AppHandle, text: &str) {
@@ -143,6 +193,34 @@ mod tests {
         q.push("1 atajo no se activó", Kind::Error);
         q.push("listo", Kind::Info);
         assert_eq!(q.take_to_show().unwrap().0, "1 atajo no se activó");
+    }
+
+    /// toast.css: a one-line pill is 44 px; two lines of 14.5 px at 1.3 line
+    /// height plus 6 px padding and 1 px borders on each side.
+    const ONE_LINE: f64 = 44.0;
+    const TWO_LINES: f64 = 2.0 * 14.5 * 1.3 + 2.0 * 6.0 + 2.0;
+    /// The pill's `0 4px 10px` shadow reaches 14 px below it.
+    const SHADOW: f64 = 14.0;
+
+    #[test]
+    fn a_one_line_toast_sits_where_it_always_did() {
+        // The pill is centered in the window: its bottom edge stays 42 px
+        // above the work area.
+        assert_eq!(BOTTOM + (H - ONE_LINE) / 2.0, 42.0);
+    }
+
+    #[test]
+    fn a_two_line_toast_keeps_its_shadow_inside_the_window() {
+        assert!((H - TWO_LINES) / 2.0 >= SHADOW, "window {H} too short for {TWO_LINES}");
+    }
+
+    /// S9: a countdown keeps one pill while it owns the window, and starts a
+    /// new one when another toast replaced it.
+    #[test]
+    fn a_countdown_keeps_its_pill_until_another_toast_takes_it() {
+        assert_eq!(countdown_id(None, 4), None);
+        assert_eq!(countdown_id(Some(4), 4), Some(4));
+        assert_eq!(countdown_id(Some(4), 5), None);
     }
 
     #[test]
