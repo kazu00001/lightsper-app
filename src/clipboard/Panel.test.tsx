@@ -15,12 +15,12 @@ vi.mock("../shared/rpc", () => ({
   call: () => Promise.resolve(true),
 }));
 
-const state = vi.hoisted(() => ({ incognito: false, items: [] as unknown[] }));
+const state = vi.hoisted(() => ({ incognito: false, items: [] as unknown[], listError: null as Error | null }));
 
 vi.mock("../shared/api", () => ({
   app: { openSettings: () => Promise.resolve(true) },
   clipboard: {
-    list: () => Promise.resolve({ items: state.items, total: state.items.length }),
+    list: () => (state.listError ? Promise.reject(state.listError) : Promise.resolve({ items: state.items, total: state.items.length })),
     shelfOpen: () => Promise.resolve(true),
     hidePanel: () => Promise.resolve(true),
   },
@@ -73,6 +73,7 @@ function mouseDownKeepsFocus(el: Element): boolean {
 beforeEach(() => {
   state.incognito = false;
   state.items = [];
+  state.listError = null;
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.ResizeObserver = class {
     observe() {}
@@ -117,5 +118,16 @@ describe("Panel focus", () => {
     const off = host.querySelector<HTMLButtonElement>(".cb-empty button")!;
     expect(off.textContent).toContain("Desactivar incógnito");
     expect(mouseDownKeepsFocus(off)).toBe(true);
+  });
+});
+
+describe("Panel footer error", () => {
+  it("keeps the whole message available as a tooltip", async () => {
+    const msg = "El archivo ya no existe. Eliminá el elemento del historial.";
+    state.listError = new Error(msg);
+    await mount();
+    const err = host.querySelector<HTMLElement>(".cb-error")!;
+    expect(err.textContent).toBe(msg);
+    expect(err.getAttribute("title")).toBe(msg);
   });
 });

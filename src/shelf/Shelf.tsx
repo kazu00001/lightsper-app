@@ -181,7 +181,7 @@ export function Shelf() {
 
       <footer className="sh-foot">
         {error ? (
-          <span className="sh-error" role="alert">
+          <span className="sh-error" role="alert" title={error}>
             {error}
           </span>
         ) : (

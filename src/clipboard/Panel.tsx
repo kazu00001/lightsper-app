@@ -557,7 +557,7 @@ export function Panel() {
 
       <footer className="cb-foot">
         {error ? (
-          <span className="cb-error" role="alert">
+          <span className="cb-error" role="alert" title={error}>
             {error}
           </span>
         ) : (
