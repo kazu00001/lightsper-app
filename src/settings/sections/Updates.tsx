@@ -131,10 +131,18 @@ function UpdateBody({ st }: { st: UpdateState | null }) {
       );
     case "available":
       return (
-        <p className="row-gap accent-text">
-          <Sparkles size={16} /> Hay una versión nueva: v{st.version}
-          {st.date ? ` · ${new Date(st.date).toLocaleDateString("es", { day: "numeric", month: "long" })}` : ""}
-        </p>
+        <>
+          <p className="row-gap accent-text">
+            <Sparkles size={16} /> Hay una versión nueva: v{st.version}
+            {st.date ? ` · ${new Date(st.date).toLocaleDateString("es", { day: "numeric", month: "long" })}` : ""}
+          </p>
+          {/* A failed install lands back here: keep the button and say why. */}
+          {st.error && (
+            <p className="row-gap danger-text">
+              <CircleAlert size={16} /> {st.error}
+            </p>
+          )}
+        </>
       );
     case "downloading":
       return (
