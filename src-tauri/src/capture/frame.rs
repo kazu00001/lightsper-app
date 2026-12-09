@@ -3,7 +3,37 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::platform::{Bitmap, Rect};
+use crate::platform::{Bitmap, MonitorInfo, Rect};
+
+/// Largest image the editor opens (pixels). A 50 MP photo needs ~1 GB at peak.
+pub const MAX_EDITOR_PIXELS: u64 = 40_000_000;
+
+/// Spanish error for an image too big for the editor, `None` when it fits.
+pub fn editor_size_error(w: u32, h: u32) -> Option<String> {
+    let px = w as u64 * h as u64;
+    if px <= MAX_EDITOR_PIXELS {
+        return None;
+    }
+    Some(format!(
+        "La imagen es demasiado grande para editarla ({} megapíxeles; el máximo es {}). Abrila con otra app o achicala antes.",
+        (px + 999_999) / 1_000_000,
+        MAX_EDITOR_PIXELS / 1_000_000
+    ))
+}
+
+/// Did the set of monitors change in a way overlays care about (position,
+/// size, DPI, primary)? Friendly names are ignored.
+pub fn monitors_changed(old: &[MonitorInfo], new: &[MonitorInfo]) -> bool {
+    old.len() != new.len()
+        || old.iter().zip(new).any(|(a, b)| {
+            a.index != b.index || a.rect != b.rect || a.primary != b.primary || a.scale.to_bits() != b.scale.to_bits()
+        })
+}
+
+/// Overlay indices that existed in `old` and have no monitor in `new`.
+pub fn gone_monitors(old: &[MonitorInfo], new: &[MonitorInfo]) -> Vec<usize> {
+    old.iter().map(|m| m.index).filter(|i| !new.iter().any(|m| m.index == *i)).collect()
+}
 
 /// `frame/<index>?gen=<n>` → `(index, gen)`.
 pub fn parse_frame_path(path: &str) -> Option<(usize, u64)> {
@@ -90,6 +120,55 @@ pub fn output_format(path: &Path) -> (PathBuf, ImageFmt) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mon(index: usize, x: i32, w: i32) -> MonitorInfo {
+        MonitorInfo {
+            id: format!("\\\\.\\DISPLAY{}", index + 1),
+            name: format!("Pantalla {}", index + 1),
+            rect: Rect::new(x, 0, w, 1080),
+            work: Rect::new(x, 0, w, 1040),
+            scale: 1.0,
+            primary: index == 0,
+            index,
+        }
+    }
+
+    #[test]
+    fn detects_monitor_changes_by_rect_not_by_total_size() {
+        let a = vec![mon(0, 0, 1920), mon(1, 1920, 1920)];
+        assert!(!monitors_changed(&a, &a.clone()));
+        // Same virtual desktop (3840x1080), but the monitors were re-arranged.
+        let b = vec![mon(0, 0, 1280), mon(1, 1280, 2560)];
+        assert!(monitors_changed(&a, &b));
+        // A monitor unplugged / plugged.
+        assert!(monitors_changed(&a, &a[..1]));
+        assert!(monitors_changed(&a[..1], &a));
+        // Only the friendly name differs: not a change.
+        let mut renamed = a.clone();
+        renamed[1].name = "DELL U2720Q".into();
+        assert!(!monitors_changed(&a, &renamed));
+        // DPI change counts.
+        let mut dpi = a.clone();
+        dpi[1].scale = 1.5;
+        assert!(monitors_changed(&a, &dpi));
+    }
+
+    #[test]
+    fn finds_overlays_of_unplugged_monitors() {
+        let a = vec![mon(0, 0, 1920), mon(1, 1920, 1920), mon(2, 3840, 1920)];
+        assert_eq!(gone_monitors(&a, &a[..1]), vec![1, 2]);
+        assert!(gone_monitors(&a[..1], &a).is_empty());
+        assert!(gone_monitors(&a, &a).is_empty());
+    }
+
+    #[test]
+    fn editor_refuses_huge_images_with_a_spanish_message() {
+        assert_eq!(editor_size_error(6000, 6000), None); // 36 MP
+        assert_eq!(editor_size_error(8000, 5000), None); // exactly 40 MP
+        let msg = editor_size_error(8256, 6192).expect("51 MP is over the limit");
+        assert!(msg.contains("demasiado grande") && msg.contains("52") && msg.contains("40"), "{msg}");
+        assert!(editor_size_error(u32::MAX, u32::MAX).is_some());
+    }
 
     #[test]
     fn parses_frame_paths() {
