@@ -89,7 +89,9 @@ function Preview({ item }: { item: ClipRow }) {
   if (item.kind === "image" && !item.text) return <span className="cb-row__text">Imagen</span>;
   const text = previewText(item);
   const mono = item.kind === "text" && (item.textKind === "code" || item.textKind === "color");
-  const shown = mono ? text.split("\n").find((l) => l.trim()) ?? text : text;
+  // Code copied from inside a block: start at the content, not the indent
+  // (the row's title keeps the original text).
+  const shown = mono ? (text.split("\n").find((l) => l.trim()) ?? text).trimStart() : text;
   return <span className={`cb-row__text ${mono ? "is-mono" : ""}`}>{shown || " "}</span>;
 }
 
