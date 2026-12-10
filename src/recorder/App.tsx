@@ -15,8 +15,9 @@ import type { DictationPhase, DictationState, PendingAudio } from "../shared/typ
 import { Button, ConfirmButton, formatDuration, formatWhen, IconButton, SaveIndicator, Spinner, type SaveState } from "../shared/ui";
 import { dictInternal, EV, type RecorderTab } from "../dictation/api";
 import { Digits } from "../recbar/Digits";
+import { useKeyThumb } from "../recbar/thumb";
 import { elapsedNow, soundFor } from "../dictation/logic";
-import { canSave, fileName, isMediaPath, MEDIA_EXTS } from "./logic";
+import { canSave, fileName, isMediaPath, LEAVE_MS, MEDIA_EXTS } from "./logic";
 import "./recorder.css";
 
 const IDLE: DictationState = { phase: "idle", elapsedMs: 0, muted: false, text: null, error: null, sessionId: null };
@@ -344,6 +345,10 @@ function PendingTab({ refreshKey }: { refreshKey: number }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [results, setResults] = useState<Record<string, Result>>({});
+  // Deleted rows fade out before the list closes over them.
+  const [leaving, setLeaving] = useState<ReadonlySet<string>>(() => new Set());
+  const leaveTimers = useRef<number[]>([]);
+  useEffect(() => () => leaveTimers.current.forEach((t) => window.clearTimeout(t)), []);
 
   const load = useCallback(() => {
     void dictation
@@ -368,7 +373,17 @@ function PendingTab({ refreshKey }: { refreshKey: number }) {
 
   const remove = async (id: string) => {
     await dictation.deletePending(id).catch(() => {});
-    setItems((l) => (l ?? []).filter((p) => p.sessionId !== id));
+    setLeaving((s) => new Set(s).add(id));
+    leaveTimers.current.push(
+      window.setTimeout(() => {
+        setItems((l) => (l ?? []).filter((p) => p.sessionId !== id));
+        setLeaving((s) => {
+          const next = new Set(s);
+          next.delete(id);
+          return next;
+        });
+      }, LEAVE_MS),
+    );
   };
 
   return (
@@ -391,7 +406,7 @@ function PendingTab({ refreshKey }: { refreshKey: number }) {
       ) : (
         <ul className="rec-list">
           {items.map((p) => (
-            <li key={p.sessionId} className="rec-item">
+            <li key={p.sessionId} className={`rec-item${leaving.has(p.sessionId) ? " is-leaving" : ""}`}>
               <div className="rec-item__row">
                 <div className="rec-item__info">
                   <strong>{formatWhen(p.createdAt)}</strong>
@@ -431,6 +446,8 @@ export function App() {
   const [level, setLevel] = useState(0);
   const [pendingKey, setPendingKey] = useState(0);
   const prev = useRef<DictationPhase | null>(null);
+  const tabWell = useRef<HTMLElement>(null);
+  const thumb = useKeyThumb(tabWell, ".rec-tab.is-active", tab);
   const soundsRef = useRef(settings.sounds);
   soundsRef.current = settings.sounds;
 
@@ -467,7 +484,8 @@ export function App() {
     <div className="rec">
       <header className="rec-head" data-tauri-drag-region>
         <h1 data-tauri-drag-region>Grabadora</h1>
-        <nav className="rec-tabs" role="tablist" aria-label="Secciones">
+        <nav ref={tabWell} className={`rec-tabs${thumb ? " has-thumb" : ""}`} role="tablist" aria-label="Secciones">
+          {thumb && <span className="rec-tabs__thumb" aria-hidden style={{ width: thumb.w, height: thumb.h, transform: `translate(${thumb.x}px, ${thumb.y}px)` }} />}
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -481,7 +499,7 @@ export function App() {
               }}
             >
               {t.label}
-              {t.id === "record" && capturing && <i className="rec-tab__live" aria-label="Grabando" />}
+              {t.id === "record" && capturing && <i className="rec-tab__live" role="img" aria-label="Grabando" />}
             </button>
           ))}
         </nav>

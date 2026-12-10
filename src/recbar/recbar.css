@@ -49,7 +49,10 @@
   font-weight: 800;
   letter-spacing: 0.04em;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
-  transition: color var(--dur) var(--ease-out);
+  /* Arming the discard lights the whole lamp red; it eases like a lamp. */
+  transition:
+    color var(--dur) var(--ease-out),
+    background-color var(--dur-lamp) var(--ease-out);
 }
 .rb__onair::before,
 .rb__onair::after {
@@ -231,6 +234,7 @@
 }
 
 .rb__tools {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -243,6 +247,8 @@
   box-shadow: var(--well-shadow);
 }
 .rb__tool {
+  position: relative;
+  z-index: 1;
   display: grid;
   place-items: center;
   width: 28px;
@@ -254,7 +260,10 @@
   color: var(--text-2);
   cursor: pointer;
   animation: rb-in 140ms var(--ease-out) backwards;
-  transition: background 120ms var(--ease-out), color 120ms var(--ease-out);
+  transition:
+    background-color var(--dur-release) var(--ease-out),
+    color var(--dur-release) var(--ease-out),
+    transform var(--dur-release) var(--ease-out);
 }
 .rb__tool svg {
   width: 16px;
@@ -271,6 +280,33 @@
     inset 0 0 0 1px var(--key-border),
     inset 0 1px 0 rgba(255, 236, 214, 0.09),
     0 1px 0 var(--key-drop);
+}
+/* Pressing a tool seats it 1 px, like the kit's flat keys. */
+.rb__tool:active {
+  transform: translateY(1px);
+  transition-duration: var(--dur-press);
+}
+/* With layout, the chosen tool's key is one thumb that slides between the
+   tools (./thumb.ts): the key's gradient face cannot cross-fade. It only
+   fades in with the well; its transform is the inline position. */
+.rb__tools.has-thumb .rb__tool.is-on {
+  background: transparent;
+  box-shadow: none;
+}
+.rb__tools-thumb {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  border-radius: 7px;
+  background: var(--key);
+  box-shadow:
+    inset 0 0 0 1px var(--key-border),
+    inset 0 1px 0 rgba(255, 236, 214, 0.09),
+    0 1px 0 var(--key-drop);
+  pointer-events: none;
+  animation: rb-fade 140ms var(--ease-out) backwards;
+  transition: transform var(--dur) var(--ease-out);
 }
 .rb__tool:focus-visible {
   outline: 2px solid var(--accent);
@@ -322,10 +358,16 @@
   box-shadow: 0 0 0 2px var(--text);
   transform: scale(1.1);
 }
+/* The chosen ink answers a press too (its scale otherwise outranks :active). */
+.rb__pen.is-on:active {
+  transform: scale(1.02);
+  transition-duration: var(--dur-press);
+}
 
 @media (prefers-reduced-motion: reduce) {
   .rb__stop,
   .rb__pen,
+  .rb__tool,
   .rb .ct-icon-btn--m {
     transition: none;
     transform: none !important;

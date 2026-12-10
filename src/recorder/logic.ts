@@ -22,3 +22,6 @@ export function fileName(path: string): string {
 export function canSave(original: string, edited: string): boolean {
   return edited.trim().length > 0 && edited.trim() !== original.trim();
 }
+
+/** A deleted pending row fades out for this long (--dur-exit) before it goes. */
+export const LEAVE_MS = 130;

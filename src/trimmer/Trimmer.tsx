@@ -39,6 +39,7 @@ export function Trimmer({ path }: { path: string }) {
   const gifOn = settings.capture.videoGifExport;
   const video = useRef<HTMLVideoElement>(null);
   const track = useRef<HTMLDivElement>(null);
+  const hoverLine = useRef<HTMLDivElement>(null);
   const [probe, setProbe] = useState<Probe | null>(null);
   const [range, setRange] = useState<Range>({ start: 0, end: 0 });
   const [time, setTime] = useState(0);
@@ -166,9 +167,18 @@ export function Trimmer({ path }: { path: string }) {
     dragging.current = which;
     if (which === "seek") seek(timeAt(e));
   };
+  // Handles capture the pointer and their moves bubble here: one handler
+  // per move, so a drag seeks the video once per event.
   const onTrackMove = (e: RPointerEvent) => {
     const d = dragging.current;
-    if (!d) return;
+    if (!d) {
+      // Hover guide: where a click would land. Set on the element itself, so
+      // following the pointer never re-renders the window.
+      const r = track.current!.getBoundingClientRect();
+      const x = Math.min(Math.max(e.clientX - r.left, 0), r.width);
+      if (hoverLine.current) hoverLine.current.style.transform = `translateX(${x}px)`;
+      return;
+    }
     const t = timeAt(e);
     if (d === "seek") seek(t);
     else {
@@ -248,6 +258,7 @@ export function Trimmer({ path }: { path: string }) {
 
           <div className={`tr__track ${playing ? "is-playing" : ""}`} ref={track} onPointerDown={onTrackDown("seek")} onPointerMove={onTrackMove} onPointerUp={onTrackUp} onPointerCancel={onTrackUp}>
             <div className="tr__rail" />
+            <div className="tr__hover" ref={hoverLine} aria-hidden />
             <div className="tr__sel" style={{ left: `${pct(range.start)}%`, width: `${pct(clipLen)}%` }} />
             <div className="tr__head" style={{ transform: `translateX(${pct(time)}cqw)` }} />
             <button
@@ -257,8 +268,6 @@ export function Trimmer({ path }: { path: string }) {
               aria-label={`Inicio ${formatTime(range.start)}`}
               title="Arrastrá para marcar el inicio"
               onPointerDown={onTrackDown("start")}
-              onPointerMove={onTrackMove}
-              onPointerUp={onTrackUp}
             />
             <button
               type="button"
@@ -267,8 +276,6 @@ export function Trimmer({ path }: { path: string }) {
               aria-label={`Fin ${formatTime(range.end)}`}
               title="Arrastrá para marcar el fin"
               onPointerDown={onTrackDown("end")}
-              onPointerMove={onTrackMove}
-              onPointerUp={onTrackUp}
             />
           </div>
 
