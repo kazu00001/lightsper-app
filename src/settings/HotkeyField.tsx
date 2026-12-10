@@ -177,7 +177,7 @@ export function HotkeyField({
   // saving or clearing a shortcut never shifts the field sideways.
   const showReset = !!defaultAccel && value !== defaultAccel;
   const showClear = !!value;
-  const hidden = { visibility: "hidden" } as const;
+  const hidden = { visibility: "hidden", opacity: 0 } as const;
 
   return (
     <div className="hotkey">

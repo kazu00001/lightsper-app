@@ -12,13 +12,21 @@ export function Titlebar({ title, children }: { title?: string; children?: React
     const w = getCurrentWindow();
     let un: (() => void) | null = null;
     let dead = false;
-    void w.isMaximized().then(setMaximized).catch(() => {});
+    let timer = 0;
+    const read = () => void w.isMaximized().then((m) => !dead && setMaximized(m)).catch(() => {});
+    read();
+    // A drag-resize fires `resized` every frame: ask once it settles instead
+    // of one IPC round trip per frame.
     void w
-      .onResized(() => void w.isMaximized().then(setMaximized).catch(() => {}))
+      .onResized(() => {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(read, 80);
+      })
       .then((u) => (dead ? u() : (un = u)))
       .catch(() => {});
     return () => {
       dead = true;
+      window.clearTimeout(timer);
       un?.();
     };
   }, []);

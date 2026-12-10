@@ -35,6 +35,8 @@ export function EngineChoice({ t, engine, onEngine }: { t: Strings; engine: Engi
 export function LocalSetup({ t, model, onModel, onReady }: { t: Strings; model: LocalId; onModel: (m: LocalId) => void; onReady: (ready: boolean) => void }) {
   const [st, setSt] = useState<LocalModelStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // From the click until the download reports in: the key shows it is busy.
+  const [starting, setStarting] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -48,6 +50,7 @@ export function LocalSetup({ t, model, onModel, onReady }: { t: Strings; model: 
   }, [model, t.localError]);
   useEvent<LocalModelStatus>("dictation:local-model", (s) => {
     setSt(s);
+    setStarting(false);
     if (s.error) setError(s.error);
   });
 
@@ -56,8 +59,13 @@ export function LocalSetup({ t, model, onModel, onReady }: { t: Strings; model: 
   useEffect(() => onReady(installed || installing), [installed, installing, onReady]);
 
   const install = () => {
+    if (starting) return;
     setError(null);
-    dictation.localModelInstall(model).catch(() => setError(t.localError));
+    setStarting(true);
+    dictation.localModelInstall(model).catch(() => {
+      setStarting(false);
+      setError(t.localError);
+    });
   };
   const info = t.localModels.find((m) => m.value === model) ?? t.localModels[0];
 
@@ -77,7 +85,7 @@ export function LocalSetup({ t, model, onModel, onReady }: { t: Strings; model: 
           <Check size={14} /> {t.localInstalled}
         </span>
       ) : (
-        <Button variant="primary" icon={<Download size={16} />} onClick={install}>
+        <Button variant="primary" icon={<Download size={16} />} loading={starting} onClick={install}>
           {t.localInstall(info.size)}
         </Button>
       )}

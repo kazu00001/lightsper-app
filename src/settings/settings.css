@@ -86,6 +86,14 @@ body {
   background: linear-gradient(180deg, #ff6a5a, #f0412f);
   color: #2a0d08;
 }
+/* Pressed: a shade deeper, like the onboarding's close (and Windows' own). */
+.titlebar__buttons button:active {
+  background: color-mix(in srgb, var(--raised) 70%, var(--well));
+  transition-duration: var(--dur-press);
+}
+.titlebar__buttons .is-close:active {
+  background: #d93a2a;
+}
 .titlebar__buttons button:focus-visible {
   outline-offset: -2px;
 }
@@ -164,7 +172,10 @@ body {
   border: 1px solid var(--line);
   box-shadow: var(--well-shadow);
   color: var(--text-3);
-  transition: border-color var(--dur-fast);
+  /* Same ring timing as the kit's fields: it eases on instead of snapping. */
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur) var(--ease-out);
 }
 .side-search:focus-within {
   border-color: color-mix(in srgb, var(--accent) 70%, transparent);
@@ -187,13 +198,31 @@ body {
 .side-search input::-webkit-search-cancel-button {
   display: none;
 }
+/* The clear key: a 22px target (the field is 34px tall) that lights on hover,
+   like the eye button in the kit's fields. */
 .side-search button {
   display: grid;
   place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-right: -5px;
+  padding: 0;
   border: 0;
+  border-radius: var(--r-xs);
   background: transparent;
   color: var(--text-3);
-  padding: 2px;
+  transition:
+    background-color var(--dur-fast),
+    color var(--dur-fast);
+}
+.side-search button:hover {
+  background: color-mix(in srgb, var(--raised) 60%, transparent);
+  color: var(--text);
+}
+.side-search button:focus-visible {
+  outline-offset: 0;
+  border-radius: var(--r-xs);
 }
 
 .sidebar__nav {
@@ -273,12 +302,26 @@ body {
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
-  transition: color var(--dur-fast), padding var(--dur) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+  transition: color var(--dur-fast), transform var(--dur-fast) var(--ease-out);
 }
-/* Tabs behind the sheet peek out a little on hover; the active one sits out. */
+/* Tabs behind the sheet peek out a little on hover; the active one sits out.
+   The peek slides the tab's content (`translate`, compositor only) instead of
+   growing its padding, and stays clear of the `transform` the collapse
+   animation puts on the labels. */
+.nav-item__label {
+  transition: translate var(--dur) var(--ease-out);
+}
 .nav-item:hover {
   color: var(--text-2);
-  padding-left: 18px;
+}
+.nav-item:hover > :is(.nav-item__icon, .nav-item__label) {
+  translate: 4px 0;
+}
+.nav-item.is-active > :is(.nav-item__icon, .nav-item__label) {
+  translate: 6px 0;
+}
+.is-collapsed .nav-item > :is(.nav-item__icon, .nav-item__label) {
+  translate: none;
 }
 .nav-item:active {
   transform: translateY(1px);
@@ -292,7 +335,6 @@ body {
 .nav-item.is-active {
   color: var(--text);
   font-weight: 600;
-  padding-left: 20px;
   background: transparent;
 }
 .nav-item.is-active .nav-item__icon {
@@ -309,7 +351,9 @@ body {
   place-items: center;
   width: 20px;
   flex: none;
-  transition: color var(--dur-fast);
+  transition:
+    color var(--dur-fast),
+    translate var(--dur) var(--ease-out);
 }
 .nav-item__label {
   overflow: hidden;
@@ -607,7 +651,8 @@ body {
   flex: none;
   white-space: nowrap;
 }
-:is(.settings, .ob) .ct-seg button:active {
+/* Only an unlit position dips; the lit one is the thumb and stays seated. */
+:is(.settings, .ob) .ct-seg button:active:not(.is-on) {
   transform: translateY(1px);
 }
 :is(.settings, .ob) .ct-seg button:focus-visible {
@@ -680,6 +725,11 @@ body {
 :is(.settings, .ob) .ct-field-input > svg {
   flex: none;
   color: var(--text-3);
+}
+
+/* A play triangle's weight sits left of its box: center it optically. */
+:is(.settings, .ob) :is(.ct-btn, .ct-icon-btn) .lucide-play {
+  translate: 1px 0;
 }
 
 /* ------------------------------------------------------------ helpers -- */
@@ -910,7 +960,9 @@ body {
   box-shadow: var(--well-shadow);
   line-height: 1.5;
   user-select: text;
-  transition: border-color var(--dur-fast);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur) var(--ease-out);
 }
 .textarea::placeholder {
   color: var(--text-3);
@@ -1421,9 +1473,13 @@ body {
   transition: border-color var(--dur) var(--ease-out), transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
+/* Hover lifts the key 1px like the kit's secondary buttons; the press
+   (below) seats it. */
 .model-card:hover,
 .sound-card:hover {
   background: var(--key-hover);
+  transform: translateY(-1px);
+  box-shadow: var(--key-shadow-hover);
 }
 .model-card.is-on,
 .sound-card.is-on {
@@ -1877,12 +1933,6 @@ body {
     transform: translateY(4px);
   }
 }
-@keyframes set-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.85);
-  }
-}
 @keyframes set-fade {
   from {
     opacity: 0;
@@ -1914,8 +1964,16 @@ body {
 .dict-row.is-editing {
   animation: set-enter 180ms var(--ease-out) backwards;
 }
+/* Reset and clear keep their place and fade out while recording or when they
+   do not apply (HotkeyField hides them inline), instead of popping. */
 .hotkey > .ct-icon-btn {
-  animation: set-pop 160ms var(--ease-out) backwards;
+  transition:
+    background-color var(--dur-release) var(--ease-out),
+    color var(--dur-release) var(--ease-out),
+    box-shadow var(--dur-release) var(--ease-out),
+    transform var(--dur-release) var(--ease-out),
+    opacity var(--dur-exit) var(--ease-out),
+    visibility var(--dur-exit);
 }
 .bg-thumb,
 .groq-key > .ok-text {
@@ -1987,10 +2045,16 @@ body {
   .mic-test__text,
   .transcript-editor,
   .dict-row.is-editing,
-  .hotkey > .ct-icon-btn {
+  .side-tip {
     animation-name: set-fade;
   }
-
+  /* Option keys change color and shadow only, like the kit's keys. */
+  .model-card:hover,
+  .sound-card:hover,
+  .model-card:active,
+  .sound-card:has(.sound-card__pick:active) {
+    transform: none;
+  }
 }
 
 /* The content column, not the window: the sidebar can collapse. */
@@ -2030,14 +2094,19 @@ body {
   pointer-events: none;
   animation: side-tip-in 120ms var(--ease-out) both;
 }
+/* It grows out of its trigger: a short drift from that side (the `translate`
+   property, so the centering `transform` stays put). */
 .side-tip--top {
   transform: translate(-50%, -100%);
+  --tip-from: 0 3px;
 }
 .side-tip--right {
   transform: translate(0, -50%);
+  --tip-from: -3px 0;
 }
 @keyframes side-tip-in {
   from {
     opacity: 0;
+    translate: var(--tip-from, 0 0);
   }
 }
