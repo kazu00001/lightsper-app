@@ -148,7 +148,7 @@
   border-radius: 10px;
   border: 1px solid var(--key-border);
   background: var(--key);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.08), 0 2px 0 var(--key-drop);
+  box-shadow: var(--key-rest);
   color: var(--text);
   /* Keys: hover lifts 1 px and brightens, press dips 2 px with the drop
      shadow gone, release returns in 120 ms. */
