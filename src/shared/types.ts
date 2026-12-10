@@ -31,6 +31,8 @@ export interface Settings {
   };
   appearance: {
     theme: ThemeId;
+    /** Optional colour mode; "dark" is the original look. */
+    mode: "dark" | "light" | "system";
     customBackground: string | null;
     folderModel: FolderModel;
     folderColor: string | null;
