@@ -168,6 +168,7 @@
   background: var(--panel);
   box-shadow: var(--panel-shadow);
   color: var(--text-2);
+  transform-origin: top center;
   animation: cap-card-in 160ms var(--ease-out) both;
 }
 .cap-monitors__title {
@@ -204,6 +205,9 @@
 .cap-monitor:active {
   transform: translateY(1px);
   transition-duration: 0s;
+}
+.cap-monitor:focus-visible {
+  border-radius: var(--r-m);
 }
 /* The screen: a dark panel in a bezel, shaped like the real monitor. */
 .cap-monitor__screen {
@@ -311,18 +315,40 @@
 }
 
 /* Walnut console panel. The bottom padding is 2px deeper to hold the keys'
-   hard drop shadow. */
+   hard drop shadow. Radius: the keys' radius plus the 6px padding, so the
+   corners stay concentric. A docked bar enters from the selection it
+   belongs to (CaptureApp sets data-dock to its side); a moved one rises. */
 .cap-bar {
+  --cap-in-from: 0 4px;
   display: flex;
   align-items: center;
   gap: 4px;
   padding: 6px 6px 8px;
   border: 1px solid var(--panel-border);
-  border-radius: 14px;
+  border-radius: calc(var(--r-s) + 6px);
   background: var(--panel);
   color: var(--text);
   box-shadow: var(--panel-shadow);
   animation: cap-in 150ms var(--ease-out) both;
+}
+[data-dock="right"] > .cap-bar {
+  --cap-in-from: -4px 0;
+  transform-origin: left center;
+}
+[data-dock="left"] > .cap-bar {
+  --cap-in-from: 4px 0;
+  transform-origin: right center;
+}
+[data-dock="below"] > .cap-bar {
+  --cap-in-from: 0 -4px;
+  transform-origin: center top;
+}
+[data-dock="above"] > .cap-bar {
+  --cap-in-from: 0 4px;
+  transform-origin: center bottom;
+}
+[data-dock="inside"] > .cap-bar {
+  --cap-in-from: 0 0;
 }
 .cap-bar.is-vertical {
   flex-direction: column;
@@ -348,7 +374,9 @@
   border-radius: var(--r-xs);
   color: var(--text-3);
   cursor: grab;
-  transition: color var(--dur-fast) var(--ease-out);
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    opacity var(--dur) var(--ease-out);
 }
 .cap-grip:hover {
   color: var(--text-2);
@@ -367,8 +395,9 @@
 
 /* Every bar button is a square key with relief. Hover brightens the key
    through a light wash (a gradient cannot transition; the wash's opacity
-   can), pressing dips it 2px onto its shrinking drop shadow, and release
-   returns it in --dur-fast. */
+   can), pressing dips it 2px onto its shrinking drop shadow in --dur-press,
+   and release returns it in --dur-release, like the kit's keys. Enabling,
+   disabling and going inert fade over --dur. */
 .cap-bar .cap-btn {
   border: 1px solid var(--key-border);
   border-radius: var(--r-s);
@@ -377,8 +406,9 @@
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.08), 0 2px 0 var(--key-drop);
   transition:
     color var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
+    transform var(--dur-release) var(--ease-out),
+    box-shadow var(--dur-release) var(--ease-out),
+    opacity var(--dur) var(--ease-out);
 }
 .cap-bar .cap-btn::before {
   content: "";
@@ -406,6 +436,7 @@
 .cap-bar .cap-btn:active:not(:disabled) {
   transform: translateY(2px);
   box-shadow: var(--key-shadow-pressed);
+  transition-duration: var(--dur-fast), var(--dur-press), var(--dur-press), var(--dur);
 }
 /* Selected tool: the key stays pressed into a well, with an amber icon. */
 .cap-bar .cap-btn.is-active,
@@ -442,12 +473,57 @@
 .cap-bar .cap-btn--primary:active:not(:disabled) {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 0 0 #6b3d08, 0 0 10px rgba(255, 181, 71, 0.2);
 }
-/* While copying or saving, the bar shows it is working. */
+/* While the text is read, the bar shows it is working: the reading key
+   stays seated in its well with an amber spinner, the other keys go inert
+   and dim (their clicks would be ignored), and only Cerrar still works. */
 .cap-actions[aria-busy="true"] {
   cursor: progress;
 }
-.cap-actions[aria-busy="true"] .cap-btn--primary {
-  opacity: 0.85;
+.cap-actions[aria-busy="true"] .cap-btn:not(.cap-btn--close, .cap-btn--read) {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.cap-actions[aria-busy="true"] .cap-btn--read {
+  pointer-events: none;
+  border-color: var(--key-drop);
+  background: var(--well);
+  color: var(--accent);
+  box-shadow: var(--well-shadow);
+  transform: translateY(1px);
+}
+/* The tools wait too: nothing can be drawn until the reading ends. */
+.cap-root.is-reading .cap-tools .cap-btn,
+.cap-root.is-reading .cap-tools .cap-grip {
+  opacity: 0.4;
+  pointer-events: none;
+}
+/* Icon swap: both icons stay in the key and cross-fade (scale, opacity and
+   a short blur), so the change reads as one key changing state. */
+.cap-swap {
+  display: grid;
+  place-items: center;
+}
+.cap-swap > * {
+  grid-area: 1 / 1;
+  transition:
+    opacity 200ms cubic-bezier(0.2, 0, 0, 1),
+    scale 200ms cubic-bezier(0.2, 0, 0, 1),
+    filter 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+.cap-swap > :last-child,
+[aria-busy="true"] .cap-swap > :first-child {
+  opacity: 0;
+  scale: 0.25;
+  filter: blur(4px);
+}
+[aria-busy="true"] .cap-swap > :last-child {
+  opacity: 1;
+  scale: 1;
+  filter: none;
+}
+/* The spinner only turns while it is shown: nothing runs while idle. */
+[aria-busy="true"] .cap-spin {
+  animation: cap-spin 700ms linear infinite;
 }
 /* On the lit key the ring would melt into the amber: a dark gap separates it. */
 .cap-bar .cap-btn--primary:focus-visible {
@@ -485,7 +561,7 @@
   gap: 4px;
   padding: 6px 6px 8px;
   border: 1px solid var(--panel-border);
-  border-radius: 14px;
+  border-radius: calc(var(--r-s) + 6px);
   background: var(--panel);
   box-shadow: var(--panel-shadow);
   animation: cap-pop-in 140ms var(--ease-out) both;
@@ -553,14 +629,15 @@
     0 0 0 1px var(--key-border);
   cursor: pointer;
   transition:
-    transform var(--dur-fast) var(--ease-out),
+    transform var(--dur-release) var(--ease-out),
     box-shadow var(--dur-fast) var(--ease-out);
 }
 .cap-color:hover {
   transform: scale(1.08);
 }
 .cap-color:active {
-  transform: scale(0.94);
+  transform: scale(0.96);
+  transition-duration: var(--dur-press), var(--dur-fast);
 }
 /* Swatches stay round when focused (base.css squares the ring). */
 .cap-color:focus-visible,
@@ -625,6 +702,13 @@
   opacity: 1;
   translate: 0 0;
 }
+/* Once a tooltip of a bar has shown (Toolbars sets data-tip-warm), the next
+   key's appears at once, without the delay or the slide, and the one it
+   replaces goes at once too, so two never overlap. */
+.cap-bar[data-tip-warm] [data-tip]::after {
+  transition-duration: 0ms;
+  transition-delay: 0ms;
+}
 .cap-pop [data-tip]::after,
 .cap-pop-anchor:has(.cap-pop) > [data-tip]::after {
   display: none;
@@ -672,7 +756,13 @@
 @keyframes cap-in {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.98);
+    translate: var(--cap-in-from, 0 4px);
+    scale: 0.98;
+  }
+}
+@keyframes cap-spin {
+  to {
+    rotate: 360deg;
   }
 }
 @keyframes cap-fade {
@@ -714,8 +804,9 @@
    state without easing. */
 @media (prefers-reduced-motion: reduce) {
   .cap-bar,
-.cap-pop,
-.cap-hint {
+  .cap-pop,
+  .cap-hint,
+  .cap-monitors {
     animation-name: cap-fade;
   }
   .cap-pop.is-leaving {
@@ -731,6 +822,17 @@
   .cap-color:hover,
   .cap-color:active {
     transform: none;
+  }
+  /* The icon swap only cross-fades; the spinner holds still (the hint says
+     the text is being read). */
+  .cap-swap > :first-child,
+  .cap-swap > :last-child,
+  [aria-busy="true"] .cap-swap > :first-child {
+    scale: 1;
+    filter: none;
+  }
+  [aria-busy="true"] .cap-spin {
+    animation: none;
   }
   [data-tip]::after {
     translate: 0 0;

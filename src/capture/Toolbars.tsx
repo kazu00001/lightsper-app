@@ -17,6 +17,7 @@ import {
   Hexagon,
   Highlighter,
   ListOrdered,
+  LoaderCircle,
   LocateFixed,
   Minus,
   MousePointer2,
@@ -36,7 +37,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { memo, useEffect, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { IconButton } from "../shared/ui";
 import type { TipAlign } from "./geometry";
 import type { ShapeKind } from "./shapes";
@@ -75,6 +76,17 @@ export const SHAPES: { id: ShapeKind; label: string; key?: string; icon: LucideI
 ];
 
 export const COLORS = ["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#0a84ff", "#bf5af2", "#ffffff", "#1c1c1e"];
+/** Spoken names of the palette (screen readers would read the hex code). */
+const COLOR_NAMES: Record<string, string> = {
+  "#ff3b30": "Rojo",
+  "#ff9500": "Naranja",
+  "#ffcc00": "Amarillo",
+  "#34c759": "Verde",
+  "#0a84ff": "Azul",
+  "#bf5af2": "Violeta",
+  "#ffffff": "Blanco",
+  "#1c1c1e": "Negro",
+};
 export const STROKES: { value: number; label: string }[] = [
   { value: 2, label: "Fino" },
   { value: 4, label: "Medio" },
@@ -89,6 +101,7 @@ function Btn({
   hint,
   tipSide,
   active,
+  expanded,
   danger,
   disabled,
   onClick,
@@ -99,6 +112,8 @@ function Btn({
   hint?: string;
   tipSide: TipSide;
   active?: boolean;
+  /** Opens a popover: says whether it is open. */
+  expanded?: boolean;
   danger?: boolean;
   disabled?: boolean;
   onClick: () => void;
@@ -113,6 +128,7 @@ function Btn({
       data-tip={tip(label, hint)}
       data-tip-side={tipSide}
       active={active}
+      aria-expanded={expanded}
       tone={danger ? "danger" : "default"}
       disabled={disabled}
       className={`cap-btn ${className ?? ""}`}
@@ -141,6 +157,47 @@ function usePopPresence(pop: Pop): { shown: Pop; leaving: boolean } {
     return () => window.clearTimeout(id);
   }, [pop]);
   return { shown: pop ?? last, leaving: !pop && last !== null };
+}
+
+/** The hover delay before a bar's first tooltip (matches capture.css). */
+export const TIP_DELAY_MS = 380;
+/** Leaving a bar and coming back within this time skips the delay again. */
+export const TIP_COOL_MS = 300;
+
+/**
+ * Tooltips wait before the first one shows; once one has shown, the next
+ * keys of the same bar show theirs at once (`data-tip-warm`, no delay and no
+ * slide), until the pointer leaves the bar. Written straight to the DOM so
+ * the memoized bars never re-render for it.
+ */
+function useWarmTips() {
+  const t = useRef({ timer: 0, over: null as Element | null, coolUntil: 0 });
+  useEffect(() => () => window.clearTimeout(t.current.timer), []);
+  const onPointerOver = useCallback((e: ReactPointerEvent<HTMLElement>) => {
+    const s = t.current;
+    const bar = e.currentTarget;
+    const key = (e.target as Element).closest?.("[data-tip]") ?? null;
+    if (key === s.over) return;
+    s.over = key;
+    window.clearTimeout(s.timer);
+    if (!key || bar.dataset.tipWarm !== undefined) return;
+    if (performance.now() < s.coolUntil) {
+      bar.dataset.tipWarm = "";
+      return;
+    }
+    s.timer = window.setTimeout(() => (bar.dataset.tipWarm = ""), TIP_DELAY_MS);
+  }, []);
+  const onPointerLeave = useCallback((e: ReactPointerEvent<HTMLElement>) => {
+    const s = t.current;
+    window.clearTimeout(s.timer);
+    s.over = null;
+    const bar = e.currentTarget;
+    // Only a bar whose tooltip was showing gets the grace period; the last
+    // tooltip fades out normally.
+    s.coolUntil = bar.dataset.tipWarm !== undefined ? performance.now() + TIP_COOL_MS : 0;
+    delete bar.dataset.tipWarm;
+  }, []);
+  return { onPointerOver, onPointerLeave };
 }
 
 export interface ToolsBarProps {
@@ -181,6 +238,7 @@ export interface ToolsBarProps {
 export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
   const [pop, setPop] = useState<Pop>(null);
   const { shown, leaving } = usePopPresence(pop);
+  const tips = useWarmTips();
   const popCls = leaving ? " is-leaving" : "";
   useEffect(() => setPop(null), [p.outsideTick, p.collapsed, p.orientation]);
   useEffect(() => {
@@ -211,6 +269,7 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
       aria-label="Herramientas"
       aria-orientation={p.orientation}
       data-tip-align={p.tipAlign}
+      {...tips}
     >
       <div className="cap-grip" onPointerDown={p.onGripDown} data-tip="Arrastrá para mover" data-tip-side={s}>
         {vertical ? <GripHorizontal size={14} /> : <GripVertical size={14} />}
@@ -233,6 +292,7 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
               hint="R, E"
               tipSide={s}
               active={p.tool === "shapes"}
+              expanded={pop === "shapes"}
               onClick={() => {
                 if (p.tool !== "shapes") p.onTool("shapes");
                 toggle("shapes");
@@ -241,7 +301,7 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
               <ShapeIcon size={18} />
             </Btn>
             {shown === "shapes" && (
-              <div className={`cap-pop cap-pop--${p.popSide} cap-pop--grid${popCls}`} role="menu" aria-hidden={leaving || undefined} aria-label="Formas">
+              <div className={`cap-pop cap-pop--${p.popSide} cap-pop--grid${popCls}`} role="group" aria-hidden={leaving || undefined} aria-label="Formas">
                 {SHAPES.map((sh) => (
                   <Btn
                     key={sh.id}
@@ -269,18 +329,19 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
           <span className="cap-sep" />
 
           <div className="cap-pop-anchor">
-            <Btn label="Color" tipSide={s} onClick={() => toggle("color")}>
+            <Btn label="Color" tipSide={s} expanded={pop === "color"} onClick={() => toggle("color")}>
               <span className="cap-swatch" style={{ background: p.color }} />
             </Btn>
             {shown === "color" && (
-              <div className={`cap-pop cap-pop--${p.popSide} cap-pop--colors${popCls}`} role="menu" aria-hidden={leaving || undefined} aria-label="Color">
+              <div className={`cap-pop cap-pop--${p.popSide} cap-pop--colors${popCls}`} role="group" aria-hidden={leaving || undefined} aria-label="Color">
                 {COLORS.map((c) => (
                   <button
                     key={c}
                     type="button"
                     className={`cap-color ${c.toLowerCase() === p.color.toLowerCase() ? "is-active" : ""}`}
                     style={{ background: c }}
-                    aria-label={`Color ${c}`}
+                    aria-label={COLOR_NAMES[c] ?? `Color ${c}`}
+                    aria-pressed={c.toLowerCase() === p.color.toLowerCase()}
                     onClick={() => {
                       p.onColor(c);
                       setPop(null);
@@ -294,11 +355,11 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
             )}
           </div>
           <div className="cap-pop-anchor">
-            <Btn label="Grosor" tipSide={s} onClick={() => toggle("stroke")}>
+            <Btn label="Grosor" tipSide={s} expanded={pop === "stroke"} onClick={() => toggle("stroke")}>
               <span className="cap-stroke-dot" style={{ width: 4 + p.stroke, height: 4 + p.stroke }} />
             </Btn>
             {shown === "stroke" && (
-              <div className={`cap-pop cap-pop--${p.popSide}${popCls}`} role="menu" aria-hidden={leaving || undefined} aria-label="Grosor">
+              <div className={`cap-pop cap-pop--${p.popSide}${popCls}`} role="group" aria-hidden={leaving || undefined} aria-label="Grosor">
                 {STROKES.map((st) => (
                   <Btn
                     key={st.value}
@@ -371,6 +432,7 @@ export interface ActionsBarProps {
 
 export const ActionsBar = memo(function ActionsBar(p: ActionsBarProps) {
   const s = p.tipSide;
+  const tips = useWarmTips();
   return (
     <div
       className="cap-bar cap-actions is-horizontal"
@@ -378,6 +440,7 @@ export const ActionsBar = memo(function ActionsBar(p: ActionsBarProps) {
       aria-label="Acciones"
       aria-busy={p.busy || undefined}
       data-tip-align={p.tipAlign}
+      {...tips}
     >
       <div className="cap-grip" onPointerDown={p.onGripDown} data-tip="Arrastrá para mover" data-tip-side={s}>
         <GripVertical size={14} />
@@ -397,15 +460,19 @@ export const ActionsBar = memo(function ActionsBar(p: ActionsBarProps) {
         <Save size={18} />
       </Btn>
       {p.onReadText && (
-        <Btn label="Copiar texto y cerrar" tipSide={s} onClick={p.onReadText}>
-          <ScanText size={18} />
+        // While it reads (the bar is busy), its icon turns into a spinner.
+        <Btn label="Copiar texto y cerrar" tipSide={s} className="cap-btn--read" onClick={p.onReadText}>
+          <span className="cap-swap">
+            <ScanText size={18} />
+            <LoaderCircle size={18} className="cap-spin" aria-hidden />
+          </span>
         </Btn>
       )}
       <Btn label="Copiar y cerrar" hint="Ctrl+C" tipSide={s} className="cap-btn--primary" onClick={p.onCopy}>
         <Copy size={18} />
       </Btn>
       <span className="cap-sep" />
-      <Btn label="Cerrar" hint="Esc" tipSide={s} onClick={p.onClose}>
+      <Btn label="Cerrar" hint="Esc" tipSide={s} className="cap-btn--close" onClick={p.onClose}>
         <X size={18} />
       </Btn>
     </div>

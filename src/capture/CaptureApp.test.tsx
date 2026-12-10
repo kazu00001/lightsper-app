@@ -6,6 +6,7 @@ import { act, createElement, memo, type ComponentType } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Begin } from "./api";
+import { TIP_COOL_MS, TIP_DELAY_MS } from "./Toolbars";
 
 const listeners = new Map<string, (p: unknown) => void>();
 const renders = vi.hoisted(() => ({ tools: 0, actions: 0 }));
@@ -234,6 +235,29 @@ describe("toolbars", () => {
     expect(pos(toolsDock()).x).toBe(right + 8);
   });
 
+  it("tells each docked bar which side of the selection it enters from", async () => {
+    await begin();
+    await drag(capRoot(), { x: 100, y: 100 }, { x: 400, y: 300 });
+    expect(toolsDock().dataset.dock).toBe("right");
+    expect(actionsDock().dataset.dock).toBe("below");
+    // A bar the user moved is no longer docked to a side.
+    await drag(actionsDock().querySelector(".cap-grip")!, { x: 300, y: 320 }, { x: 900, y: 700 });
+    expect(actionsDock().dataset.dock).toBeUndefined();
+    expect(toolsDock().dataset.dock).toBe("right");
+  });
+
+  it("shows a closed hand while a bar is carried, and the usual cursor after", async () => {
+    await beginEditor();
+    const grip = actionsDock().querySelector(".cap-grip")!;
+    await act(async () => void pointer(grip, "pointerdown", 1500, 950));
+    expect(capRoot().style.cursor).toBe("grabbing");
+    await act(async () => void pointer(capRoot(), "pointermove", 1400, 900));
+    await act(async () => runFrames());
+    expect(capRoot().style.cursor).toBe("grabbing");
+    await act(async () => void pointer(capRoot(), "pointerup", 50, 50));
+    expect(capRoot().style.cursor).toBe("crosshair");
+  });
+
   it("anchors the outer tooltips of a bar that touches the screen edge", async () => {
     await beginEditor();
     expect(actionsDock().querySelector(".cap-bar")!.hasAttribute("data-tip-align")).toBe(false);
@@ -412,6 +436,7 @@ describe("copy the capture's text (S5)", () => {
     await act(async () => key.click());
     expect(rpc.toasts).toEqual([{ text: "No hay texto en el recuadro. Probá con un área más grande o más nítida.", kind: "info" }]);
     expect(host.querySelector(".cap-hint")).toBeNull();
+    expect(capRoot().classList.contains("is-reading")).toBe(false);
     // Same element: the bar was not remounted, so focus stays put.
     expect(button(actionsDock(), READ)).toBe(key);
     expect(document.activeElement).toBe(key);
@@ -426,6 +451,9 @@ describe("copy the capture's text (S5)", () => {
     await act(async () => button(actionsDock(), READ)!.click());
     expect(actionsDock().querySelector(".cap-bar")).toBe(bar);
     expect(bar.getAttribute("aria-busy")).toBe("true");
+    // capture.css dims the tools under this class and turns the key's icon into a spinner.
+    expect(capRoot().classList.contains("is-reading")).toBe(true);
+    expect(button(actionsDock(), READ)!.querySelector(".cap-spin")).toBeTruthy();
     expect(capRoot().style.cursor).toBe("progress");
     await act(async () => void pointer(capRoot(), "pointermove", 200, 200));
     expect(capRoot().style.cursor).toBe("progress");
@@ -548,5 +576,62 @@ describe("numbered steps (S7)", () => {
     await rerender();
     expect(toolLabels()).not.toContain("Pasos numerados");
     expect(button(toolsDock(), "Puntero")!.getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+describe("tooltips", () => {
+  const over = (el: Element, related: Element | null = null) =>
+    act(async () => {
+      el.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, relatedTarget: related }));
+    });
+  const leave = (bar: Element) =>
+    act(async () => {
+      // React derives pointerleave from pointerout towards an element outside the bar.
+      bar.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: capRoot() }));
+      capRoot().dispatchEvent(new PointerEvent("pointerover", { bubbles: true, relatedTarget: bar }));
+    });
+
+  it("after the first one has shown, the next keys of the bar show theirs at once", async () => {
+    await begin();
+    await drag(capRoot(), { x: 100, y: 100 }, { x: 400, y: 300 });
+    const bar = toolsDock().querySelector<HTMLElement>(".cap-bar")!;
+    vi.useFakeTimers();
+    try {
+      await over(button(bar, "Lápiz")!, capRoot());
+      await act(async () => void vi.advanceTimersByTime(TIP_DELAY_MS - 1));
+      expect(bar.dataset.tipWarm).toBeUndefined();
+      await act(async () => void vi.advanceTimersByTime(1));
+      expect(bar.dataset.tipWarm).toBe("");
+      // Moving inside the bar keeps it warm.
+      await over(button(bar, "Línea")!, button(bar, "Lápiz"));
+      expect(bar.dataset.tipWarm).toBe("");
+      // Leaving the bar: the last tooltip fades normally...
+      await leave(bar);
+      expect(bar.dataset.tipWarm).toBeUndefined();
+      // ...and coming straight back skips the delay again.
+      await over(button(bar, "Flecha")!, capRoot());
+      expect(bar.dataset.tipWarm).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a key left before its tooltip showed does not warm the bar", async () => {
+    await begin();
+    await drag(capRoot(), { x: 100, y: 100 }, { x: 400, y: 300 });
+    const bar = toolsDock().querySelector<HTMLElement>(".cap-bar")!;
+    vi.useFakeTimers();
+    try {
+      await over(button(bar, "Lápiz")!, capRoot());
+      await act(async () => void vi.advanceTimersByTime(200));
+      await leave(bar);
+      await act(async () => void vi.advanceTimersByTime(TIP_COOL_MS + TIP_DELAY_MS));
+      expect(bar.dataset.tipWarm).toBeUndefined();
+      // Coming back later waits for the delay as usual.
+      await over(button(bar, "Línea")!, capRoot());
+      expect(bar.dataset.tipWarm).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
