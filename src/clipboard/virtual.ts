@@ -38,3 +38,12 @@ export function revealScrollTop({ index, scrollTop, viewport, rowHeight }: { ind
   if (bottom > scrollTop + viewport) return Math.max(0, bottom - viewport);
   return scrollTop;
 }
+
+/** The scroll offset rounded down to a row boundary. Kept as state instead
+ *  of the raw offset, the list only re-renders when a new row starts, not
+ *  on every scrolled pixel. Pair it with `viewport + rowHeight` in
+ *  `visibleRange` so the range still covers every row on screen. */
+export function rowAlignedScrollTop(scrollTop: number, rowHeight: number): number {
+  if (rowHeight <= 0) return 0;
+  return Math.floor(Math.max(0, scrollTop) / rowHeight) * rowHeight;
+}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cssColor, inkFor, kindLabel, linkParts, metaLine, previewText } from "./display";
 import { moveSelection, nextFilter, FILTERS } from "./nav";
-import { revealScrollTop, visibleRange } from "./virtual";
+import { revealScrollTop, rowAlignedScrollTop, visibleRange } from "./virtual";
 import type { ClipRow } from "./types";
 
 function row(p: Partial<ClipRow>): ClipRow {
@@ -47,6 +47,27 @@ describe("virtual list window", () => {
     expect(revealScrollTop({ index: 5, scrollTop: 0, viewport: 300, rowHeight: 60 })).toBe(60);
     expect(revealScrollTop({ index: 2, scrollTop: 300, viewport: 300, rowHeight: 60 })).toBe(120);
     expect(revealScrollTop({ index: 6, scrollTop: 120, viewport: 300, rowHeight: 60 })).toBe(120);
+  });
+
+  it("aligns the scroll offset to a row so scrolling within a row changes nothing", () => {
+    expect(rowAlignedScrollTop(0, 56)).toBe(0);
+    expect(rowAlignedScrollTop(55, 56)).toBe(0);
+    expect(rowAlignedScrollTop(56, 56)).toBe(56);
+    expect(rowAlignedScrollTop(170, 56)).toBe(168);
+    expect(rowAlignedScrollTop(-20, 56)).toBe(0);
+    expect(rowAlignedScrollTop(100, 0)).toBe(0);
+  });
+
+  it("still renders every row on screen from the aligned offset (viewport + one row)", () => {
+    const rowHeight = 56;
+    const viewport = 420;
+    for (let scrollTop = 0; scrollTop <= 3000; scrollTop += 7) {
+      const exact = visibleRange({ scrollTop, viewport, rowHeight, count: 200, overscan: 0 });
+      const aligned = visibleRange({ scrollTop: rowAlignedScrollTop(scrollTop, rowHeight), viewport: viewport + rowHeight, rowHeight, count: 200, overscan: 0 });
+      expect(aligned.start).toBe(exact.start);
+      expect(aligned.end).toBeGreaterThanOrEqual(exact.end);
+      expect(aligned.end - exact.end).toBeLessThanOrEqual(1);
+    }
   });
 });
 

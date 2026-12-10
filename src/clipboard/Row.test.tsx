@@ -1,5 +1,8 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { IconImage, IconVideo } from "./icons";
 import { Row } from "./Row";
 import type { ClipRow } from "./types";
 
@@ -88,5 +91,54 @@ describe("Row quick paste number", () => {
     const el = render(row({}), { quickKey: 1, selected: true });
     expect(el.querySelector(".cb-row__key")!.textContent).toBe("1");
     expect(el.querySelector(".cb-row__actions")).not.toBeNull();
+  });
+});
+
+describe("Row pin", () => {
+  it("announces a pinned row that is not selected", () => {
+    const pin = render(row({ pinned: true })).querySelector(".cb-row__pin")!;
+    expect(pin.getAttribute("role")).toBe("img");
+    expect(pin.getAttribute("aria-label")).toBe("Fijado");
+  });
+});
+
+describe("Row thumbnail", () => {
+  function mount(item: ClipRow) {
+    (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    act(() =>
+      root.render(<Row item={item} index={0} selected={false} armed={false} fullText={undefined} now={0} onHover={() => {}} onAction={() => {}} />),
+    );
+    return {
+      tile: () => host.querySelector<HTMLElement>(".cb-tile")!,
+      done: () => {
+        act(() => root.unmount());
+        host.remove();
+      },
+    };
+  }
+
+  it("starts hidden while it loads and fades in once loaded", () => {
+    const m = mount(row({ kind: "image", text: null, thumbUrl: "ct://localhost/thumb/1" }));
+    const img = m.tile().querySelector("img")!;
+    expect(img.hasAttribute("data-loading")).toBe(true);
+    act(() => void img.dispatchEvent(new Event("load")));
+    expect(img.hasAttribute("data-loading")).toBe(false);
+    m.done();
+  });
+
+  it("falls back to the kind's icon when the thumbnail cannot be shown", () => {
+    const m = mount(row({ kind: "image", text: null, thumbUrl: "ct://localhost/thumb/1" }));
+    act(() => void m.tile().querySelector("img")!.dispatchEvent(new Event("error")));
+    expect(m.tile().querySelector("img")).toBeNull();
+    expect(m.tile().innerHTML).toBe(renderToStaticMarkup(<IconImage />));
+    m.done();
+
+    const v = mount(row({ kind: "video", text: null, thumbUrl: "ct://localhost/thumb/2" }));
+    act(() => void v.tile().querySelector("img")!.dispatchEvent(new Event("error")));
+    expect(v.tile().innerHTML).toBe(renderToStaticMarkup(<IconVideo />));
+    v.done();
   });
 });

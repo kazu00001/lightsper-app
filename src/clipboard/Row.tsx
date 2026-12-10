@@ -1,6 +1,7 @@
-import { memo, useRef, type DragEvent, type MouseEvent, type PointerEvent } from "react";
+import { memo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from "react";
 import { IconButton } from "../shared/ui";
 import { cssColor, kindLabel, linkParts, metaLine, previewText } from "./display";
+import { markLoaded, markLoading } from "./thumb";
 import {
   IconCode,
   IconCopy,
@@ -42,10 +43,22 @@ interface Props {
 }
 
 function Tile({ item }: { item: ClipRow }) {
-  if (item.thumbUrl) {
+  // A thumbnail that cannot be shown (its cached file is gone) falls back
+  // to the kind's icon instead of an empty well.
+  const [broken, setBroken] = useState(false);
+  if (item.thumbUrl && !broken) {
     return (
       <span className="cb-tile cb-tile--thumb">
-        <img src={item.thumbUrl} alt="" loading="lazy" decoding="async" draggable={false} />
+        <img
+          ref={markLoading}
+          src={item.thumbUrl}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          onLoad={markLoaded}
+          onError={() => setBroken(true)}
+        />
         {item.kind === "video" && (
           <span className="cb-tile__badge">
             <IconPlay />
@@ -155,13 +168,15 @@ function RowImpl({ item, index, selected, armed, fullText, now, onHover, onActio
         onAction("paste", item);
       }}
     >
-      <Tile item={item} />
+      {/* Keyed by the thumbnail so a new one gets a fresh load/fallback. */}
+      <Tile key={item.thumbUrl ?? ""} item={item} />
       <span className="cb-row__body">
         <Preview item={item} />
         <span className="cb-row__meta">{meta}</span>
       </span>
       {item.pinned && !selected && (
-        <span className="cb-row__pin" aria-label="Fijado">
+        // role="img": a bare span's aria-label is not announced.
+        <span className="cb-row__pin" role="img" aria-label="Fijado">
           <IconPin filled />
         </span>
       )}
