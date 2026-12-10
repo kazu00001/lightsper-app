@@ -16,12 +16,14 @@
 
 mod autostop;
 mod capture;
+mod chat;
 mod decode;
 mod dict;
 mod dsp;
 mod groq;
 mod local;
 mod paste;
+mod polish;
 mod session;
 mod state;
 mod store;
