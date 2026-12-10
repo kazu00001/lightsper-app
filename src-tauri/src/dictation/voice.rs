@@ -37,7 +37,7 @@ fn command(words: &str) -> Command {
     }
 }
 
-fn ends_sentence(c: char) -> bool {
+pub(super) fn ends_sentence(c: char) -> bool {
     matches!(c, '.' | '!' | '?' | '…')
 }
 
