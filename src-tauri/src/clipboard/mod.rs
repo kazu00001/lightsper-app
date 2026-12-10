@@ -223,7 +223,7 @@ pub fn protocol(app: &AppHandle, path: &str) -> Option<ProtoResponse> {
     let file = match kind {
         "thumb" => history::thumb_path(app, id)?,
         "image" => history::image_path(app, id)?,
-        "shelf" => shelf::image_path(app, id)?,
+        "shelf" => shelf::served_path(app, id)?,
         _ => return None,
     };
     let body = std::fs::read(&file).ok()?;

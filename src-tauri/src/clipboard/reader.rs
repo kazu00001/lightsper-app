@@ -276,13 +276,13 @@ fn is_png(bytes: &[u8]) -> bool {
 }
 
 /// Is every alpha byte of this RGBA buffer 255?
-fn all_opaque(rgba: &[u8]) -> bool {
+pub(super) fn all_opaque(rgba: &[u8]) -> bool {
     rgba.chunks_exact(4).all(|px| px[3] == 255)
 }
 
 /// Is `bytes` a plain PNG stream: signature, then only IHDR, PLTE, IDAT, IEND
 /// and the text/time chunks, ending exactly at IEND? Chunk CRCs are not checked.
-fn is_plain_png(bytes: &[u8]) -> bool {
+pub(super) fn is_plain_png(bytes: &[u8]) -> bool {
     const ALLOWED: [&[u8; 4]; 8] = [b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tEXt", b"zTXt", b"iTXt", b"tIME"];
     let mut rest = match bytes.strip_prefix(&PNG_SIGNATURE) {
         Some(rest) => rest,
