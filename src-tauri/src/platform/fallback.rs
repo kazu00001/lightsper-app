@@ -107,6 +107,9 @@ pub fn clipboard_set_text(_t: &str, _transient: bool) -> Result<()> {
 pub fn clipboard_set_image(_b: &Bitmap, _transient: bool) -> Result<()> {
     bail!("clipboard not implemented on this platform yet")
 }
+pub fn clipboard_set_image_with_png(_b: &Bitmap, _png: Option<&[u8]>, _transient: bool) -> Result<()> {
+    bail!("clipboard not implemented on this platform yet")
+}
 pub fn clipboard_set_files(_p: &[PathBuf], _t: Option<&str>, _transient: bool) -> Result<()> {
     bail!("clipboard not implemented on this platform yet")
 }

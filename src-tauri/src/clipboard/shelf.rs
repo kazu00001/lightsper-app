@@ -265,10 +265,10 @@ pub fn copy(app: &AppHandle, id: &str) -> AppResult<()> {
             .map_err(busy)?,
         "image" => {
             let p = existing_path(&r)?;
-            let bmp = reader::load_bitmap(&p).map_err(|e| {
+            let (bmp, png) = reader::load_bitmap_and_png(&p).map_err(|e| {
                 AppError::new("decode", "No se pudo leer la imagen.").with_detail(e.to_string())
             })?;
-            platform::clipboard_set_image(&bmp, false).map_err(busy)?
+            platform::clipboard_set_image_with_png(&bmp, png.as_deref(), false).map_err(busy)?
         }
         _ => {
             let p = existing_path(&r)?;
