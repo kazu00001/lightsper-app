@@ -1,6 +1,17 @@
 {
   "releases": [
     {
+      "version": "0.4.0",
+      "date": "2026-12-10",
+      "items": [
+        { "title": "Dictado manos libres", "body": "Activá «Cortar solo al dejar de hablar» en Funciones opcionales: el dictado termina y pega solo cuando hacés silencio. Vos elegís cuánto esperar.", "art": "mic" },
+        { "title": "Pulido con IA", "body": "Saca muletillas y arranques en falso antes de pegar, o deja el texto como mensaje o mail. Es opcional y manda el texto dictado a Groq.", "art": "dictation" },
+        { "title": "Editar con la voz", "body": "Seleccioná un texto en cualquier app, apretá el atajo y decí «hacelo más corto»: lo reemplaza, y Ctrl + Z lo deshace. Es opcional y manda el texto seleccionado a Groq.", "art": "draw" },
+        { "title": "Buscar dentro de tus capturas", "body": "Con la opción activada, escribí una palabra en Historial y aparece la captura que la mostraba, o el video donde se dijo. El texto se lee y queda en tu PC.", "art": "capture" },
+        { "title": "Más rápida y más firme", "body": "El portapapeles responde antes, los atajos que otra app tenía tomados se recuperan solos y el dictado ya no agrega frases inventadas al final.", "art": "speed" }
+      ]
+    },
+    {
       "version": "0.3.0",
       "date": "2026-12-10",
       "items": [
