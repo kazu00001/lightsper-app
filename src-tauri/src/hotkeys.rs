@@ -10,8 +10,8 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
-use tauri::AppHandle;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 use crate::error::{args, ok, AppError, AppResult};
@@ -242,6 +242,143 @@ pub struct FailedHotkey {
 
 pub fn failed_list(errors: &[(Action, Invalid)]) -> Vec<FailedHotkey> {
     errors.iter().map(|(a, e)| FailedHotkey { action: *a, reason: failure_reason(e) }).collect()
+}
+
+// ------------------------------------------------------ start-up retries ----
+
+/// Seconds after start-up at which a hotkey another app held is tried again.
+const RETRY_AT_SECS: [u64; 3] = [3, 15, 60];
+/// Event sent (no payload) to every window after a retry registered something.
+pub const EVENT_STATUS: &str = "hotkeys:status";
+
+/// The wait before each retry, counted from the previous one.
+fn retry_gaps() -> Vec<Duration> {
+    let mut before = 0;
+    RETRY_AT_SECS
+        .iter()
+        .map(|&at| {
+            let gap = Duration::from_secs(at - before);
+            before = at;
+            gap
+        })
+        .collect()
+}
+
+fn has_taken(errors: &[(Action, Invalid)]) -> bool {
+    errors.iter().any(|(_, e)| failure_reason(e) == "taken")
+}
+
+/// Whether start-up retries the failures: only when another app holds one.
+/// An invalid combination does not fix itself.
+pub fn retries_startup_failures(errors: &[(Action, Invalid)]) -> bool {
+    has_taken(errors)
+}
+
+/// Whether anything still failed as "taken", so a later retry can help.
+fn keeps_retrying(errors: &[(Action, Invalid)]) -> bool {
+    has_taken(errors)
+}
+
+/// What a retry registers: failed as "taken", still wanted by the settings
+/// as they are now, and not registered. `wanted` is what `to_register` gives.
+fn retry_candidates(failed: &[FailedHotkey], wanted: &[(Action, String)], registered: &[Action]) -> Vec<(Action, String)> {
+    wanted
+        .iter()
+        .filter(|(a, _)| failed.iter().any(|f| f.action == *a && f.reason == "taken") && !registered.contains(a))
+        .cloned()
+        .collect()
+}
+
+/// The failed list as the start-up notice reads it.
+fn errors_from_failed(failed: &[FailedHotkey]) -> Vec<(Action, Invalid)> {
+    failed
+        .iter()
+        .map(|f| match f.reason {
+            "taken" => (f.action, invalid("in_use", "Otra app ya usa ese atajo.")),
+            _ => (f.action, invalid("invalid", "Esa combinación no es válida.")),
+        })
+        .collect()
+}
+
+/// Toast for hotkeys a later retry brought back, after the start-up notice
+/// said they failed.
+fn recovered_notice(recovered: &[Action]) -> Option<String> {
+    match recovered {
+        [] => None,
+        [one] => Some(format!("El atajo de {} ya funciona.", one.label())),
+        many => Some(format!("{} atajos ya funcionan.", many.len())),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RetryToast {
+    Error(String),
+    Success(String),
+}
+
+/// What to say after retry number `attempt` (0 is the first). The first one
+/// carries the start-up notice, naming only what still fails; a later one
+/// announces what came back.
+fn retry_toast(attempt: usize, still_failing: &[(Action, Invalid)], recovered: &[Action]) -> Option<RetryToast> {
+    if attempt == 0 {
+        startup_notice(still_failing).map(RetryToast::Error)
+    } else {
+        recovered_notice(recovered).map(RetryToast::Success)
+    }
+}
+
+/// Try the "taken" hotkeys again, once. Runs under `REGISTER_LOCK` like
+/// `register_all`, but never unregisters anything: a working hotkey is left
+/// alone. Each state lock is taken alone and never held across a call into
+/// the shortcut plugin. Returns what came back.
+fn retry_failed(app: &AppHandle) -> Vec<Action> {
+    let _serial = REGISTER_LOCK.lock();
+    if *SUSPENDED.lock() {
+        return Vec::new();
+    }
+    let s = settings::get(app);
+    let wanted = to_register(&Action::active(&s), &s.hotkeys, is_paused());
+    let failed = FAILED.lock().clone();
+    let registered: Vec<Action> = REGISTERED.lock().as_ref().map(|m| m.values().copied().collect()).unwrap_or_default();
+    let gs = app.global_shortcut();
+    let mut recovered = Vec::new();
+    for (action, accel) in retry_candidates(&failed, &wanted, &registered) {
+        let Ok(sc) = parse(&accel) else { continue };
+        if gs.register(sc).is_err() {
+            continue;
+        }
+        REGISTERED.lock().get_or_insert_with(HashMap::new).insert(sc.id(), action);
+        FAILED.lock().retain(|f| f.action != action);
+        log::info!("hotkey {action:?} {accel}: registered on a retry");
+        recovered.push(action);
+    }
+    recovered
+}
+
+/// Start-up (S8): try the hotkeys another app held again at 3 s, 15 s and
+/// 60 s, then stop, earlier when nothing "taken" is left. The first retry
+/// also shows the start-up notice for what still fails; a later one
+/// announces a hotkey that came back.
+pub fn retry_startup_failures(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for (attempt, gap) in retry_gaps().into_iter().enumerate() {
+            std::thread::sleep(gap);
+            let recovered = retry_failed(&app);
+            if !recovered.is_empty() {
+                let _ = app.emit(EVENT_STATUS, ());
+            }
+            let still_failing = errors_from_failed(&FAILED.lock());
+            match retry_toast(attempt, &still_failing, &recovered) {
+                Some(RetryToast::Error(text)) => crate::toast::error(&app, &text),
+                Some(RetryToast::Success(text)) => crate::toast::success(&app, &text),
+                None => {}
+            }
+            if !keeps_retrying(&still_failing) {
+                break;
+            }
+        }
+    });
 }
 
 fn busy(app: &AppHandle) -> bool {
@@ -743,6 +880,143 @@ mod tests {
         hk.print_screen_takeover = true;
         assert!(to_register(&Action::active(&crate::settings::Settings::default()), &hk, true).is_empty());
         assert!(!print_screen_wanted(&hk, true));
+    }
+
+    // ----------------------------------------------------- start-up retries ----
+
+    fn taken() -> Invalid {
+        invalid("in_use", "Otra app ya usa ese atajo.")
+    }
+
+    fn bad() -> Invalid {
+        invalid("invalid", "Esa combinación no es válida.")
+    }
+
+    fn failed_entry(action: Action, reason: &'static str) -> FailedHotkey {
+        FailedHotkey { action, reason }
+    }
+
+    /// S8: about 3 s, 15 s and 60 s after start, counted from the start.
+    #[test]
+    fn the_schedule_retries_at_3_15_and_60_seconds_after_start() {
+        let gaps = retry_gaps();
+        assert_eq!(gaps, [Duration::from_secs(3), Duration::from_secs(12), Duration::from_secs(45)]);
+        let marks: Vec<u64> = gaps.iter().scan(0, |t, g| { *t += g.as_secs(); Some(*t) }).collect();
+        assert_eq!(marks, [3, 15, 60]);
+    }
+
+    #[test]
+    fn only_a_taken_failure_starts_the_retries() {
+        assert!(retries_startup_failures(&[(Action::Capture, taken())]));
+        assert!(retries_startup_failures(&[(Action::Capture, bad()), (Action::Record, taken())]));
+        assert!(!retries_startup_failures(&[(Action::Capture, bad())]));
+        assert!(!retries_startup_failures(&[]));
+    }
+
+    #[test]
+    fn a_retry_tries_only_taken_wanted_unregistered_hotkeys() {
+        let failed = [
+            failed_entry(Action::Dictation, "taken"),
+            failed_entry(Action::Capture, "invalid"),
+            failed_entry(Action::Record, "taken"),
+            failed_entry(Action::Clipboard, "taken"),
+            failed_entry(Action::Replay, "taken"),
+        ];
+        // Record is no longer wanted (cleared), Clipboard is already registered.
+        let wanted = vec![
+            (Action::Dictation, "Ctrl+Alt+KeyD".to_string()),
+            (Action::Capture, "Ctrl+Alt+KeyC".to_string()),
+            (Action::Clipboard, "Ctrl+Alt+KeyV".to_string()),
+            (Action::Replay, "Ctrl+Alt+KeyR".to_string()),
+        ];
+        let got = retry_candidates(&failed, &wanted, &[Action::Clipboard]);
+        assert_eq!(got, [(Action::Dictation, "Ctrl+Alt+KeyD".to_string()), (Action::Replay, "Ctrl+Alt+KeyR".to_string())]);
+    }
+
+    #[test]
+    fn nothing_is_retried_when_nothing_is_wanted() {
+        let failed = [failed_entry(Action::Dictation, "taken")];
+        // A pause or a suspension leaves the wanted list empty.
+        assert!(retry_candidates(&failed, &[], &[]).is_empty());
+        assert!(retry_candidates(&[], &[(Action::Dictation, "Ctrl+Alt+KeyD".into())], &[]).is_empty());
+    }
+
+    #[test]
+    fn the_failed_list_reads_back_as_the_startup_errors() {
+        let errors = errors_from_failed(&[failed_entry(Action::Dictation, "taken"), failed_entry(Action::Capture, "invalid")]);
+        assert_eq!(errors.iter().map(|(a, e)| (*a, failure_reason(e))).collect::<Vec<_>>(), [(Action::Dictation, "taken"), (Action::Capture, "invalid")]);
+    }
+
+    #[test]
+    fn the_retries_end_early_when_nothing_taken_is_left() {
+        assert!(keeps_retrying(&[(Action::Capture, taken())]));
+        assert!(keeps_retrying(&[(Action::Capture, bad()), (Action::Record, taken())]));
+        assert!(!keeps_retrying(&[(Action::Capture, bad())]));
+        assert!(!keeps_retrying(&[]));
+    }
+
+    #[test]
+    fn a_recovered_hotkey_is_announced_with_its_name_or_a_count() {
+        assert_eq!(recovered_notice(&[]), None);
+        assert_eq!(recovered_notice(&[Action::Dictation]).as_deref(), Some("El atajo de dictado ya funciona."));
+        assert_eq!(recovered_notice(&[Action::Capture, Action::Record]).as_deref(), Some("2 atajos ya funcionan."));
+        assert_eq!(recovered_notice(&[Action::Capture, Action::Record, Action::Replay]).as_deref(), Some("3 atajos ya funcionan."));
+    }
+
+    #[test]
+    fn the_first_retry_shows_the_startup_notice_for_what_still_fails() {
+        let still = [(Action::Record, taken())];
+        // Recovered ones are not announced: the notice never named them.
+        assert_eq!(retry_toast(0, &still, &[Action::Dictation]), Some(RetryToast::Error(startup_notice(&still).unwrap())));
+        assert_eq!(
+            retry_toast(0, &still, &[]),
+            Some(RetryToast::Error("El atajo de grabación de pantalla no se activó: otra app ya lo usa. Cambialo en Configuración.".into()))
+        );
+    }
+
+    #[test]
+    fn the_first_retry_stays_quiet_when_it_fixed_everything() {
+        assert_eq!(retry_toast(0, &[], &[Action::Dictation]), None);
+        assert_eq!(retry_toast(0, &[], &[]), None);
+    }
+
+    #[test]
+    fn a_later_retry_announces_only_what_came_back() {
+        let still = [(Action::Record, taken())];
+        assert_eq!(retry_toast(1, &still, &[]), None);
+        assert_eq!(retry_toast(1, &still, &[Action::Dictation]), Some(RetryToast::Success("El atajo de dictado ya funciona.".into())));
+        assert_eq!(retry_toast(2, &[], &[Action::Capture, Action::Clipboard]), Some(RetryToast::Success("2 atajos ya funcionan.".into())));
+    }
+
+    /// A toast shows two lines (about 90 characters): the new texts fit.
+    #[test]
+    fn the_recovered_texts_fit_a_two_line_toast() {
+        for text in [recovered_notice(&[Action::Replay]).unwrap_or_default(), recovered_notice(&[Action::Capture, Action::Record]).unwrap_or_default()] {
+            assert!(text.chars().count() <= 90, "{text}");
+        }
+    }
+
+    /// The page listens for this exact name (`HOTKEYS_STATUS_EVENT` in
+    /// `src/shared/api.ts`).
+    #[test]
+    fn the_status_event_keeps_the_name_the_page_listens_for() {
+        assert_eq!(EVENT_STATUS, "hotkeys:status");
+    }
+
+    /// Two actions may hold one combination (an optional hotkey over a base
+    /// one): each is judged on its own, the system refuses the second.
+    #[test]
+    fn two_actions_with_one_combination_are_each_judged_on_their_own() {
+        let failed = [failed_entry(Action::Capture, "taken"), failed_entry(Action::Record, "taken")];
+        let wanted = vec![(Action::Capture, "Ctrl+Alt+KeyC".to_string()), (Action::Record, "Ctrl+Alt+KeyC".to_string())];
+        assert_eq!(retry_candidates(&failed, &wanted, &[Action::Capture]), [(Action::Record, "Ctrl+Alt+KeyC".to_string())]);
+    }
+
+    /// The loop reads the stored list back before it decides to go on.
+    #[test]
+    fn a_taken_failure_read_back_from_the_list_keeps_the_retries_going() {
+        assert!(keeps_retrying(&errors_from_failed(&[failed_entry(Action::Record, "taken")])));
+        assert!(!keeps_retrying(&errors_from_failed(&[failed_entry(Action::Record, "invalid")])));
     }
 
     #[test]
