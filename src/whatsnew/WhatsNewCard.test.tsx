@@ -79,6 +79,21 @@ describe("WhatsNewCard", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps Tab and Shift+Tab inside the card", () => {
+    render(card);
+    const tab = (shiftKey = false) =>
+      act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true })));
+    act(() => button("Siguiente").focus());
+    tab();
+    expect(document.activeElement).toBe(button("Cerrar"));
+    tab(true);
+    expect(document.activeElement).toBe(button("Siguiente"));
+    // Focus that slipped out (to the page behind) comes back to the card.
+    act(() => (document.activeElement as HTMLElement).blur());
+    tab();
+    expect(document.activeElement).toBe(button("Cerrar"));
+  });
+
   it("names the version, or the welcome", () => {
     render(card);
     expect(host.textContent).toContain("Novedades de Lightsper 0.1.9");

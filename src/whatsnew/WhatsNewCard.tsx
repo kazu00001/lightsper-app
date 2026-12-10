@@ -13,6 +13,7 @@ export function WhatsNewCard({ card, onClose }: { card: Card; onClose: () => voi
   // Which way the last move went, for the slide direction.
   const [dir, setDir] = useState<1 | -1>(1);
   const actions = useRef<HTMLElement>(null);
+  const self = useRef<HTMLElement>(null);
   const items = card.items;
   // Clamped: a shorter card can arrive before the reset below runs.
   const at = Math.min(index, items.length - 1);
@@ -40,6 +41,7 @@ export function WhatsNewCard({ card, onClose }: { card: Card; onClose: () => voi
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowRight") go(at + 1);
       else if (e.key === "ArrowLeft") go(at - 1);
+      else if (e.key === "Tab") return keepFocusInside(e, self.current);
       else return;
       e.preventDefault();
     };
@@ -50,7 +52,7 @@ export function WhatsNewCard({ card, onClose }: { card: Card; onClose: () => voi
   const label = card.kind === "welcome" ? "Bienvenida a Lightsper" : `Novedades de Lightsper ${card.version}`;
 
   return (
-    <section className="wn-card" role="dialog" aria-modal="true" aria-label={label}>
+    <section ref={self} className="wn-card" role="dialog" aria-modal="true" aria-label={label}>
       <IconButton label="Cerrar" size="s" className="wn-close" onClick={onClose}>
         <X size={16} />
       </IconButton>
@@ -94,4 +96,20 @@ export function WhatsNewCard({ card, onClose }: { card: Card; onClose: () => voi
       </footer>
     </section>
   );
+}
+
+/** The card is modal: Tab and Shift+Tab cycle through its own buttons and
+ *  never reach the Settings page behind it. */
+function keepFocusInside(e: KeyboardEvent, card: HTMLElement | null) {
+  if (!card) return;
+  const stops = [...card.querySelectorAll<HTMLElement>("button:not(:disabled)")];
+  if (!stops.length) return;
+  const first = stops[0];
+  const last = stops[stops.length - 1];
+  const at = document.activeElement;
+  const inside = !!at && card.contains(at);
+  const wrap = e.shiftKey ? !inside || at === first : !inside || at === last;
+  if (!wrap) return;
+  e.preventDefault();
+  (e.shiftKey ? last : first).focus({ preventScroll: true });
 }

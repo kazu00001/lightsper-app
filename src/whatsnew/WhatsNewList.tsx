@@ -33,7 +33,7 @@ export function WhatsNewList() {
           Ver
         </Button>
       </Field>
-      {open && <WhatsNewOverlay target={open} onClose={() => setOpen(null)} />}
+      {open && <WhatsNewOverlay key={open} target={open} onClose={() => setOpen(null)} />}
     </Group>
   );
 }

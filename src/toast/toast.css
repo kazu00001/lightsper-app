@@ -1,5 +1,5 @@
 /* Toast window is 420×84, transparent and click-through. A small hardware
-   panel with one status lamp (green = done, amber = info, red = error). */
+   panel; an error carries a red-tinted edge. */
 
 .toast-stage {
   display: grid;
@@ -25,9 +25,10 @@
   line-height: 1.3;
   /* Fits the margin of the 84 px window, even with two lines. */
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.07), 0 4px 10px rgba(12, 7, 3, 0.45);
-  /* Latency: compositor-only entrance, done within 160 ms. */
+  /* Latency: compositor-only entrance, done within 160 ms. The exit is
+     quicker than the entrance and ends well before toast.rs hides the window. */
   animation: toast-in 150ms var(--ease-out) backwards;
-  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
+  transition: opacity var(--dur-exit) var(--ease-out), transform var(--dur-exit) var(--ease-out);
 }
 .toast.is-leaving {
   opacity: 0;
@@ -54,14 +55,6 @@
   from {
     opacity: 0;
     transform: translateY(8px) scale(0.97);
-  }
-}
-
-/* Small lamp: animating its glow is cheap. */
-@keyframes toast-lamp {
-  from {
-    opacity: 0.35;
-    box-shadow: none;
   }
 }
 

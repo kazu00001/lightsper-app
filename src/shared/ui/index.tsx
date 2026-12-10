@@ -16,16 +16,24 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 export function Button({ variant = "secondary", size = "m", icon, loading, children, className = "", disabled, ...rest }: ButtonProps) {
+  // With an icon, the spinner takes the icon's place. Without one, it spins
+  // over the label (kept, invisible), so the button never changes width.
+  const over = !!loading && icon == null;
   return (
     <button
       type="button"
-      className={`ct-btn ct-btn--${variant} ct-btn--${size} ${className}`}
+      className={`ct-btn ct-btn--${variant} ct-btn--${size}${over ? " is-busy-over" : ""} ${className}`}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       {...rest}
     >
-      {loading ? <Spinner size={14} /> : icon}
-      {children && <span>{children}</span>}
+      {loading && !over ? <Spinner size={14} /> : icon}
+      {children && <span className="ct-btn__label">{children}</span>}
+      {over && (
+        <span className="ct-btn__spin">
+          <Spinner size={14} />
+        </span>
+      )}
     </button>
   );
 }
