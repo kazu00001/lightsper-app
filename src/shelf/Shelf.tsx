@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type PointerEvent } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { app as appApi, clipboard } from "../shared/api";
 import { on, ctUrl } from "../shared/rpc";
@@ -6,7 +6,16 @@ import type { ShelfItem } from "../shared/types";
 import { ConfirmButton, IconButton } from "../shared/ui";
 import { clipInternal, EV_SHELF_CHANGED } from "../clipboard/api";
 import { IconClose, IconCopy, IconFile, IconImage, IconPaste, IconShelf, IconText, IconTrash } from "../clipboard/icons";
+import { markLoaded, markLoading } from "../clipboard/thumb";
+import { flipShifts, measureTops } from "./flip";
 import "./shelf.css";
+
+/** Length of the leave animation (--dur-exit): the item is removed after it,
+ *  so the reload never cuts the animation short. */
+export const LEAVE_MS = 130;
+/** Siblings slide into place over --dur with the shared ease-out. */
+const SLIDE_MS = 180;
+const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 function errorText(e: unknown): string {
   return e instanceof Error && e.message ? e.message : "Algo salió mal. Probá de nuevo.";
@@ -14,8 +23,8 @@ function errorText(e: unknown): string {
 
 function Item({ item, onError }: { item: ShelfItem; onError: (m: string) => void }) {
   const down = useRef<{ x: number; y: number } | null>(null);
-  // Removing plays a short leave while the shelf reloads; a failed remove
-  // brings the item back.
+  // Removing plays a short leave, then removes the item; a failed remove
+  // brings it back.
   const [leaving, setLeaving] = useState(false);
   // Formats the webview cannot show (TIFF, HEIC) or a moved file: show the
   // image icon instead of an empty well.
@@ -43,6 +52,7 @@ function Item({ item, onError }: { item: ShelfItem; onError: (m: string) => void
 
   return (
     <li
+      data-id={item.id}
       className={`sh-item sh-item--${item.kind}${leaving ? " is-leaving" : ""}`}
       draggable={isText}
       onDragStart={onDragStart}
@@ -55,7 +65,16 @@ function Item({ item, onError }: { item: ShelfItem; onError: (m: string) => void
           broken ? (
             <IconImage />
           ) : (
-            <img src={ctUrl(`clipboard/shelf/${item.id}`)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setBroken(true)} />
+            <img
+              ref={markLoading}
+              src={ctUrl(`clipboard/shelf/${item.id}`)}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              draggable={false}
+              onLoad={markLoaded}
+              onError={() => setBroken(true)}
+            />
           )
         ) : isText ? (
           <IconText />
@@ -68,16 +87,22 @@ function Item({ item, onError }: { item: ShelfItem; onError: (m: string) => void
         <IconButton size="s" label="Copiar" onClick={() => clipboard.shelfCopy(item.id).catch((err) => onError(errorText(err)))}>
           <IconCopy />
         </IconButton>
-        <IconButton size="s" tone="danger" label="Quitar del estante"           onClick={() => {
+        <IconButton
+          size="s"
+          tone="danger"
+          label="Quitar del estante"
+          onClick={() => {
             setLeaving(true);
-            clipboard
-              .shelfRemove(item.id)
-              // The reload normally unmounts it first; never leave it hidden.
-              .then(() => window.setTimeout(() => setLeaving(false), 1000))
-              .catch((err) => {
-                setLeaving(false);
-                onError(errorText(err));
-              });
+            window.setTimeout(() => {
+              clipboard
+                .shelfRemove(item.id)
+                // The reload normally unmounts it first; never leave it hidden.
+                .then(() => window.setTimeout(() => setLeaving(false), 1000))
+                .catch((err) => {
+                  setLeaving(false);
+                  onError(errorText(err));
+                });
+            }, LEAVE_MS);
           }}
         >
           <IconTrash />
@@ -92,6 +117,28 @@ export function Shelf() {
   const [over, setOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const errTimer = useRef(0);
+  const listRef = useRef<HTMLUListElement>(null);
+  const tops = useRef<Map<string, number>>(new Map());
+
+  // Items that moved (one left, or new ones arrived on top) slide from
+  // their old place. Runs before paint, so nothing jumps first.
+  useLayoutEffect(() => {
+    const next = measureTops(listRef.current);
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const list = listRef.current;
+    const shifts = list && !reduced ? flipShifts(tops.current, next) : [];
+    if (list && shifts.length > 0) {
+      const byId = new Map((Array.from(list.children) as HTMLElement[]).map((el) => [el.dataset.id, el]));
+      for (const [id, dy] of shifts) {
+        const el = byId.get(id);
+        if (el && typeof el.animate === "function") {
+          // The individual `translate` property, like the CSS keyframes.
+          el.animate([{ translate: `0 ${dy}px` }, { translate: "0 0" }], { duration: SLIDE_MS, easing: EASE_OUT });
+        }
+      }
+    }
+    tops.current = next;
+  }, [items]);
 
   const flashError = useCallback((msg: string) => {
     setError(msg);
@@ -179,7 +226,7 @@ export function Shelf() {
           <span>Quedan a mano para arrastrarlos después a otra app. También podés pegar con Ctrl+V.</span>
         </div>
       ) : (
-        <ul className="sh-list">
+        <ul className="sh-list" ref={listRef}>
           {items?.map((it) => (
             <Item key={it.id} item={it} onError={flashError} />
           ))}

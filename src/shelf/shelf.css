@@ -3,6 +3,11 @@
    up like the tray menu rows and a recessed drop well. Theme tokens only. */
 
 .sh {
+  /* Amber and red used as ink (icons, count, drop well, errors); darkened
+     on a light custom background, where the theme's light amber and red
+     fall below readable contrast. */
+  --sh-accent-ink: var(--accent);
+  --sh-danger-ink: var(--danger);
   position: relative;
   height: 100%;
   display: flex;
@@ -19,6 +24,10 @@
 [data-custom-bg="true"] .sh {
   /* Keep text readable over a custom image. */
   box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--bg) 55%, transparent);
+}
+[data-custom-bg="true"][data-ink="dark"] .sh {
+  --sh-accent-ink: #9a5800;
+  --sh-danger-ink: #b3261e;
 }
 
 .sh-head {
@@ -48,7 +57,7 @@
   flex: none;
   width: 18px;
   height: 18px;
-  color: var(--accent);
+  color: var(--sh-accent-ink);
   pointer-events: none;
   transition: filter var(--dur) var(--ease-out);
 }
@@ -64,7 +73,7 @@
   border: 1px solid var(--panel-border);
   background: var(--well);
   box-shadow: var(--well-shadow);
-  color: var(--accent);
+  color: var(--sh-accent-ink);
   font-family: var(--font);
   font-size: var(--fs-s);
   font-weight: 700;
@@ -99,23 +108,24 @@
   animation: sh-rise-in var(--dur) var(--ease-out) backwards;
 }
 .sh-item:nth-child(2) {
-  animation-delay: 25ms;
+  animation-delay: var(--stagger);
 }
 .sh-item:nth-child(3) {
-  animation-delay: 50ms;
+  animation-delay: calc(var(--stagger) * 2);
 }
 .sh-item:nth-child(4) {
-  animation-delay: 75ms;
+  animation-delay: calc(var(--stagger) * 3);
 }
 .sh-item:nth-child(5) {
-  animation-delay: 100ms;
+  animation-delay: calc(var(--stagger) * 4);
 }
 .sh-item:nth-child(n + 6) {
-  animation-delay: 125ms;
+  animation-delay: calc(var(--stagger) * 5);
 }
+/* LEAVE_MS in Shelf.tsx waits for this before removing the item. */
 .sh-item.is-leaving {
   pointer-events: none;
-  animation: sh-leave 140ms var(--ease-out) forwards;
+  animation: sh-leave var(--dur-exit) var(--ease-out) forwards;
 }
 .sh-item:hover,
 .sh-item:focus-within {
@@ -147,6 +157,11 @@
   height: 100%;
   object-fit: cover;
   -webkit-user-drag: none;
+  /* Fades in once decoded (clipboard/thumb.ts) instead of popping in. */
+  transition: opacity var(--dur) var(--ease-out);
+}
+.sh-tile img[data-loading] {
+  opacity: 0;
 }
 .sh-name {
   flex: 1;
@@ -171,17 +186,17 @@
   opacity: 1;
   translate: 0 0;
 }
-/* Keys in this window: hover brightens, press dips at once, release
-   returns in 120 ms (the :active state carries no transition). */
+/* Keys in this window follow the shared kit: hover brightens, press dips
+   in --dur-press, release returns in --dur-release. */
 .sh .ct-icon-btn {
   transition:
     background-color var(--dur-fast) var(--ease-out),
     color var(--dur-fast) var(--ease-out),
-    box-shadow 120ms var(--ease-out),
-    transform 120ms var(--ease-out);
+    box-shadow var(--dur-release) var(--ease-out),
+    transform var(--dur-release) var(--ease-out);
 }
 .sh .ct-icon-btn:active {
-  transition-duration: 0s;
+  transition-duration: var(--dur-press);
 }
 /* The hovered item is already raised: hovered keys step up once more. */
 .sh-actions .ct-icon-btn:hover {
@@ -193,6 +208,7 @@
 }
 .sh-actions .ct-icon-btn.is-danger:hover {
   background: var(--danger-soft);
+  color: var(--sh-danger-ink);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent);
 }
 
@@ -236,12 +252,12 @@
   border-radius: var(--r-l);
   background: var(--well);
   box-shadow: var(--well-shadow);
-  color: var(--accent);
+  color: var(--sh-accent-ink);
   transition: border-color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
 }
 /* Dragging over an empty shelf lights the well like a lamp. */
 .sh.is-over .sh-drop {
-  border-color: var(--accent);
+  border-color: var(--sh-accent-ink);
   box-shadow: var(--well-shadow), 0 0 14px rgba(255, 181, 71, 0.28);
 }
 .sh-drop svg {
@@ -290,14 +306,10 @@
   white-space: normal;
   overflow-wrap: anywhere;
   line-height: 1.25;
-  color: var(--danger);
+  color: var(--sh-danger-ink);
   font-size: var(--fs-s);
   font-weight: 600;
   animation: sh-rise-in var(--dur) var(--ease-out);
-}
-/* Light custom background (dark ink): the light red is unreadable on it. */
-[data-custom-bg="true"][data-ink="dark"] .sh-error {
-  color: #b3261e;
 }
 
 /* Drag-over: the whole shelf becomes a lit drop well. */
@@ -307,11 +319,11 @@
   display: grid;
   place-items: center;
   padding: 0 16px;
-  border: 2px dashed var(--accent);
+  border: 2px dashed var(--sh-accent-ink);
   border-radius: var(--r-l);
   background: color-mix(in srgb, var(--bg) 86%, transparent);
   box-shadow: inset 0 0 28px rgba(255, 181, 71, 0.16);
-  color: var(--accent);
+  color: var(--sh-accent-ink);
   font-family: var(--font-display);
   font-size: var(--fs-xl);
   font-weight: 700;

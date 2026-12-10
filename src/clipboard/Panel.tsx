@@ -20,7 +20,7 @@ import {
 import { FILTERS, moveSelection, nextFilter } from "./nav";
 import { Row, ROW_H, type RowAction } from "./Row";
 import type { ClipRow, Filter } from "./types";
-import { revealScrollTop, visibleRange } from "./virtual";
+import { revealScrollTop, rowAlignedScrollTop, visibleRange } from "./virtual";
 import "./panel.css";
 
 const PAGE = 120;
@@ -93,6 +93,7 @@ export function Panel() {
   const [view, setView] = useState<View | null>(null);
   const [selected, setSelected] = useState(0);
   const [armed, setArmed] = useState<string | null>(null);
+  // Row-aligned (see rowAlignedScrollTop): scrolling re-renders per row.
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(420);
   const [now, setNow] = useState(() => Date.now());
@@ -266,7 +267,7 @@ export function Panel() {
   const total = view?.total ?? 0;
   // Optional, off by default: Ctrl+1..9 paste the first nine rows.
   const quickPaste = settings.clipboard.quickPasteNumbers === true;
-  const range = visibleRange({ scrollTop, viewport, rowHeight: ROW_H, count: items.length, overscan: 4 });
+  const range = visibleRange({ scrollTop, viewport: viewport + ROW_H, rowHeight: ROW_H, count: items.length, overscan: 4 });
   const sel = items[selected] as ClipRow | undefined;
 
   // Infinite scroll: fetch the next page before the user reaches the end.
@@ -555,7 +556,7 @@ export function Panel() {
         </div>
       )}
 
-      <div className="cb-list" id={LIST_ID} ref={listRef} role="listbox" aria-label="Historial" onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
+      <div className="cb-list" id={LIST_ID} ref={listRef} role="listbox" aria-label="Historial" onScroll={(e) => setScrollTop(rowAlignedScrollTop(e.currentTarget.scrollTop, ROW_H))}>
         {/* Keyed by the view being shown: a new filter or search mounts
             fresh rows instead of sliding shared ones across the list (rows
             only slide when the same view's data changes). */}

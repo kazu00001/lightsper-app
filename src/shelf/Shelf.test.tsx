@@ -17,12 +17,16 @@ vi.mock("../shared/rpc", () => ({
   ctUrl: (path: string) => `ct://localhost/${path}`,
 }));
 
-const state = vi.hoisted(() => ({ items: [] as unknown[], listError: null as Error | null }));
+const state = vi.hoisted(() => ({ items: [] as unknown[], listError: null as Error | null, removed: [] as string[], removeError: null as Error | null }));
 
 vi.mock("../shared/api", () => ({
   app: { hideWindow: () => Promise.resolve(true) },
   clipboard: {
     shelfList: () => (state.listError ? Promise.reject(state.listError) : Promise.resolve(state.items)),
+    shelfRemove: (id: string) => {
+      state.removed.push(id);
+      return state.removeError ? Promise.reject(state.removeError) : Promise.resolve(true);
+    },
   },
 }));
 
@@ -44,6 +48,8 @@ async function mount() {
 beforeEach(() => {
   state.items = [];
   state.listError = null;
+  state.removed = [];
+  state.removeError = null;
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
 
@@ -85,5 +91,40 @@ describe("Shelf image tiles", () => {
     expect(tiles[0].innerHTML).toBe(renderToStaticMarkup(<IconImage />));
     // Only the broken item changes.
     expect(tiles[1].querySelector("img")).not.toBeNull();
+  });
+});
+
+describe("Shelf item removal", () => {
+  it("plays the whole leave before removing the item", async () => {
+    vi.useFakeTimers();
+    try {
+      state.items = [item({ id: "f1" })];
+      await mount();
+      const { LEAVE_MS } = await import("./Shelf");
+      const remove = host.querySelector<HTMLButtonElement>('[aria-label="Quitar del estante"]')!;
+      act(() => remove.click());
+      expect(host.querySelector(".sh-item")!.classList.contains("is-leaving")).toBe(true);
+      expect(state.removed).toEqual([]);
+      act(() => void vi.advanceTimersByTime(LEAVE_MS));
+      expect(state.removed).toEqual(["f1"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("brings the item back when removing fails", async () => {
+    vi.useFakeTimers();
+    try {
+      state.items = [item({ id: "f1" })];
+      state.removeError = new Error("No se pudo quitar.");
+      await mount();
+      const { LEAVE_MS } = await import("./Shelf");
+      act(() => host.querySelector<HTMLButtonElement>('[aria-label="Quitar del estante"]')!.click());
+      await act(async () => void (await vi.advanceTimersByTimeAsync(LEAVE_MS)));
+      expect(host.querySelector(".sh-item")!.classList.contains("is-leaving")).toBe(false);
+      expect(host.querySelector(".sh-error")!.textContent).toBe("No se pudo quitar.");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -267,7 +267,7 @@
     background-color var(--dur-fast) var(--ease-out),
     color var(--dur-fast) var(--ease-out),
     box-shadow var(--dur-fast) var(--ease-out),
-    transform 120ms var(--ease-out);
+    transform var(--dur-release) var(--ease-out);
 }
 .cb-filters button:hover {
   color: var(--text);
@@ -396,6 +396,11 @@
   height: 100%;
   object-fit: cover;
   -webkit-user-drag: none;
+  /* Fades in once decoded (thumb.ts) instead of popping in. */
+  transition: opacity var(--dur) var(--ease-out);
+}
+.cb-tile--thumb img[data-loading] {
+  opacity: 0;
 }
 /* Play badge over a video thumbnail: fixed ink, the thumbnail decides
    the ground, not the panel color. */
@@ -486,6 +491,12 @@
   filter: drop-shadow(0 0 4px rgba(255, 181, 71, 0.45));
   animation: cb-fade-in var(--dur) var(--ease-out);
 }
+/* On light panel colors the dark amber ink reads on its own; an amber halo
+   around it would look like a smudge. */
+.cb-panel.ink-dark .cb-row__pin,
+[data-custom-bg="true"][data-ink="dark"] .cb-panel:not(.ink-light) .cb-row__pin {
+  filter: none;
+}
 /* Quick paste with numbers (optional): Ctrl+N's key, a small cap like the
    footer hints, in the same 26 px slot as the pin. Always the last item,
    so the numbers form one column whichever row is selected. */
@@ -523,23 +534,23 @@
   gap: 2px;
   animation: cb-fade var(--dur-fast) var(--ease-out);
 }
-/* Keys in this window: hover brightens, press dips at once, release
-   returns in 120 ms (the :active state carries no transition). */
+/* Keys in this window follow the shared kit: hover brightens, press dips
+   in --dur-press, release returns in --dur-release. */
 .cb-panel .ct-icon-btn,
 .cb-search__clear,
 .cb-confirm {
   transition:
     background-color var(--dur-fast) var(--ease-out),
     color var(--dur-fast) var(--ease-out),
-    box-shadow 120ms var(--ease-out),
-    transform 120ms var(--ease-out),
+    box-shadow var(--dur-release) var(--ease-out),
+    transform var(--dur-release) var(--ease-out),
     filter var(--dur-fast) var(--ease-out);
 }
 .cb-panel .ct-icon-btn:active,
 .cb-search__clear:active,
 .cb-filters button:active,
 .cb-confirm:active {
-  transition-duration: 0s;
+  transition-duration: var(--dur-press);
 }
 .cb-search__clear:active {
   transform: translateY(1px);
