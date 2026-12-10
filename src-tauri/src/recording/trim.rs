@@ -11,7 +11,18 @@ use super::trim_plan::{self, Plan, ProbeInfo};
 use crate::error::{AppError, AppResult};
 use crate::winmgr::{self, WinOpts};
 
+/// Probe results of the last files, so one file is probed once however many
+/// steps of a flow ask (history, trimmer page, trim, GIF copy).
+static PROBES: parking_lot::Mutex<trim_plan::ProbeCache> = parking_lot::Mutex::new(trim_plan::ProbeCache::new());
+
+/// ffprobe result of `path`; a repeat call for the same path, length and
+/// modified time (read before ffprobe starts) is answered from the cache.
+/// Failures are never cached.
 pub fn probe_path(ffprobe: &Path, path: &Path) -> Option<ProbeInfo> {
+    trim_plan::probe_cached(&PROBES, trim_plan::ProbeKey::of(path), || run_ffprobe(ffprobe, path))
+}
+
+fn run_ffprobe(ffprobe: &Path, path: &Path) -> Option<ProbeInfo> {
     let a: Vec<String> = [
         "-v",
         "error",

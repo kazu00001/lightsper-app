@@ -118,9 +118,183 @@ pub fn parse_probe(json: &str) -> Option<ProbeInfo> {
     })
 }
 
+/// Identity of a file version for the probe cache: the path as given, its byte
+/// length and its modified time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProbeKey {
+    path: std::path::PathBuf,
+    len: u64,
+    modified: std::time::SystemTime,
+}
+
+impl ProbeKey {
+    /// `None` when the file's metadata cannot be read (nothing is cached then).
+    pub fn of(path: &Path) -> Option<ProbeKey> {
+        let meta = std::fs::metadata(path).ok()?;
+        Some(ProbeKey { path: path.to_path_buf(), len: meta.len(), modified: meta.modified().ok()? })
+    }
+}
+
+/// Most recent probe results, newest first. No process and no clock in here.
+pub struct ProbeCache {
+    entries: Vec<(ProbeKey, ProbeInfo)>,
+}
+
+impl ProbeCache {
+    const CAPACITY: usize = 8;
+
+    pub const fn new() -> ProbeCache {
+        ProbeCache { entries: Vec::new() }
+    }
+
+    /// The stored result for `key`; a hit makes the entry the most recent.
+    pub fn get(&mut self, key: &ProbeKey) -> Option<ProbeInfo> {
+        let at = self.entries.iter().position(|(k, _)| k == key)?;
+        let hit = self.entries.remove(at);
+        let info = hit.1.clone();
+        self.entries.insert(0, hit);
+        Some(info)
+    }
+
+    /// Store a result as the most recent one, evicting the least recent beyond 8.
+    pub fn insert(&mut self, key: ProbeKey, info: ProbeInfo) {
+        self.entries.retain(|(k, _)| *k != key);
+        self.entries.insert(0, (key, info));
+        self.entries.truncate(Self::CAPACITY);
+    }
+}
+
+/// Cache lookup, else `probe`, storing only a successful result. The lock is
+/// held around the lookup and around the insert, never while `probe` runs.
+/// Without a key (metadata unreadable) it just probes.
+pub fn probe_cached(
+    cache: &parking_lot::Mutex<ProbeCache>,
+    key: Option<ProbeKey>,
+    probe: impl FnOnce() -> Option<ProbeInfo>,
+) -> Option<ProbeInfo> {
+    let Some(key) = key else {
+        return probe();
+    };
+    if let Some(hit) = cache.lock().get(&key) {
+        return Some(hit);
+    }
+    let info = probe()?;
+    cache.lock().insert(key, info.clone());
+    Some(info)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    fn info(duration_ms: u64) -> ProbeInfo {
+        ProbeInfo { duration_ms, width: 1920, height: 1080, has_audio: true, fps: 30 }
+    }
+
+    fn key(name: &str, len: u64, secs: u64) -> ProbeKey {
+        ProbeKey {
+            path: name.into(),
+            len,
+            modified: std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs),
+        }
+    }
+
+    /// Run `probe_cached` and count how many times the probe ran.
+    fn lookup(cache: &parking_lot::Mutex<ProbeCache>, k: &ProbeKey, result: Option<ProbeInfo>) -> (Option<ProbeInfo>, u32) {
+        let mut calls = 0;
+        let got = probe_cached(cache, Some(k.clone()), || {
+            calls += 1;
+            result
+        });
+        (got, calls)
+    }
+
+    #[test]
+    fn the_same_file_version_is_probed_once() {
+        let cache = parking_lot::Mutex::new(ProbeCache::new());
+        let k = key("C:/v/a.mp4", 1000, 50);
+        assert_eq!(lookup(&cache, &k, Some(info(5000))), (Some(info(5000)), 1));
+        // The second call must not use its probe, even one that would answer differently.
+        assert_eq!(lookup(&cache, &k, Some(info(9999))), (Some(info(5000)), 0));
+    }
+
+    #[test]
+    fn a_changed_length_or_modified_time_is_probed_again() {
+        let cache = parking_lot::Mutex::new(ProbeCache::new());
+        let k = key("C:/v/a.mp4", 1000, 50);
+        lookup(&cache, &k, Some(info(1)));
+        assert_eq!(lookup(&cache, &key("C:/v/a.mp4", 1001, 50), Some(info(2))), (Some(info(2)), 1));
+        assert_eq!(lookup(&cache, &key("C:/v/a.mp4", 1000, 51), Some(info(3))), (Some(info(3)), 1));
+        assert_eq!(lookup(&cache, &key("C:/v/a.mp4", 1000, 49), Some(info(4))), (Some(info(4)), 1));
+        assert_eq!(lookup(&cache, &key("C:/v/b.mp4", 1000, 50), Some(info(5))), (Some(info(5)), 1));
+    }
+
+    #[test]
+    fn the_least_recently_used_entry_is_evicted_at_eight() {
+        let cache = parking_lot::Mutex::new(ProbeCache::new());
+        let keys: Vec<ProbeKey> = (0..9).map(|n| key(&format!("C:/v/{n}.mp4"), 10, 1)).collect();
+        for k in &keys[..8] {
+            lookup(&cache, k, Some(info(1)));
+        }
+        // A hit on the oldest protects it: the second one is evicted instead.
+        assert_eq!(lookup(&cache, &keys[0], Some(info(2))).1, 0);
+        lookup(&cache, &keys[8], Some(info(1)));
+        assert_eq!(lookup(&cache, &keys[0], Some(info(2))).1, 0);
+        assert_eq!(lookup(&cache, &keys[1], Some(info(2))).1, 1);
+        assert_eq!(cache.lock().entries.len(), 8);
+    }
+
+    #[test]
+    fn a_failed_probe_is_not_stored() {
+        let cache = parking_lot::Mutex::new(ProbeCache::new());
+        let k = key("C:/v/a.mp4", 1000, 50);
+        assert_eq!(lookup(&cache, &k, None), (None, 1));
+        assert_eq!(lookup(&cache, &k, None), (None, 1));
+        assert_eq!(lookup(&cache, &k, Some(info(7))), (Some(info(7)), 1));
+        assert_eq!(lookup(&cache, &k, None), (Some(info(7)), 0));
+    }
+
+    #[test]
+    fn without_a_key_the_probe_runs_every_time() {
+        let cache = parking_lot::Mutex::new(ProbeCache::new());
+        let mut calls = 0;
+        for _ in 0..2 {
+            assert_eq!(
+                probe_cached(&cache, None, || {
+                    calls += 1;
+                    Some(info(1))
+                }),
+                Some(info(1))
+            );
+        }
+        assert_eq!(calls, 2);
+        assert!(cache.lock().entries.is_empty());
+    }
+
+    #[test]
+    fn the_key_of_a_file_follows_its_length_and_a_missing_file_has_none() {
+        let dir = std::env::temp_dir().join(format!("lightsper-probe-key-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("a.mp4");
+        std::fs::write(&f, b"12345").unwrap();
+        let first = ProbeKey::of(&f).expect("key");
+        assert_eq!(ProbeKey::of(&f), Some(first.clone()));
+        std::fs::write(&f, b"123456").unwrap();
+        let longer = ProbeKey::of(&f);
+        assert_ne!(longer, Some(first));
+        // Same length, another modified time (later, then earlier).
+        let t = std::fs::metadata(&f).unwrap().modified().unwrap();
+        let open = || std::fs::OpenOptions::new().write(true).open(&f).unwrap();
+        open().set_modified(t + std::time::Duration::from_secs(10)).unwrap();
+        let later = ProbeKey::of(&f);
+        assert_ne!(later, longer);
+        open().set_modified(t - std::time::Duration::from_secs(10)).unwrap();
+        assert_ne!(ProbeKey::of(&f), later);
+        assert_ne!(ProbeKey::of(&f), longer);
+        assert_eq!(ProbeKey::of(&dir.join("missing.mp4")), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn whole_file_needs_no_cut() {
