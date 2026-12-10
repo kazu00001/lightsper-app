@@ -61,6 +61,8 @@ struct State {
     gen: u64,
     error: Option<String>,
     failures: u32,
+    /// Ticket of the retry planned last: an older one that wakes up does nothing.
+    retry: u64,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -68,6 +70,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     gen: 0,
     error: None,
     failures: 0,
+    retry: 0,
 });
 
 #[derive(Debug, Clone, Serialize)]
@@ -227,7 +230,13 @@ fn start(app: &AppHandle, cfg: Config) {
     let tools = tools::get();
     let mon = crate::platform::primary_monitor();
     if let Some(why) = start_blocker(tools.is_some(), mon.is_some()) {
-        STATE.lock().error = Some(why.into());
+        if retried_by_time(tools.is_some(), mon.is_some()) {
+            // No monitor, as after a display change: count it and keep trying.
+            let (wait, ticket) = note_failure(&mut STATE.lock(), Some(why));
+            retry_later(app, wait, ticket);
+        } else {
+            STATE.lock().error = Some(why.into());
+        }
         return;
     }
     let (Some(tools), Some(mon)) = (tools, mon) else { return };
@@ -281,6 +290,65 @@ fn start(app: &AppHandle, cfg: Config) {
     );
 }
 
+/// How long to wait before the next start, from the failures in a row: quick
+/// at first, as it always was, then slow. It never gives up: sleep, a locked
+/// session or a display change can keep the buffer down for a long time.
+fn retry_wait(failures: u32) -> Duration {
+    Duration::from_secs(match failures {
+        0..=3 => 5 * failures as u64,
+        4 => 60,
+        5 => 5 * 60,
+        _ => 15 * 60,
+    })
+}
+
+/// What Settings and the save hotkey say after that many failures in a row.
+/// The last one stays true while the slow retries go on.
+fn failure_message(failures: u32) -> &'static str {
+    match failures {
+        0..=3 => "La grabación hacia atrás se detuvo. Reintentando…",
+        4 | 5 => "La grabación hacia atrás se detuvo. Vuelve a intentar sola en unos minutos.",
+        _ => "No se pudo mantener la grabación hacia atrás. Revisá la configuración de video.",
+    }
+}
+
+/// Whether a start that could not begin is tried again by time: a missing
+/// monitor comes back by itself (a display change), the video tools wait for
+/// the user.
+fn retried_by_time(tools_ready: bool, has_monitor: bool) -> bool {
+    tools_ready && !has_monitor
+}
+
+/// One more failure in a row: store what to show and plan the retry. Returns
+/// the wait and the ticket of this retry, which replaces the one planned
+/// before it. `own` is a message that says more than the usual one.
+fn note_failure(st: &mut State, own: Option<&str>) -> (Duration, u64) {
+    st.failures = st.failures.saturating_add(1);
+    st.retry += 1;
+    st.error = Some(own.unwrap_or(failure_message(st.failures)).to_string());
+    (retry_wait(st.failures), st.retry)
+}
+
+/// Only the retry planned last may act: an older one that wakes up finds a
+/// newer ticket and does nothing, so two chains of retries never run at once.
+fn retry_is_current(st: &State, ticket: u64) -> bool {
+    st.retry == ticket
+}
+
+/// Try again after `wait`, unless a later failure planned its own retry. A
+/// retry is a `sync`: it reads the settings then, so it does nothing with the
+/// option off or with a buffer already running.
+fn retry_later(app: &AppHandle, wait: Duration, ticket: u64) {
+    log::info!("replay buffer: next try in {} s", wait.as_secs());
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(wait);
+        if retry_is_current(&STATE.lock(), ticket) {
+            sync(&app);
+        }
+    });
+}
+
 fn on_event(app: &AppHandle, gen: u64, ev: Event) {
     match ev {
         Event::FirstFrame { at, .. } => {
@@ -299,22 +367,12 @@ fn on_event(app: &AppHandle, gen: u64, ev: Event) {
                 return;
             }
             st.run = None;
-            st.failures += 1;
-            let failures = st.failures;
-            st.error = Some("La grabación hacia atrás se detuvo. Reintentando…".into());
+            let (wait, ticket) = note_failure(&mut st, None);
             drop(st);
             log::error!("replay buffer ended: {}", o.error.unwrap_or_default());
             crate::status::set_replay(app, false);
-            // Retry with backoff; give up after 3 failures in a row.
-            if failures <= 3 {
-                let app = app.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_secs(5 * failures as u64));
-                    sync(&app);
-                });
-            } else {
-                STATE.lock().error = Some("No se pudo mantener la grabación hacia atrás. Revisá la configuración de video.".into());
-            }
+            // Quick retries first, then slow ones for as long as the option is on.
+            retry_later(app, wait, ticket);
         }
     }
 }
@@ -465,5 +523,80 @@ mod start_tests {
         assert_eq!(start_blocker(true, true), None);
         assert!(start_blocker(false, true).unwrap().contains("Preparar video"));
         assert!(start_blocker(true, false).unwrap().contains("monitor"));
+    }
+
+    fn idle() -> State {
+        State { run: None, gen: 0, error: None, failures: 0, retry: 0 }
+    }
+
+    /// S5: the first three retries keep the pace they always had.
+    #[test]
+    fn the_quick_retries_wait_as_they_always_did() {
+        assert_eq!([1, 2, 3].map(retry_wait), [5, 10, 15].map(Duration::from_secs));
+    }
+
+    /// S5: after them it slows down, and it never stops.
+    #[test]
+    fn after_the_quick_retries_it_slows_down_and_never_gives_up() {
+        assert_eq!([4, 5, 6, 7, 500, u32::MAX].map(retry_wait), [60, 300, 900, 900, 900, 900].map(Duration::from_secs));
+    }
+
+    #[test]
+    fn the_message_follows_the_failures_in_a_row() {
+        for n in 1..=3 {
+            assert_eq!(failure_message(n), "La grabación hacia atrás se detuvo. Reintentando…");
+        }
+        for n in 4..=5 {
+            assert_eq!(failure_message(n), "La grabación hacia atrás se detuvo. Vuelve a intentar sola en unos minutos.");
+        }
+        for n in [6, 7, 1000] {
+            assert_eq!(failure_message(n), "No se pudo mantener la grabación hacia atrás. Revisá la configuración de video.");
+        }
+    }
+
+    #[test]
+    fn each_failure_counts_says_so_and_plans_its_retry() {
+        let mut st = idle();
+        assert_eq!(note_failure(&mut st, None), (Duration::from_secs(5), 1));
+        assert_eq!((st.failures, st.error.as_deref()), (1, Some(failure_message(1))));
+        for _ in 0..3 {
+            note_failure(&mut st, None);
+        }
+        assert_eq!((st.failures, st.error.as_deref()), (4, Some(failure_message(4))));
+        assert_eq!(note_failure(&mut st, None), (Duration::from_secs(300), 5));
+    }
+
+    /// Only the retry planned last may act, so two chains never run at once.
+    #[test]
+    fn only_the_retry_planned_last_may_act() {
+        let mut st = idle();
+        let (_, first) = note_failure(&mut st, None);
+        assert!(retry_is_current(&st, first));
+        let (_, second) = note_failure(&mut st, Some("No se encontró el monitor principal."));
+        assert!(!retry_is_current(&st, first));
+        assert!(retry_is_current(&st, second));
+    }
+
+    /// A display change: the monitor comes back by itself.
+    #[test]
+    fn a_missing_monitor_keeps_its_own_message_and_is_retried_like_the_rest() {
+        let mut st = idle();
+        let why = start_blocker(true, false).unwrap();
+        assert!(retried_by_time(true, false));
+        assert_eq!(note_failure(&mut st, Some(why)), (Duration::from_secs(5), 1));
+        assert_eq!(st.error.as_deref(), Some(why));
+    }
+
+    #[test]
+    fn missing_video_tools_wait_for_the_user() {
+        assert!(!retried_by_time(false, true));
+        assert!(!retried_by_time(false, false));
+        assert!(!retried_by_time(true, true));
+    }
+
+    /// The save hotkey shows the stored message in a toast of two lines.
+    #[test]
+    fn the_new_message_fits_a_toast() {
+        assert!(failure_message(4).chars().count() <= 90);
     }
 }
