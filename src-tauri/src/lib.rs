@@ -21,6 +21,7 @@ pub mod secrets;
 pub mod session;
 pub mod settings;
 pub mod status;
+pub mod temp_sweep;
 pub mod toast;
 pub mod tray;
 pub mod updater;
@@ -113,6 +114,7 @@ fn setup(app: &AppHandle) {
             log::error!("{name} init: {e:#}");
         }
     }
+    temp_sweep::start(app);
 
     let hotkey_errors = hotkeys::register_all(app);
     for (action, err) in &hotkey_errors {
