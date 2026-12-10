@@ -1314,6 +1314,74 @@ mod menu_mask_tests {
     }
 }
 
+/// Whether a WebView2 process failure is a renderer that exited: the only kind
+/// the app reloads for. Unresponsive renderers and the other kinds are left to
+/// WebView2 and the watchdog.
+fn is_render_exit(kind: i32) -> bool {
+    kind == webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED.0
+}
+
+/// Call `on_exit` when this window's WebView2 renderer process exits. Tauri and
+/// wry expose no such hook on Windows, so it is `ProcessFailed` on the
+/// WebView2 itself. The handler runs on the UI thread: `on_exit` must only hand
+/// the news over. Other kinds of failure are logged and ignored. The webview
+/// owns the handler for its whole life; the token is never needed because the
+/// handler is never removed. Errors are logged, never returned.
+pub fn on_renderer_exit<R: Runtime>(w: &WebviewWindow<R>, on_exit: impl Fn() + Send + 'static) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PROCESS_FAILED_KIND;
+    use webview2_com::ProcessFailedEventHandler;
+    let label = w.label().to_string();
+    let r = w.with_webview(move |pw| unsafe {
+        let core = match pw.controller().CoreWebView2() {
+            Ok(c) => c,
+            Err(e) => return log::warn!("renderer watch: no WebView2 for '{label}': {e}"),
+        };
+        let name = label.clone();
+        let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            if let Some(args) = args {
+                args.ProcessFailedKind(&mut kind)?;
+            }
+            if is_render_exit(kind.0) {
+                log::error!("renderer of '{name}' exited");
+                on_exit();
+            } else {
+                log::warn!("webview process failure {} in '{name}' (left to WebView2)", kind.0);
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        match core.add_ProcessFailed(&handler, &mut token) {
+            Ok(()) => log::debug!("renderer watch: attached to '{label}'"),
+            Err(e) => log::warn!("renderer watch: cannot attach to '{label}': {e}"),
+        }
+    });
+    if let Err(e) = r {
+        log::warn!("renderer watch: with_webview failed: {e}");
+    }
+}
+
+#[cfg(test)]
+mod renderer_exit_tests {
+    use super::is_render_exit;
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+
+    #[test]
+    fn only_an_exited_renderer_is_acted_on() {
+        assert!(is_render_exit(COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED.0));
+        assert!(!is_render_exit(COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED.0));
+        assert!(!is_render_exit(COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE.0));
+        assert!(!is_render_exit(COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED.0));
+        assert!(!is_render_exit(COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED.0));
+    }
+
+    #[test]
+    fn no_other_kind_value_is_acted_on() {
+        let acted: Vec<i32> = (-1..=12).filter(|k| is_render_exit(*k)).collect();
+        assert_eq!(acted, vec![COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED.0]);
+    }
+}
+
 #[cfg(test)]
 mod elevation_tests {
     use super::own_elevated;

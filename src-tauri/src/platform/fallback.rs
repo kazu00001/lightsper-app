@@ -83,6 +83,8 @@ pub fn show_and_focus<R: Runtime>(w: &WebviewWindow<R>) {
 pub fn exclude_from_capture<R: Runtime>(w: &WebviewWindow<R>, on: bool) {
     let _ = w.set_content_protected(on);
 }
+/// No renderer hook off Windows.
+pub fn on_renderer_exit<R: Runtime>(_w: &WebviewWindow<R>, _on_exit: impl Fn() + Send + 'static) {}
 pub fn set_window_rect<R: Runtime>(w: &WebviewWindow<R>, r: Rect) {
     let _ = w.set_position(tauri::PhysicalPosition::new(r.x, r.y));
     let _ = w.set_size(tauri::PhysicalSize::new(r.w as u32, r.h as u32));
