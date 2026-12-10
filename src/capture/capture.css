@@ -403,7 +403,7 @@
   border-radius: var(--r-s);
   background: var(--key);
   color: var(--text);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.08), 0 2px 0 var(--key-drop);
+  box-shadow: var(--key-rest);
   transition:
     color var(--dur-fast) var(--ease-out),
     transform var(--dur-release) var(--ease-out),
@@ -458,20 +458,20 @@
 }
 /* Copy and close: the lit amber key. */
 .cap-bar .cap-btn--primary {
-  border-color: #ffc56e;
-  background: radial-gradient(ellipse at 50% 20%, #ffd08a 0%, var(--accent) 55%, var(--accent-2) 100%);
+  border-color: var(--lit-border);
+  background: var(--lit);
   color: var(--accent-ink);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 #6b3d08, 0 0 14px rgba(255, 181, 71, 0.3);
+  box-shadow: var(--lit-shadow);
 }
 .cap-bar .cap-btn--primary:hover:not(:disabled) {
-  background: radial-gradient(ellipse at 50% 20%, #ffd08a 0%, var(--accent) 55%, var(--accent-2) 100%);
+  background: var(--lit);
   color: var(--accent-ink);
 }
 .cap-bar .cap-btn--primary::before {
   background: rgba(255, 246, 228, 0.16);
 }
 .cap-bar .cap-btn--primary:active:not(:disabled) {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 0 0 #6b3d08, 0 0 10px rgba(255, 181, 71, 0.2);
+  box-shadow: var(--lit-shadow-pressed);
 }
 /* While the text is read, the bar shows it is working: the reading key
    stays seated in its well with an amber spinner, the other keys go inert
@@ -527,7 +527,7 @@
 }
 /* On the lit key the ring would melt into the amber: a dark gap separates it. */
 .cap-bar .cap-btn--primary:focus-visible {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 #6b3d08, 0 0 0 2px var(--key-drop);
+  box-shadow: var(--lit-edge), 0 2px 0 var(--lit-drop), 0 0 0 2px var(--key-drop);
 }
 .cap-rot-45 {
   transform: rotate(-45deg);
