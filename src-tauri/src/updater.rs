@@ -117,6 +117,9 @@ fn build_updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, Strin
         // instead of leaving a dead one next to the clock.
         .on_before_exit(move || {
             crate::recording::on_exit(&h);
+            // The plugin ends the process without RunEvent::Exit: close the
+            // session here so the next start does not report a crash.
+            crate::session::clean_exit(&h);
             log::info!("update: handing over to the installer");
             log::logger().flush();
             h.cleanup_before_exit();
