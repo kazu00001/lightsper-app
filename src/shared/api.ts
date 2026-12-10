@@ -31,8 +31,19 @@ import type {
 
 // ------------------------------------------------------------------ core ----
 
+export interface AppInfo {
+  name: string;
+  version: string;
+  platform: string;
+  debug: boolean;
+  /** Day the build was compiled, `YYYY-MM-DD`. */
+  buildDate: string;
+  /** "Windows 11 (10.0.26300)"; empty off Windows. */
+  windowsBuild: string;
+}
+
 export const app = {
-  info: () => call<{ name: string; version: string; platform: string; debug: boolean }>("app", "info"),
+  info: () => call<AppInfo>("app", "info"),
   status: () => call<AppStatus>("app", "status"),
   /** Every page calls this once after its first render (shows pending windows). */
   windowReady: () => call<boolean>("app", "windowReady"),
@@ -65,6 +76,12 @@ export const settingsApi = {
   get: () => call<Settings>("settings", "get"),
   update: (patch: DeepPartial<Settings>) => call<Settings>("settings", "update", patch),
   defaults: () => call<Settings>("settings", "defaults"),
+  /** Back to the defaults (the guide state is kept). History and the Groq key live elsewhere and are untouched. */
+  reset: () => call<Settings>("settings", "reset"),
+  /** Write the settings, without secrets, to a JSON file. */
+  exportTo: (path: string) => call<boolean>("settings", "export", { path }),
+  /** Validate, normalize and apply the settings in a JSON file. Rejects with a Spanish message on a bad file. */
+  importFrom: (path: string) => call<Settings>("settings", "import", { path }),
 };
 
 export interface KeyValidation {

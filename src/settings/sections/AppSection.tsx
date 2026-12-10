@@ -1,9 +1,11 @@
-import { Compass } from "lucide-react";
+import { Compass, Download, RotateCcw, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
-import { app } from "../../shared/api";
-import { Button, Field, Group, Toggle } from "../../shared/ui";
-import { SectionHeader } from "../parts";
-import { useSectionSave } from "../useSectionSave";
+import { app, settingsApi } from "../../shared/api";
+import { Button, ConfirmButton, Field, Group, Toggle } from "../../shared/ui";
+import { Notice, SectionHeader } from "../parts";
+import { errorText, useSectionSave } from "../useSectionSave";
+import { AboutGroup } from "./About";
+import { exportSettings, importSettings } from "./backup";
 
 export function AppSection() {
   const sv = useSectionSave();
@@ -15,6 +17,16 @@ export function AppSection() {
     setAutostart(on); // optimistic; reverted if the OS refuses
     const ok = await sv.track(app.setAutostart(on));
     if (!ok) setAutostart(!on);
+  };
+
+  // Outcome of the last backup action, shown under the group.
+  const [backup, setBackup] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const run = async (action: () => Promise<"done" | "cancelled">, ok: string, fail: string) => {
+    try {
+      if ((await action()) === "done") setBackup({ tone: "success", text: ok });
+    } catch (e) {
+      setBackup({ tone: "error", text: errorText(e, fail) });
+    }
   };
 
   return (
@@ -35,6 +47,30 @@ export function AppSection() {
         </Field>
       </Group>
 
+      <Group title="Copia de la configuración">
+        <Field label="Exportar configuración" hint="Guarda tus ajustes en un archivo. No incluye tu clave de Groq ni tu historial.">
+          <Button icon={<Download size={16} />} onClick={() => void run(exportSettings, "Configuración exportada.", "No se pudo exportar la configuración.")}>
+            Exportar configuración…
+          </Button>
+        </Field>
+        <Field label="Importar configuración" hint="Aplica los ajustes de un archivo exportado. Reemplaza los actuales.">
+          <Button icon={<Upload size={16} />} onClick={() => void run(importSettings, "Configuración importada.", "No se pudo importar la configuración.")}>
+            Importar configuración…
+          </Button>
+        </Field>
+        <Field label="Restablecer configuración" hint="Vuelve a los valores de fábrica. Se conservan tu historial de dictados y tu clave de Groq.">
+          <ConfirmButton
+            size="m"
+            icon={<RotateCcw size={16} />}
+            label="Restablecer configuración"
+            confirmLabel="¿Restablecer todo?"
+            onConfirm={() => void run(() => settingsApi.reset().then(() => "done" as const), "Configuración restablecida.", "No se pudo restablecer la configuración.")}
+          />
+        </Field>
+        {backup && <Notice tone={backup.tone}>{backup.text}</Notice>}
+      </Group>
+
+      <AboutGroup />
     </>
   );
 }

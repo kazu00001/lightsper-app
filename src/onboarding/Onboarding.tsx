@@ -4,7 +4,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowLeft, ArrowRight, Check, ClipboardPaste, Cloud, Cpu, ExternalLink, Keyboard, Mic, MonitorUp, Power, ShieldCheck, UserX, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { app, hotkeys as hotkeysApi } from "../shared/api";
 import { useSettings } from "../shared/bootstrap";
 import type { DeepPartial, HotkeyStatus, Settings } from "../shared/types";
@@ -18,6 +18,7 @@ import { useDefaultHotkeys } from "../settings/sections/Hotkeys";
 import { EngineChoice, LocalSetup } from "./EngineStep";
 import { GroqGuide } from "./GroqGuide";
 import { STRINGS, type Strings } from "./i18n";
+import { onboardingKeyAction, readOnboardingTarget } from "./keys";
 import { buildSteps, canAdvance, flowReduce, initialFlow, progress, type Flow, type FlowAction, type StepId } from "./steps";
 import { useOptimisticSave } from "./useOptimisticSave";
 
@@ -89,6 +90,22 @@ export function Onboarding() {
   const step: StepId | null = flow.index >= 0 ? flow.steps[flow.index] : null;
   const last = flow.index === flow.steps.length - 1;
   const allowed = step ? canAdvance(step, ctx) : true;
+
+  // Enter runs the primary action and Esc goes back (S14). The listener is
+  // bound once and reads the latest screen through a ref.
+  const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyRef.current = (e) => {
+    const act = onboardingKeyAction(e, { step, last, allowed, busy: finishing, welcomeReady: platform !== null, ...readOnboardingTarget(document, e.target instanceof Element ? e.target : null) });
+    if (!act) return;
+    e.preventDefault();
+    if (act === "finish") void finish();
+    else dispatch({ type: act });
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => keyRef.current(e);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   return (
     <div className="ob">

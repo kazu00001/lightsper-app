@@ -148,6 +148,51 @@ pub fn protocol_handler(ctx: UriSchemeContext<'_, tauri::Wry>, request: tauri::h
 
 // ------------------------------------------------------------ app module ----
 
+/// Day this build was compiled (UTC, `YYYY-MM-DD`), set by build.rs.
+const BUILD_DATE: &str = env!("LIGHTSPER_BUILD_DATE");
+
+/// "Windows 11 (10.0.26300)": the release name plus the raw version, for support.
+fn windows_label(major: u32, minor: u32, build: u32) -> String {
+    let name = match (major, build) {
+        (10, b) if b >= 22000 => "Windows 11".to_string(),
+        (10, _) => "Windows 10".to_string(),
+        _ => format!("Windows {major}.{minor}"),
+    };
+    format!("{name} ({major}.{minor}.{build})")
+}
+
+/// The running Windows version. `RtlGetVersion` reports the real one even
+/// without a compatibility manifest (GetVersionEx would claim 6.2).
+#[cfg(windows)]
+fn windows_build() -> String {
+    #[repr(C)]
+    struct OsVersionInfoW {
+        size: u32,
+        major: u32,
+        minor: u32,
+        build: u32,
+        platform: u32,
+        csd: [u16; 128],
+    }
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn RtlGetVersion(info: *mut OsVersionInfoW) -> i32;
+    }
+    let mut info = OsVersionInfoW { size: std::mem::size_of::<OsVersionInfoW>() as u32, major: 0, minor: 0, build: 0, platform: 0, csd: [0; 128] };
+    // SAFETY: `info` is a valid, correctly sized OSVERSIONINFOW; the call only fills it.
+    let status = unsafe { RtlGetVersion(&mut info) };
+    if status == 0 {
+        windows_label(info.major, info.minor, info.build)
+    } else {
+        String::new()
+    }
+}
+
+#[cfg(not(windows))]
+fn windows_build() -> String {
+    String::new()
+}
+
 #[derive(Deserialize)]
 struct PathArg {
     path: PathBuf,
@@ -160,6 +205,8 @@ async fn app_rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
             "version": app.package_info().version.to_string(),
             "platform": std::env::consts::OS,
             "debug": cfg!(debug_assertions),
+            "buildDate": BUILD_DATE,
+            "windowsBuild": windows_build(),
         })),
         "status" => ok(status::get(app)),
         "windowReady" => {
@@ -384,8 +431,22 @@ fn asset_dir_allowed(path: &std::path::Path, protected: &[(PathBuf, bool)]) -> b
 
 #[cfg(test)]
 mod tests {
-    use super::{asset_dir_allowed, is_executable_type, percent_decode};
+    use super::{asset_dir_allowed, is_executable_type, percent_decode, windows_label, BUILD_DATE};
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn build_date_is_an_iso_day() {
+        let b = BUILD_DATE.as_bytes();
+        assert_eq!(b.len(), 10, "{BUILD_DATE}");
+        assert!(b.iter().enumerate().all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() }), "{BUILD_DATE}");
+    }
+
+    #[test]
+    fn windows_label_names_the_release_and_keeps_the_build() {
+        assert_eq!(windows_label(10, 0, 26300), "Windows 11 (10.0.26300)");
+        assert_eq!(windows_label(10, 0, 19045), "Windows 10 (10.0.19045)");
+        assert_eq!(windows_label(6, 3, 9600), "Windows 6.3 (6.3.9600)");
+    }
 
     #[test]
     fn executable_types_are_refused() {
