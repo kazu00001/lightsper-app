@@ -14,6 +14,7 @@
 //! Module-internal RPC methods (src/dictation/api.ts): `hold`, `release`,
 //! `retryLast`, `recorderStatus`, `recorderTab`.
 
+mod autostop;
 mod capture;
 mod decode;
 mod dict;

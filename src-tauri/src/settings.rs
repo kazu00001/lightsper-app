@@ -88,6 +88,9 @@ pub struct Transcription {
     pub voice_commands: bool,
     /// Optional: a second hotkey that pastes the dictation and presses Enter.
     pub dictate_and_send: bool,
+    /// Optional: a hotkey dictation ends and pastes by itself once the user
+    /// has been quiet this many seconds. 0 = off; only 0, 1.5, 2, 3 and 5.
+    pub auto_stop_secs: f64,
     /// How long transcripts are kept: "48h" (default) | "7d" | "30d" | "never".
     /// Audio is always deleted after 48 h.
     pub transcript_retention: String,
@@ -109,6 +112,7 @@ impl Default for Transcription {
             hold_to_talk: false,
             voice_commands: false,
             dictate_and_send: false,
+            auto_stop_secs: 0.0,
             transcript_retention: "48h".into(),
         }
     }
@@ -388,6 +392,10 @@ fn one_of(v: &mut String, allowed: &[&str], default: &str) {
     }
 }
 
+/// The silences "Cortar solo al dejar de hablar" accepts, in seconds; 0 is off.
+/// A NaN or an infinity is in none of them, so it counts as off too.
+const AUTO_STOP_CHOICES: [f64; 5] = [0.0, 1.5, 2.0, 3.0, 5.0];
+
 fn hex_or_none(v: &mut Option<String>) {
     if let Some(s) = v {
         if !is_hex_color(s) {
@@ -431,6 +439,10 @@ impl Settings {
         one_of(&mut t.language, &["es", "en", "pt", "auto"], "es");
         one_of(&mut t.local_model, &["base", "small", "large-v3-turbo"], "small");
         one_of(&mut t.transcript_retention, &["48h", "7d", "30d", "never"], "48h");
+
+        if !AUTO_STOP_CHOICES.contains(&t.auto_stop_secs) {
+            t.auto_stop_secs = 0.0;
+        }
 
         let a = &mut self.appearance;
         one_of(&mut a.theme, &["plum", "sand", "night", "forest", "graphite", "slate"], "plum");
@@ -900,6 +912,35 @@ mod tests {
     }
 
     #[test]
+    fn a_settings_file_without_the_auto_stop_field_loads_with_it_off() {
+        let s = parse(r#"{"transcription":{"holdToTalk":true,"language":"en"}}"#).unwrap();
+        assert_eq!(s.transcription.auto_stop_secs, 0.0);
+        assert!(s.transcription.hold_to_talk);
+        assert_eq!(Transcription::default().auto_stop_secs, 0.0);
+    }
+
+    #[test]
+    fn the_five_auto_stop_values_survive_normalization() {
+        for v in ["0", "1.5", "2", "3", "5"] {
+            let s = parse(&format!(r#"{{"transcription":{{"autoStopSecs":{v}}}}}"#)).unwrap();
+            assert_eq!(s.transcription.auto_stop_secs, v.parse::<f64>().unwrap());
+        }
+    }
+
+    #[test]
+    fn any_other_auto_stop_value_becomes_off() {
+        for v in ["4", "-2", "-1.5", "0.5", "1.4999", "10", "60", "1e308"] {
+            let s = parse(&format!(r#"{{"transcription":{{"autoStopSecs":{v}}}}}"#)).unwrap();
+            assert_eq!(s.transcription.auto_stop_secs, 0.0, "{v}");
+        }
+        for v in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut s = Settings::default();
+            s.transcription.auto_stop_secs = v;
+            assert_eq!(s.normalized().transcription.auto_stop_secs, 0.0);
+        }
+    }
+
+    #[test]
     fn excluded_apps_are_cleaned_up() {
         let s = parse(r#"{"clipboard":{"excludedApps":["  KeePass.EXE ","","keepass.exe","Mi App.exe"]}}"#).unwrap();
         assert_eq!(s.clipboard.excluded_apps, vec!["keepass.exe", "mi app.exe"]);
@@ -911,6 +952,7 @@ mod tests {
         assert!(!s.transcription.hold_to_talk);
         assert!(!s.transcription.voice_commands);
         assert!(!s.transcription.dictate_and_send);
+        assert_eq!(s.transcription.auto_stop_secs, 0.0);
         assert_eq!(s.transcription.transcript_retention, "48h");
         assert!(!s.capture.window_detect);
         assert!(!s.capture.ocr);

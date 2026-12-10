@@ -15,13 +15,37 @@ export function delayOptions(secs: number): { value: string; label: string }[] {
   return all.map((n) => ({ value: String(n), label: `${n} ${n === 1 ? "segundo" : "segundos"}` }));
 }
 
+const AUTO_STOPS = [
+  { value: "0", label: "No" },
+  { value: "1.5", label: "1,5 segundos" },
+  { value: "2", label: "2 segundos" },
+  { value: "3", label: "3 segundos" },
+  { value: "5", label: "5 segundos" },
+] as const;
+
+/** The "Cortar solo al dejar de hablar" choices; the value is the stored number of seconds. */
+export function autoStopOptions(): { value: string; label: string }[] {
+  return AUTO_STOPS.map((o) => ({ ...o }));
+}
+
+/** The choice that shows a stored number of seconds; anything that is not one of the five shows as "No". */
+export function autoStopValue(secs: number): string {
+  return AUTO_STOPS.find((o) => Number(o.value) === secs)?.value ?? "0";
+}
+
 export function ExtrasSection() {
   const sv = useSectionSave();
-  const { capture: c, clipboard: cb, app: a } = sv.settings;
+  const { capture: c, clipboard: cb, app: a, transcription: t } = sv.settings;
 
   return (
     <>
       <SectionHeader id="extras" save={sv} />
+
+      <Group title="Dictado">
+        <Field label="Cortar solo al dejar de hablar" hint="Termina el dictado y pega cuando dejás de hablar. Con música u otras voces de fondo puede no cortar.">
+          <Select label="Cortar solo al dejar de hablar" value={autoStopValue(t.autoStopSecs)} options={autoStopOptions()} onChange={(v) => sv.save({ transcription: { autoStopSecs: Number(v) } })} />
+        </Field>
+      </Group>
 
       <Group title="Capturas">
         <Field label="Captura con espera" hint="Suma «Captura con espera» al menú de la bandeja, para llegar a abrir un menú antes de la foto.">
