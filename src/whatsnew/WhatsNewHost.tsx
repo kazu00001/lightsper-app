@@ -35,5 +35,6 @@ export function WhatsNewHost({
     };
   }, [take, subscribe]);
 
-  return target ? <WhatsNewOverlay target={target} onClose={() => setTarget(null)} /> : null;
+  // Keyed: a card that arrives while another is leaving gets its own overlay.
+  return target ? <WhatsNewOverlay key={target} target={target} onClose={() => setTarget(null)} /> : null;
 }

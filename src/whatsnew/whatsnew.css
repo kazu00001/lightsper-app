@@ -437,24 +437,27 @@
   border: 0;
   background: none;
   cursor: pointer;
+  /* The box widens with its pill, so the neighbors glide instead of
+     jumping (a 6-dot row: the reflow is negligible). */
+  transition: width var(--dur) var(--ease-out);
 }
 .wn-dot::before {
   content: "";
   width: 6px;
   height: 6px;
   border-radius: 99px;
-  background: var(--line-strong);
-  transition: width var(--dur) var(--ease-out), background var(--dur) var(--ease-out);
+  background-color: var(--line-strong);
+  transition: width var(--dur) var(--ease-out), background-color var(--dur) var(--ease-out);
 }
 .wn-dot:hover:not([aria-current])::before {
-  background: var(--text-3);
+  background-color: var(--text-3);
 }
 .wn-dot[aria-current="step"] {
   width: 28px;
 }
 .wn-dot[aria-current="step"]::before {
   width: 18px;
-  background: var(--accent);
+  background-color: var(--accent);
 }
 .wn-dot:focus-visible {
   outline: 2px solid var(--focus);
@@ -557,6 +560,25 @@
 @keyframes wn-fade {
   from {
     opacity: 0;
+  }
+}
+/* Closing: the scrim fades and the card settles a few pixels as it goes,
+   quicker than it came. WhatsNewOverlay unmounts after --dur-exit. */
+.wn-overlay.is-leaving {
+  pointer-events: none;
+  animation: wn-fade-out var(--dur-exit) var(--ease-out) forwards;
+}
+.wn-overlay.is-leaving .wn-card {
+  animation: wn-settle-out var(--dur-exit) var(--ease-out) forwards;
+}
+@keyframes wn-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes wn-settle-out {
+  to {
+    transform: translateY(6px) scale(0.98);
   }
 }
 

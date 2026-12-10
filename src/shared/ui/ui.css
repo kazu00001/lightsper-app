@@ -23,6 +23,27 @@
   opacity: 0.5;
   cursor: default;
 }
+/* Busy is not disabled: the key stays lit while its spinner turns. */
+.ct-btn[aria-busy="true"]:disabled {
+  opacity: 1;
+  cursor: progress;
+}
+.ct-btn.is-busy-over {
+  position: relative;
+}
+.ct-btn__label {
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.ct-btn.is-busy-over > .ct-btn__label {
+  opacity: 0;
+}
+.ct-btn__spin {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  animation: ct-fade-in var(--dur-fast) var(--ease-out);
+}
 .ct-btn--s {
   height: 28px;
   padding: 0 10px;
@@ -377,8 +398,13 @@
 .ct-seg button:hover {
   color: var(--text);
 }
+/* Pressing an unlit position dips its label like a ghost key; the thumb
+   then slides under it. */
 .ct-seg button:active {
   transition-duration: var(--dur-press);
+}
+.ct-seg button:active:not(.is-on) {
+  transform: translateY(1px);
 }
 .ct-seg button.is-on {
   background: var(--key);
@@ -640,7 +666,7 @@
   border: 1px solid var(--panel-border);
   font-size: var(--fs-s);
   font-weight: 600;
-  /* The lamp glow follows currentColor, so a state change re-lights it. */
+  /* A state change recolors the pill over a lamp's time. */
   transition: color var(--dur-lamp) var(--ease-out);
 }
 
@@ -714,6 +740,11 @@
     transform: translateY(3px);
   }
 }
+@keyframes ct-breathe {
+  50% {
+    opacity: 0.4;
+  }
+}
 @keyframes ct-lamp-on {
   from {
     opacity: 0;
@@ -727,8 +758,13 @@
   .ct-btn:hover:not(:disabled),
   .ct-btn:active:not(:disabled),
   .ct-icon-btn:active,
-  .ct-seg button:active {
+  .ct-seg button:active:not(.is-on) {
     transform: none;
+  }
+  /* base.css stops every animation; a frozen arc would read as stuck, so a
+     busy spinner breathes instead of turning (opacity only, no motion). */
+  .ct-spinner {
+    animation: ct-breathe 1.4s ease-in-out infinite !important;
   }
   .ct-toggle:active:not(:disabled) .ct-toggle__knob {
     transform: none;

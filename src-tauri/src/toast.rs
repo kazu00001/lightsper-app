@@ -102,7 +102,7 @@ pub fn show(app: &AppHandle, text: &str, kind: Kind) {
     platform::show_no_activate(&w);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        // Leave room for the exit animation (220 ms) before hiding.
+        // Leave room for the page's exit fade (130 ms, toast.css) before hiding.
         tokio::time::sleep(std::time::Duration::from_millis(duration_ms + 260)).await;
         if GEN.load(Ordering::SeqCst) == id {
             if let Some(w) = app.get_webview_window(LABEL) {

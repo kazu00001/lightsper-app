@@ -1,7 +1,7 @@
 // Short notices ("Copiado", "Elemento fijado", "Video copiado para pegar").
 // toast.rs positions and shows the click-through window right after emitting
-// `toast:show`, and hides it at durationMs + 260 ms; the exit fade (200 ms)
-// fits inside that window. Compositor-only animation (opacity/transform).
+// `toast:show`, and hides it at durationMs + 260 ms; the exit fade
+// (--dur-exit, 130 ms) fits inside that window with room to spare. Compositor-only animation (opacity/transform).
 
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";

@@ -1,8 +1,9 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RELEASES } from "./changelog";
 import { formatReleaseDate, WhatsNewList } from "./WhatsNewList";
+import { EXIT_MS } from "./WhatsNewOverlay";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -37,6 +38,44 @@ describe("WhatsNewList", () => {
     expect(dialog()).toBeNull();
     click(ver[ver.length - 1]);
     expect(dialog()?.getAttribute("aria-label")).toBe("Bienvenida a Lightsper");
+  });
+
+  it("gives focus back to the Ver that opened the card", () => {
+    const ver = [...host.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent === "Ver");
+    act(() => ver[0].focus());
+    click(ver[0]);
+    expect(document.activeElement?.classList.contains("wn-next")).toBe(true);
+    click(dialog()!.querySelector("[aria-label=Cerrar]")!);
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(ver[0]);
+  });
+
+  it("plays the exit before the card goes, unless motion is reduced", () => {
+    const original = window.matchMedia;
+    vi.useFakeTimers();
+    try {
+      let reduce = false;
+      window.matchMedia = ((q: string) => ({ matches: reduce && q.includes("reduce") })) as unknown as typeof window.matchMedia;
+      const ver = [...host.querySelectorAll("button")].filter((b) => b.textContent === "Ver");
+      click(ver[0]);
+      const close = dialog()!.querySelector("[aria-label=Cerrar]")!;
+      click(close);
+      click(close);
+      const overlay = document.body.querySelector(".wn-overlay");
+      expect(overlay?.classList.contains("is-leaving")).toBe(true);
+      act(() => void vi.advanceTimersByTime(EXIT_MS - 1));
+      expect(dialog()).not.toBeNull();
+      act(() => void vi.advanceTimersByTime(1));
+      expect(dialog()).toBeNull();
+
+      reduce = true;
+      click(ver[0]);
+      click(dialog()!.querySelector("[aria-label=Cerrar]")!);
+      expect(dialog()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      window.matchMedia = original;
+    }
   });
 });
 

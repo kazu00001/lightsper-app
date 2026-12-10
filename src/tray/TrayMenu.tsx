@@ -363,11 +363,11 @@ function UpdateRow({ bind, update, checking, note }: { bind: Bound; update: Upda
   }
   if (phase === "downloading") {
     const pct = Math.round((update?.progress ?? 0) * 100);
-    return <Row {...bind} icon={<Spinner size={16} />} label={`Descargando actualización… ${pct} %`} />;
+    return <Row {...bind} icon={<Spinner size={17} />} label={`Descargando actualización… ${pct} %`} />;
   }
-  if (phase === "verifying") return <Row {...bind} icon={<Spinner size={16} />} label="Verificando la firma…" />;
-  if (phase === "installing") return <Row {...bind} icon={<Spinner size={16} />} label="Instalando actualización…" />;
-  if (checking || phase === "checking") return <Row {...bind} icon={<Spinner size={16} />} label="Buscando actualizaciones…" />;
+  if (phase === "verifying") return <Row {...bind} icon={<Spinner size={17} />} label="Verificando la firma…" />;
+  if (phase === "installing") return <Row {...bind} icon={<Spinner size={17} />} label="Instalando actualización…" />;
+  if (checking || phase === "checking") return <Row {...bind} icon={<Spinner size={17} />} label="Buscando actualizaciones…" />;
   if (note) {
     const icon = note.tone === "ok" ? <Check size={17} /> : <CircleAlert size={17} />;
     return <Row {...bind} className={`${bind.className} tray-row--note-${note.tone}`} icon={icon} label={note.text} />;
