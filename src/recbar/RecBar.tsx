@@ -22,6 +22,7 @@ import {
   IconUndo,
 } from "./icons";
 import { Digits } from "./Digits";
+import { useKeyThumb } from "./thumb";
 import { elapsedNow, EVENT_PEN, EVENT_STATE, recInternal, type PenEvent, type RecState } from "./recApi";
 
 const TOOLBOX: { tool: Tool; label: string; Icon: () => ReactElement }[] = [
@@ -53,6 +54,9 @@ export function RecBar() {
   const [tool, setTool] = useState<Tool>("pen");
   const [busy, setBusy] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  const toolWell = useRef<HTMLDivElement>(null);
+  // The well mounts with draw mode, so the thumb re-measures on both.
+  const toolThumb = useKeyThumb(toolWell, ".rb__tool.is-on", `${s.drawMode}:${tool}`);
 
   useEffect(() => {
     void recording
@@ -174,7 +178,14 @@ export function RecBar() {
             <IconPen />
           </IconButton>
           {s.drawMode && (
-            <div className="rb__tools" role="radiogroup" aria-label="Herramienta de dibujo">
+            <div ref={toolWell} className={`rb__tools${toolThumb ? " has-thumb" : ""}`} role="radiogroup" aria-label="Herramienta de dibujo">
+              {toolThumb && (
+                <span
+                  className="rb__tools-thumb"
+                  aria-hidden
+                  style={{ width: toolThumb.w, height: toolThumb.h, transform: `translate(${toolThumb.x}px, ${toolThumb.y}px)` }}
+                />
+              )}
               {TOOLBOX.map(({ tool: t, label, Icon }) => (
                 <button
                   key={t}

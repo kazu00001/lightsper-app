@@ -128,3 +128,33 @@ describe("Keyboard shortcuts", () => {
     expect(ev.defaultPrevented).toBe(false);
   });
 });
+
+describe("Dragging a trim handle", () => {
+  it("moves the mark and seeks once per pointer move", async () => {
+    const video = host.querySelector("video")!;
+    let at = 0;
+    let seeks = 0;
+    Object.defineProperty(video, "currentTime", {
+      configurable: true,
+      get: () => at,
+      set: (v: number) => {
+        seeks++;
+        at = v;
+      },
+    });
+    const track = host.querySelector<HTMLElement>(".tr__track")!;
+    track.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 40, right: 100, bottom: 40, x: 0, y: 0, toJSON: () => ({}) });
+    const handle = host.querySelector<HTMLElement>(".tr__handle--start")!;
+    handle.setPointerCapture = () => {};
+    const fire = (type: string, clientX: number) =>
+      act(async () => void handle.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX })));
+    await fire("pointerdown", 0);
+    seeks = 0;
+    await fire("pointermove", 50);
+    expect(seeks).toBe(1);
+    expect(host.querySelector(".tr__mark")!.textContent).toBe("0:37.5");
+    await fire("pointerup", 50);
+    await fire("pointermove", 80);
+    expect(host.querySelector(".tr__mark")!.textContent).toBe("0:37.5");
+  });
+});

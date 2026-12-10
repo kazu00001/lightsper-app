@@ -7,12 +7,18 @@ import type { DictationState } from "../shared/types";
 
 const status = vi.hoisted(() => ({ state: null as DictationState | null }));
 const drop = vi.hoisted(() => ({ handler: null as ((e: { payload: unknown }) => void) | null }));
+const pending = vi.hoisted(() => ({ list: [] as { sessionId: string; createdAt: number; durationMs: number; error: string | null }[], deleted: [] as string[] }));
 
 vi.mock("../shared/rpc", () => ({
   RpcError: class extends Error {},
-  call: vi.fn((_module: string, method: string) => {
+  call: vi.fn((_module: string, method: string, args?: unknown) => {
     if (method === "recorderStatus") return Promise.resolve({ active: !!status.state, state: status.state });
     if (method === "recorderTab") return Promise.resolve(null);
+    if (method === "pendingList") return Promise.resolve(pending.list);
+    if (method === "deletePending") {
+      pending.deleted.push((args as { sessionId: string }).sessionId);
+      return Promise.resolve(true);
+    }
     return Promise.resolve(true);
   }),
   on: () => () => {},
@@ -38,6 +44,8 @@ let host: HTMLDivElement;
 beforeEach(() => {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   status.state = null;
+  pending.list = [];
+  pending.deleted = [];
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -85,5 +93,32 @@ describe("Recorder file tab", () => {
     expect(host.querySelector('[role="alert"]')!.textContent).toBe(
       "Ese archivo no es un audio o video compatible. Probá con mp3, wav, m4a, mp4 o mov.",
     );
+  });
+});
+
+describe("Recorder pending tab", () => {
+  it("fades a deleted audio out before it leaves the list", async () => {
+    pending.list = [
+      { sessionId: "a", createdAt: Date.now(), durationMs: 4_000, error: null },
+      { sessionId: "b", createdAt: Date.now(), durationMs: 9_000, error: null },
+    ];
+    await render();
+    const tab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === "Pendientes")!;
+    await act(async () => tab.click());
+    expect(host.querySelectorAll(".rec-item")).toHaveLength(2);
+    vi.useFakeTimers();
+    try {
+      const del = () => [...host.querySelectorAll<HTMLButtonElement>(".rec-item button")].find((b) => b.textContent === "Eliminar" || b.textContent === "¿Seguro?")!;
+      await act(async () => del().click());
+      await act(async () => del().click());
+      expect(pending.deleted).toEqual(["a"]);
+      const items = host.querySelectorAll(".rec-item");
+      expect(items).toHaveLength(2);
+      expect(items[0].classList.contains("is-leaving")).toBe(true);
+      await act(async () => void vi.advanceTimersByTime(130));
+      expect([...host.querySelectorAll(".rec-item")].map((i) => i.classList.contains("is-leaving"))).toEqual([false]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -161,9 +161,12 @@
 .tr__row > .ct-icon-btn--m:hover:not(:disabled)::before {
   opacity: 1;
 }
+/* Press seats the key in --dur-press, like every other key in the app;
+   letting go returns it on the slower base transition. */
 .tr__row > .ct-icon-btn--m:active:not(:disabled) {
   transform: translateY(2px);
   box-shadow: var(--key-shadow-pressed);
+  transition-duration: var(--dur-press);
 }
 .tr__row > .ct-icon-btn--m > svg {
   animation: tr-icon-in 140ms var(--ease-out) both;
@@ -307,6 +310,31 @@
   box-shadow: var(--well-shadow), 0 1px 0 rgba(255, 236, 214, 0.06);
 }
 
+/* Hover guide: a faint line where a click would seek (moved in Trimmer.tsx).
+   It fades in with the pointer and steps aside while dragging or over a
+   handle, where the handle itself is the target. */
+.tr__hover {
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--text);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-exit) var(--ease-out);
+}
+.tr__track:hover .tr__hover {
+  opacity: 0.35;
+  transition-duration: var(--dur-enter);
+}
+.tr__track:active .tr__hover,
+.tr__track:has(.tr__handle:hover) .tr__hover {
+  opacity: 0;
+}
+
 .tr__sel {
   position: absolute;
   top: 10px;
@@ -373,6 +401,7 @@
 .tr__handle:active {
   transform: translateY(1px);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 1px 0 #6b3d08;
+  transition-duration: var(--dur-press);
 }
 /* Keyboard focus keeps the handle's own radius (base.css would round it). */
 .tr__handle:focus-visible {
@@ -380,6 +409,8 @@
   outline-offset: 2px;
   border-radius: var(--r-xs);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 #6b3d08, 0 0 0 2px var(--key-drop);
+  /* The ring draws in like the kit's (ct-focus-in, ui.css). */
+  animation: ct-focus-in var(--dur) var(--ease-out);
 }
 
 @keyframes tr-fade {

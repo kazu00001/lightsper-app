@@ -60,8 +60,11 @@
   align-self: stretch;
 }
 
-/* Tabs: keys set in a well; the active one stands up. */
+/* Tabs: keys set in a well; the active one stands up. With layout, that
+   key is one thumb (../recbar/thumb.ts) that slides to the chosen tab, since
+   the key's gradient face cannot cross-fade. */
 .rec-tabs {
+  position: relative;
   flex: none;
   display: flex;
   gap: 3px;
@@ -73,6 +76,7 @@
 }
 .rec-tab {
   position: relative;
+  z-index: 1;
   height: 30px;
   padding: 0 12px;
   border: 0;
@@ -106,9 +110,31 @@
     inset 0 1px 0 rgba(255, 236, 214, 0.09),
     0 1px 0 var(--key-drop);
 }
+.rec-tabs.has-thumb .rec-tab.is-active {
+  background: transparent;
+  box-shadow: none;
+}
+.rec-tabs__thumb {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  border-radius: var(--r-s);
+  background: var(--key);
+  box-shadow:
+    inset 0 0 0 1px var(--key-border),
+    inset 0 1px 0 rgba(255, 236, 214, 0.09),
+    0 1px 0 var(--key-drop);
+  pointer-events: none;
+  transition:
+    transform var(--dur) var(--ease-out),
+    width var(--dur) var(--ease-out);
+}
+/* Focus rings draw in like the kit's (ct-focus-in, ui.css). */
 .rec-tab:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
+  animation: ct-focus-in var(--dur) var(--ease-out);
 }
 .rec-tab__live {
   position: absolute;
@@ -206,6 +232,7 @@
 .rec-big:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 10px;
+  animation: ct-focus-in var(--dur) var(--ease-out);
 }
 
 .rec-notice {
@@ -419,7 +446,10 @@
   font: inherit;
   font-size: var(--fs-l);
   line-height: 1.55;
-  transition: border-color var(--dur-fast);
+  /* The focus ring eases in, like the kit's text fields. */
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur) var(--ease-out);
 }
 /* Focus like the Historial editor (Settings .textarea): an amber edge and a
    soft ring instead of an outline. */
@@ -549,6 +579,16 @@
 .rec-item__row > .ct-btn {
   flex: none;
 }
+/* A deleted row fades and lifts away (LEAVE_MS in logic.ts = --dur-exit)
+   before the list closes over it; it takes no more clicks meanwhile. */
+.rec-item.is-leaving {
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-4px) scale(0.98);
+  transition:
+    opacity var(--dur-exit) var(--ease-out),
+    transform var(--dur-exit) var(--ease-out);
+}
 
 /* ------------------------------------------------------------ motion ---- */
 
@@ -632,7 +672,8 @@
   }
   .rec *:hover,
   .rec *:active,
-  .rec-drop.is-hover > svg {
+  .rec-drop.is-hover > svg,
+  .rec-item.is-leaving {
     transform: none !important;
   }
 }
