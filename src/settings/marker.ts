@@ -14,3 +14,16 @@ export function markerMove(from: number | null, to: number | null, rowHeight: nu
   if (d < 1) return "none";
   return d <= rowHeight * MAX_SLIDE_ROWS ? "slide" : "fade";
 }
+
+/** Share of the collapse animation the sheet needs to reach its new edge. */
+const SHEET_LANDS_AT = 0.6;
+
+/**
+ * Opacity frames for the active tab while the sidebar collapses or expands.
+ * The rail takes its new width at once while the sheet slides over, so the
+ * tab would float apart from the sheet (collapse) or cover it (expand). It
+ * stays hidden until the sheet lands, then fades in joined to it.
+ */
+export function markerToggleFrames(): Keyframe[] {
+  return [{ opacity: 0 }, { opacity: 0, offset: SHEET_LANDS_AT, easing: "ease-out" }, { opacity: 1 }];
+}
