@@ -27,6 +27,8 @@ export interface Settings {
     voiceCommands: boolean;
     /** Optional: second hotkey that pastes and presses Enter. */
     dictateAndSend: boolean;
+    /** Optional: seconds of quiet that end a hotkey dictation by itself; 0 = off, else 1.5, 2, 3 or 5. */
+    autoStopSecs: number;
     transcriptRetention: "48h" | "7d" | "30d" | "never";
   };
   appearance: {

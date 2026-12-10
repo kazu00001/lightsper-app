@@ -23,6 +23,7 @@ use serde_json::json;
 use tauri::{AppHandle, Emitter};
 
 use super::dict::{self, DictRule};
+use super::autostop::AutoStop;
 use super::dsp::{self, ChunkCfg, Resampler, RATE};
 use super::state::{self, Clock, Cmd, Phase};
 use super::{capture, decode, groq, local, paste, store, voice, window};
@@ -84,6 +85,21 @@ fn is_silent_recording(pcm: &[f32]) -> bool {
 
 fn mic_silent_error() -> AppError {
     AppError::new("mic_silent", "Tu micrófono no envió sonido. ¿Está silenciado?")
+}
+
+/// The silence that ends a dictation by itself ("Cortar solo al dejar de
+/// hablar"), in seconds; `None` when this dictation never does. Only the two
+/// hotkey dictations (the folder) use it, and never while hold to talk is on,
+/// where releasing the key is the way to end.
+fn auto_stop_after(kind: Kind, hold_to_talk: bool, secs: f64) -> Option<f64> {
+    (kind == Kind::Folder && !hold_to_talk && secs > 0.0).then_some(secs)
+}
+
+/// Audio is being taken for session `gen`: not paused, not muted (a muted
+/// stream reads as silence, which is not the user having stopped), not over.
+fn takes_audio(gen: u64) -> bool {
+    let s = S.lock();
+    s.gen == gen && s.phase == Phase::Recording && !s.muted
 }
 
 type Waiter = tokio::sync::oneshot::Sender<AppResult<Option<String>>>;
@@ -483,6 +499,8 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
     let mut auto_stopped = false;
     let mut last_plan = Instant::now();
     let mut last_level = -1.0f32;
+    let mut auto_stop = auto_stop_after(kind, cfg.hold_to_talk, cfg.auto_stop_secs).map(AutoStop::new);
+    let mut last_reading = Instant::now();
     let mut disk = DiskCopy::new(&app, &sid);
     let (label, event) = match kind {
         Kind::Folder => (window::FOLDER, "dictation:level"),
@@ -553,6 +571,8 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
             }
         }
         let lvl = dsp::level_from_peak(capture::take_peak());
+        let since_reading = last_reading.elapsed().as_secs_f64();
+        last_reading = Instant::now();
         if (lvl - last_level).abs() > 0.015 || (lvl == 0.0 && last_level != 0.0) {
             let _ = app.emit_to(label, event, lvl);
             last_level = lvl;
@@ -567,6 +587,16 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
                 auto_stopped = true;
                 crate::toast::show(&app, "Llegaste a 60 minutos: transcribiendo.", crate::toast::Kind::Info);
                 stop(&app, true);
+            } else if let Some(det) = auto_stop.as_mut() {
+                // The user stopped talking: end exactly as a second press of
+                // the hotkey does (the text is pasted, and "Dictar y enviar"
+                // presses Enter), with no toast.
+                if !takes_audio(gen) {
+                    det.pause();
+                } else if det.feed(lvl, since_reading) {
+                    auto_stopped = true;
+                    stop(&app, true);
+                }
             }
         }
         if let Some(up) = &uploader {
@@ -1466,6 +1496,16 @@ mod tests {
         assert!(is_hold(t0, t0 + Duration::from_secs(20)));
         // A release reported before its press is never a hold.
         assert!(!is_hold(t0 + Duration::from_secs(1), t0));
+    }
+
+    #[test]
+    fn the_silence_that_ends_a_dictation_applies_only_to_a_hotkey_dictation_without_hold_to_talk() {
+        assert_eq!(auto_stop_after(Kind::Folder, false, 2.0), Some(2.0));
+        assert_eq!(auto_stop_after(Kind::Folder, false, 1.5), Some(1.5));
+        assert_eq!(auto_stop_after(Kind::Folder, true, 2.0), None);
+        assert_eq!(auto_stop_after(Kind::Recorder, false, 2.0), None);
+        assert_eq!(auto_stop_after(Kind::Recorder, true, 2.0), None);
+        assert_eq!(auto_stop_after(Kind::Folder, false, 0.0), None);
     }
 
     #[test]
