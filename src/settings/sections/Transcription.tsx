@@ -128,6 +128,8 @@ export function TranscriptionSection() {
 function LocalModel({ selected, onSelect }: { selected: T["localModel"]; onSelect: (m: T["localModel"]) => void }) {
   const [st, setSt] = useState<LocalModelStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // From the click until the download reports in: the key shows it is busy.
+  const [starting, setStarting] = useState(false);
   useEffect(() => {
     let live = true;
     dictation
@@ -140,14 +142,20 @@ function LocalModel({ selected, onSelect }: { selected: T["localModel"]; onSelec
   }, [selected]);
   useEvent<LocalModelStatus>("dictation:local-model", (s) => {
     setSt(s);
+    setStarting(false);
     if (!s.error) setError(null);
   });
 
   const info = LOCAL_MODELS.find((m) => m.value === selected)!;
   const installedHere = !!st?.installed && st.model === selected;
   const install = () => {
+    if (starting) return;
     setError(null);
-    dictation.localModelInstall(selected).catch((e) => setError(errorText(e, "No se pudo instalar el modelo. Revisá tu conexión.")));
+    setStarting(true);
+    dictation.localModelInstall(selected).catch((e) => {
+      setStarting(false);
+      setError(errorText(e, "No se pudo instalar el modelo. Revisá tu conexión."));
+    });
   };
   const remove = () => dictation.localModelRemove().catch((e) => setError(errorText(e)));
   const err = error ?? st?.error ?? null;
@@ -171,7 +179,7 @@ function LocalModel({ selected, onSelect }: { selected: T["localModel"]; onSelec
             <ConfirmButton label="Quitar" confirmLabel="¿Quitar el modelo?" onConfirm={() => void remove()} />
           </>
         ) : (
-          <Button variant="primary" icon={<Download size={16} />} onClick={install}>
+          <Button variant="primary" icon={<Download size={16} />} loading={starting} onClick={install}>
             {st?.installed ? `Instalar ${info.name}` : "Instalar modelo"}
           </Button>
         )}
@@ -182,7 +190,7 @@ function LocalModel({ selected, onSelect }: { selected: T["localModel"]; onSelec
         </Notice>
       )}
       {err && (
-        <Notice tone="error" action={!st?.installing && <Button size="s" onClick={install}>Reintentar</Button>}>
+        <Notice tone="error" action={!st?.installing && <Button size="s" loading={starting} onClick={install}>Reintentar</Button>}>
           {err}
         </Notice>
       )}

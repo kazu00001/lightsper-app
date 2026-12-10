@@ -27,6 +27,7 @@ import { forwardRef, useLayoutEffect, useRef, useState, type KeyboardEvent } fro
 import { createPortal } from "react-dom";
 import type { UpdateState } from "../shared/types";
 import { markerMove } from "./marker";
+import { sameTip, type Tip } from "./tip";
 import { GROUPS, LIST_GROUPS, SECTIONS, searchSections, type SectionId } from "./sections";
 
 const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
@@ -110,13 +111,16 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ 
 
   // Styled hover/focus labels instead of the native Windows tooltip. Fixed
   // positioning keeps them clear of the scrolling list's clipping.
-  const [tip, setTip] = useState<{ text: string; x: number; y: number; side: "top" | "right" } | null>(null);
+  const [tip, setTip] = useState<Tip | null>(null);
   const showTip = (target: EventTarget | null) => {
     const el = target instanceof Element ? target.closest<HTMLElement>("[data-tip]") : null;
     if (!el?.dataset.tip) return setTip(null);
     const r = el.getBoundingClientRect();
     const side = el.dataset.tipSide === "right" ? "right" : "top";
-    setTip(side === "right" ? { text: el.dataset.tip, x: r.right + 8, y: r.top + r.height / 2, side } : { text: el.dataset.tip, x: r.left + r.width / 2, y: r.top - 8, side });
+    const next: Tip = side === "right" ? { text: el.dataset.tip, x: r.right + 8, y: r.top + r.height / 2, side } : { text: el.dataset.tip, x: r.left + r.width / 2, y: r.top - 8, side };
+    // pointerover fires for every child the pointer crosses (the icon's
+    // paths too): keep the same tip so the sidebar does not re-render.
+    setTip((prev) => (sameTip(prev, next) ? prev : next));
   };
 
   // Keep the tooltip inside the window: near an edge it shifts inward.

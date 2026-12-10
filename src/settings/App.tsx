@@ -40,7 +40,10 @@ const VIEWS: Record<SectionId, ComponentType> = {
 };
 
 const LAST_KEY = "ct.settings.section";
-const SPRING = "cubic-bezier(0.34, 1.56, 0.64, 1)";
+// The collapse settles like a mechanical detent (theme.css --ease-detent):
+// a sub-pixel overshoot, never a bounce.
+const DETENT = "cubic-bezier(0.3, 1.18, 0.5, 1)";
+const COLLAPSE_MS = 340;
 
 function initialSection(): SectionId {
   const params = new URLSearchParams(location.search);
@@ -101,17 +104,17 @@ export function SettingsApp() {
     }
   }, [section]);
 
-  // Liquid collapse: layout switches once, then FLIP with a springy overshoot.
+  // Liquid collapse: layout switches once, then FLIP into a detent.
   const toggle = useCallback(() => {
     const before = sidebarRef.current?.getBoundingClientRect().width ?? 0;
     const next = !collapsed;
     flushSync(() => setCollapsed(next));
     const after = sidebarRef.current?.getBoundingClientRect().width ?? 0;
     if (!reducedMotion() && before && after) {
-      bgRef.current?.animate([{ transform: `scaleX(${before / after})` }, { transform: "scaleX(1)" }], { duration: 460, easing: SPRING });
-      mainRef.current?.animate([{ transform: `translateX(${before - after}px)` }, { transform: "none" }], { duration: 460, easing: SPRING });
-      sidebarRef.current?.animate([{ opacity: 0.92 }, { opacity: 1 }], { duration: 260 });
-      sidebarRef.current?.querySelector(".sidebar__marker")?.animate(markerToggleFrames(), { duration: 460 });
+      bgRef.current?.animate([{ transform: `scaleX(${before / after})` }, { transform: "scaleX(1)" }], { duration: COLLAPSE_MS, easing: DETENT });
+      mainRef.current?.animate([{ transform: `translateX(${before - after}px)` }, { transform: "none" }], { duration: COLLAPSE_MS, easing: DETENT });
+      sidebarRef.current?.animate([{ opacity: 0.92 }, { opacity: 1 }], { duration: 220 });
+      sidebarRef.current?.querySelector(".sidebar__marker")?.animate(markerToggleFrames(), { duration: COLLAPSE_MS });
       // Expanding: the names slide in after the rail opens. Not on window
       // open, so the sidebar is already labelled when Settings appears.
       if (!next) {

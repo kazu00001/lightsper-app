@@ -4,6 +4,7 @@ import { dictation } from "../../shared/api";
 import { retentionEmptyHint, retentionNotice, type TranscriptRetention } from "../../dictation/logic";
 import type { DictationState, TranscriptItem } from "../../shared/types";
 import { Button, ConfirmButton, Group, IconButton, Segmented, Spinner, TextField, formatDuration, formatWhen } from "../../shared/ui";
+import { focusByData } from "../focus";
 import { appendPage } from "../historyList";
 import { PendingVideos } from "../PendingVideos";
 import { CopyButton, EmptyState, LoadingRow, MediaGrid, Notice, SectionHeader, copyToClipboard, useEvent } from "../parts";
@@ -52,6 +53,15 @@ function Transcripts({ track, retention }: { track: <T>(p: Promise<T>) => Promis
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const reqId = useRef(0);
+  // Closing an editor puts focus back on its row, not on the page.
+  const listRef = useRef<HTMLDivElement>(null);
+  const refocus = useRef<string | null>(null);
+  useEffect(() => {
+    const id = refocus.current;
+    if (open !== null || id === null) return;
+    refocus.current = null;
+    focusByData(listRef.current, "id", id);
+  }, [open]);
 
   const load = useCallback(async (q: string, offset: number) => {
     const id = ++reqId.current;
@@ -129,14 +139,17 @@ function Transcripts({ track, retention }: { track: <T>(p: Promise<T>) => Promis
             <EmptyState icon={<MessageSquareText size={22} />} title="Todavía no hay transcripciones" hint={retentionEmptyHint(retention)} />
           )
         ) : (
-          <div className="list">
+          <div className="list" ref={listRef}>
             {items.map((t) =>
               open === t.id ? (
                 <TranscriptEditor
                   key={t.id}
                   item={t}
                   track={track}
-                  onClose={() => setOpen(null)}
+                  onClose={() => {
+                    refocus.current = t.id;
+                    setOpen(null);
+                  }}
                   onSaved={(text) => patch(t.id, (x) => ({ ...x, text }))}
                   onDeleted={() => {
                     patch(t.id, () => null);
@@ -145,7 +158,7 @@ function Transcripts({ track, retention }: { track: <T>(p: Promise<T>) => Promis
                   }}
                 />
               ) : (
-                <button key={t.id} type="button" className="list-row transcript-row" onClick={() => setOpen(t.id)}>
+                <button key={t.id} type="button" data-id={t.id} className="list-row transcript-row" onClick={() => setOpen(t.id)}>
                   <span className="transcript-row__text">{t.text || <em className="muted">Sin texto</em>}</span>
                   <span className="transcript-row__meta">
                     {formatWhen(t.createdAt)} · {formatDuration(t.durationMs)}

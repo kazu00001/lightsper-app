@@ -45,6 +45,7 @@
 }
 .ob-close:active {
   background: #d93a2a;
+  transition-duration: var(--dur-press);
 }
 .ob-close:focus-visible {
   outline-offset: -2px;
@@ -120,11 +121,35 @@
 .ob-foot .ct-btn--l {
   flex: none;
 }
+/* The "finish this step first" line replaces the step count: it enters. */
 .ob-warn {
+  display: inline-block;
   color: var(--st-paused);
+  animation: set-enter var(--dur-enter) var(--ease-out) backwards;
 }
+/* Looks off but still answers a click (it shows .ob-warn): no hover lift or
+   glow, so it does not invite the press. */
 .ct-btn.is-soft-disabled {
   opacity: 0.55;
+}
+.ct-btn--primary.is-soft-disabled:hover {
+  filter: none;
+  transform: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 #6b3d08, 0 0 18px rgba(255, 181, 71, 0.25);
+}
+
+/* Text-then-arrow keys ("Siguiente →", "Empezar →"): the arrow sits on the
+   label's center line, not its baseline, and leans the way it points. */
+.ob .ct-btn > span:has(> .lucide-arrow-right) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.ob .ct-btn .lucide-arrow-right {
+  transition: translate var(--dur) var(--ease-out);
+}
+.ob .ct-btn:hover:not(:disabled, .is-soft-disabled) .lucide-arrow-right {
+  translate: 2px 0;
 }
 
 /* ------------------------------------------------------------ welcome -- */
@@ -566,13 +591,18 @@
   }
 }
 
+/* Reduced motion: no slide or pop, but a step still fades in instead of
+   cutting (opacity only). */
 @media (prefers-reduced-motion: reduce) {
-  .ob-step,
-  .ob-done__badge {
-    animation: none;
-  }
+  .ob-step:not(.is-initial),
+  .ob-step.is-back:not(.is-initial),
+  .ob-done__badge,
   .ob-note,
-  .ob-local-progress {
+  .ob-local-progress,
+  .ob-warn {
     animation-name: set-fade;
+  }
+  .ob .ct-btn:hover .lucide-arrow-right {
+    translate: none;
   }
 }
