@@ -26,7 +26,7 @@ use super::dict::{self, DictRule};
 use super::autostop::AutoStop;
 use super::dsp::{self, ChunkCfg, Resampler, RATE};
 use super::state::{self, Clock, Cmd, Phase};
-use super::{capture, decode, groq, local, paste, store, voice, window};
+use super::{capture, decode, groq, local, paste, polish, store, voice, window};
 use crate::error::{AppError, AppResult};
 use crate::settings::Transcription;
 use crate::status;
@@ -239,6 +239,22 @@ fn finish_text(app: &AppHandle, raw: &str) -> AppResult<String> {
 /// transcript keeps "borrar eso" or "nueva línea" as words that were said.
 fn voice_commands_for(kind: Kind, voice_commands: bool) -> bool {
     voice_commands && kind == Kind::Folder
+}
+
+/// "Pulido con IA" rewrites one dictation in the folder, with the stored
+/// style. A recorder transcript, a file and the pending list never use it.
+fn ai_polish_for(folder: bool, cfg: &Transcription) -> Option<polish::Style> {
+    (folder && cfg.ai_polish).then(|| polish::Style::from_setting(&cfg.ai_polish_style))
+}
+
+/// The last step of a dictation's text, after the dictionary, the end
+/// cleanup and "Comandos de voz": the AI polish, when it applies. It never
+/// fails: without a reply the text goes on as it was.
+async fn polished(text: String, style: Option<polish::Style>) -> String {
+    match style {
+        Some(s) => polish::polish(text, s).await,
+        None => text,
+    }
 }
 
 /// A dictation's text after the dictionary: with "Comandos de voz" on, the
@@ -714,8 +730,11 @@ async fn finalize(app: AppHandle, gen: u64, sid: String, kind: Kind, pcm: Vec<f3
         let res = raw
             .and_then(|t| finish_text(&app, &t))
             .and_then(|t| clean_end(t, kind == Kind::Folder))
-            .and_then(|t| dictation_text(t, voice))
-            .map(Some);
+            .and_then(|t| dictation_text(t, voice));
+        let res = match res {
+            Ok(t) => Ok(Some(polished(t, ai_polish_for(kind == Kind::Folder, &cfg)).await)),
+            Err(e) => Err(e),
+        };
         if let Err(e) = save.await.map_err(AppError::internal).and_then(|r| r) {
             log::warn!("dictation: could not keep audio: {e}");
         }
@@ -1307,6 +1326,10 @@ pub async fn retry_session(app: &AppHandle, sid: &str, folder: bool) -> AppResul
             .and_then(|t| dictation_text(t, folder && cfg.voice_commands)),
         Err(e) => Err(e),
     };
+    let res = match res {
+        Ok(t) => Ok(polished(t, ai_polish_for(folder, &cfg)).await),
+        Err(e) => Err(e),
+    };
     let c = crate::db::conn(app);
     match &res {
         Ok(text) => {
@@ -1496,6 +1519,19 @@ mod tests {
         assert!(is_hold(t0, t0 + Duration::from_secs(20)));
         // A release reported before its press is never a hold.
         assert!(!is_hold(t0 + Duration::from_secs(1), t0));
+    }
+
+    #[test]
+    fn the_ai_polish_applies_only_to_a_dictation_in_the_folder_with_the_option_on() {
+        let mut cfg = Transcription::default();
+        assert_eq!(ai_polish_for(true, &cfg), None);
+        cfg.ai_polish = true;
+        assert_eq!(ai_polish_for(true, &cfg), Some(polish::Style::Clean));
+        assert_eq!(ai_polish_for(false, &cfg), None);
+        cfg.ai_polish_style = "mail".into();
+        assert_eq!(ai_polish_for(true, &cfg), Some(polish::Style::Mail));
+        cfg.ai_polish = false;
+        assert_eq!(ai_polish_for(true, &cfg), None);
     }
 
     #[test]

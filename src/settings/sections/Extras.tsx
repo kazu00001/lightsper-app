@@ -2,6 +2,9 @@
 // base app. All of them start turned off. A row shows up only once its
 // feature is wired; the rest stay stored but out of sight until then.
 
+import { useEffect, useState } from "react";
+
+import { secrets } from "../../shared/api";
 import { Field, Group, Select, Toggle } from "../../shared/ui";
 import { SectionHeader } from "../parts";
 import { useSectionSave } from "../useSectionSave";
@@ -33,9 +36,42 @@ export function autoStopValue(secs: number): string {
   return AUTO_STOPS.find((o) => Number(o.value) === secs)?.value ?? "0";
 }
 
+const POLISH_STYLES = [
+  { value: "clean", label: "Limpio" },
+  { value: "message", label: "Mensaje" },
+  { value: "mail", label: "Mail" },
+] as const;
+
+/** The "Estilo" choices of the AI polish. */
+export function polishStyleOptions(): { value: string; label: string }[] {
+  return POLISH_STYLES.map((o) => ({ ...o }));
+}
+
+/** The choice that shows a stored style; anything unknown shows as "Limpio", which is what Rust applies. */
+export function polishStyleValue(style: string): string {
+  return POLISH_STYLES.find((o) => o.value === style)?.value ?? "clean";
+}
+
+/** Whether a Groq key is saved; `null` until it is known, and when it cannot be checked. */
+function useGroqKey(): boolean | null {
+  const [present, setPresent] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    secrets
+      .groqStatus()
+      .then((s) => alive && setPresent(s.present))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return present;
+}
+
 export function ExtrasSection() {
   const sv = useSectionSave();
   const { capture: c, clipboard: cb, app: a, transcription: t } = sv.settings;
+  const noKey = useGroqKey() === false;
 
   return (
     <>
@@ -45,6 +81,14 @@ export function ExtrasSection() {
         <Field label="Cortar solo al dejar de hablar" hint="Termina el dictado y pega cuando dejás de hablar. Con música u otras voces de fondo puede no cortar.">
           <Select label="Cortar solo al dejar de hablar" value={autoStopValue(t.autoStopSecs)} options={autoStopOptions()} onChange={(v) => sv.save({ transcription: { autoStopSecs: Number(v) } })} />
         </Field>
+        <Field label="Pulido con IA" hint={noKey ? "Necesita una clave de Groq. Guardala en Transcripción." : "Saca muletillas y arranques en falso antes de pegar. Manda el texto dictado a Groq."}>
+          <Toggle label="Pulido con IA" checked={t.aiPolish} disabled={noKey && !t.aiPolish} onChange={(aiPolish) => sv.save({ transcription: { aiPolish } })} />
+        </Field>
+        {t.aiPolish && (
+          <Field label="Estilo">
+            <Select label="Estilo" value={polishStyleValue(t.aiPolishStyle)} options={polishStyleOptions()} onChange={(v) => sv.save({ transcription: { aiPolishStyle: v as typeof t.aiPolishStyle } })} />
+          </Field>
+        )}
       </Group>
 
       <Group title="Capturas">

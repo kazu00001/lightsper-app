@@ -91,6 +91,11 @@ pub struct Transcription {
     /// Optional: a hotkey dictation ends and pastes by itself once the user
     /// has been quiet this many seconds. 0 = off; only 0, 1.5, 2, 3 and 5.
     pub auto_stop_secs: f64,
+    /// Optional: a hotkey dictation is rewritten by Groq's text model before
+    /// it is pasted. The dictated text is sent to Groq.
+    pub ai_polish: bool,
+    /// "clean" (default) | "message" | "mail".
+    pub ai_polish_style: String,
     /// How long transcripts are kept: "48h" (default) | "7d" | "30d" | "never".
     /// Audio is always deleted after 48 h.
     pub transcript_retention: String,
@@ -113,6 +118,8 @@ impl Default for Transcription {
             voice_commands: false,
             dictate_and_send: false,
             auto_stop_secs: 0.0,
+            ai_polish: false,
+            ai_polish_style: "clean".into(),
             transcript_retention: "48h".into(),
         }
     }
@@ -395,6 +402,7 @@ fn one_of(v: &mut String, allowed: &[&str], default: &str) {
 /// The silences "Cortar solo al dejar de hablar" accepts, in seconds; 0 is off.
 /// A NaN or an infinity is in none of them, so it counts as off too.
 const AUTO_STOP_CHOICES: [f64; 5] = [0.0, 1.5, 2.0, 3.0, 5.0];
+const AI_POLISH_STYLES: [&str; 3] = ["clean", "message", "mail"];
 
 fn hex_or_none(v: &mut Option<String>) {
     if let Some(s) = v {
@@ -442,6 +450,9 @@ impl Settings {
 
         if !AUTO_STOP_CHOICES.contains(&t.auto_stop_secs) {
             t.auto_stop_secs = 0.0;
+        }
+        if !AI_POLISH_STYLES.contains(&t.ai_polish_style.as_str()) {
+            t.ai_polish_style = "clean".into();
         }
 
         let a = &mut self.appearance;
@@ -937,6 +948,28 @@ mod tests {
             let mut s = Settings::default();
             s.transcription.auto_stop_secs = v;
             assert_eq!(s.normalized().transcription.auto_stop_secs, 0.0);
+        }
+    }
+
+    #[test]
+    fn the_ai_polish_is_off_and_plain_until_the_user_says_otherwise() {
+        let s = parse(r#"{"transcription":{"holdToTalk":true}}"#).unwrap();
+        assert!(!s.transcription.ai_polish);
+        assert_eq!(s.transcription.ai_polish_style, "clean");
+        assert!(!Transcription::default().ai_polish);
+        assert_eq!(Transcription::default().ai_polish_style, "clean");
+    }
+
+    #[test]
+    fn the_three_ai_polish_styles_survive_and_any_other_becomes_the_plain_one() {
+        for v in ["clean", "message", "mail"] {
+            let s = parse(&format!(r#"{{"transcription":{{"aiPolish":true,"aiPolishStyle":"{v}"}}}}"#)).unwrap();
+            assert!(s.transcription.ai_polish);
+            assert_eq!(s.transcription.ai_polish_style, v);
+        }
+        for v in ["", "Mail", "formal", "clean "] {
+            let s = parse(&format!(r#"{{"transcription":{{"aiPolishStyle":"{v}"}}}}"#)).unwrap();
+            assert_eq!(s.transcription.ai_polish_style, "clean", "{v:?}");
         }
     }
 

@@ -1,14 +1,20 @@
-// "Funciones opcionales": the row that lets a dictation end by itself.
+// "Funciones opcionales": the dictation rows (the automatic end and the AI
+// polish).
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const hook = vi.hoisted(() => ({ useSectionSave: vi.fn() }));
+const api = vi.hoisted(() => ({ secrets: { groqStatus: vi.fn() } }));
 vi.mock("../useSectionSave", () => hook);
 vi.mock("../parts", () => ({ SectionHeader: () => null }));
+vi.mock("../../shared/api", () => api);
 
 const LABEL = "Cortar solo al dejar de hablar";
+const POLISH = "Pulido con IA";
+const POLISH_HINT = "Saca muletillas y arranques en falso antes de pegar. Manda el texto dictado a Groq.";
+const NO_KEY_HINT = "Necesita una clave de Groq. Guardala en Transcripción.";
 
 let root: Root;
 let host: HTMLDivElement;
@@ -26,18 +32,29 @@ afterEach(() => {
   host.remove();
 });
 
-async function render(autoStopSecs: number): Promise<HTMLSelectElement> {
+type Dictation = { autoStopSecs?: number; aiPolish?: boolean; aiPolishStyle?: string };
+
+async function show(t: Dictation = {}, hasKey: boolean | "unknown" = true): Promise<void> {
   const settings = {
-    transcription: { autoStopSecs },
+    transcription: { autoStopSecs: 0, aiPolish: false, aiPolishStyle: "clean", ...t },
     capture: { delayedCapture: false, delaySecs: 3 },
     clipboard: { quickPasteNumbers: false },
     app: { pauseHotkeysMenu: false },
   };
   hook.useSectionSave.mockReturnValue({ settings, state: "saved", error: null, save, track: vi.fn() });
+  if (hasKey === "unknown") api.secrets.groqStatus.mockRejectedValue(new Error("no backend"));
+  else api.secrets.groqStatus.mockResolvedValue({ present: hasKey, masked: hasKey ? "gsk_…abcd" : null });
   const { ExtrasSection } = await import("./Extras");
   await act(async () => root.render(<ExtrasSection />));
+}
+
+async function render(autoStopSecs: number): Promise<HTMLSelectElement> {
+  await show({ autoStopSecs });
   return host.querySelector<HTMLSelectElement>(`select[aria-label="${LABEL}"]`)!;
 }
+
+const polishSwitch = () => host.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${POLISH}"]`)!;
+const styleSelect = () => host.querySelector<HTMLSelectElement>('select[aria-label="Estilo"]');
 
 describe("ExtrasSection", () => {
   it("opens with the dictation group, and the automatic end turned off", async () => {
@@ -63,5 +80,64 @@ describe("ExtrasSection", () => {
     });
     expect(save).toHaveBeenCalledTimes(1);
     expect(save).toHaveBeenCalledWith({ transcription: { autoStopSecs: 1.5 } });
+  });
+
+  it("offers the AI polish turned off, saying that the text goes to Groq", async () => {
+    await show();
+    const text = host.textContent ?? "";
+    expect(text.indexOf(LABEL)).toBeLessThan(text.indexOf(POLISH));
+    expect(text.indexOf(POLISH)).toBeLessThan(text.indexOf("Capturas"));
+    expect(text).toContain(POLISH_HINT);
+    expect(text).not.toContain(NO_KEY_HINT);
+    expect(polishSwitch().getAttribute("aria-checked")).toBe("false");
+    expect(polishSwitch().disabled).toBe(false);
+    expect(styleSelect()).toBeNull();
+  });
+
+  it("turns the AI polish on", async () => {
+    await show();
+    await act(async () => polishSwitch().click());
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith({ transcription: { aiPolish: true } });
+  });
+
+  it("shows the style only with the AI polish on, and saves the chosen one", async () => {
+    await show({ aiPolish: true, aiPolishStyle: "message" });
+    const select = styleSelect()!;
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(["Limpio", "Mensaje", "Mail"]);
+    expect(select.selectedOptions[0].textContent).toBe("Mensaje");
+    await act(async () => {
+      select.value = "mail";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith({ transcription: { aiPolishStyle: "mail" } });
+  });
+
+  it("shows a stored style it does not know as the plain one", async () => {
+    await show({ aiPolish: true, aiPolishStyle: "formal" });
+    expect(styleSelect()!.selectedOptions[0].textContent).toBe("Limpio");
+  });
+
+  it("cannot turn the AI polish on without a Groq key, and says why", async () => {
+    await show({}, false);
+    expect(polishSwitch().disabled).toBe(true);
+    const text = host.textContent ?? "";
+    expect(text).toContain(NO_KEY_HINT);
+    expect(text).not.toContain(POLISH_HINT);
+  });
+
+  it("can still turn the AI polish off when the key is gone", async () => {
+    await show({ aiPolish: true }, false);
+    expect(polishSwitch().disabled).toBe(false);
+    expect(host.textContent ?? "").toContain(NO_KEY_HINT);
+    await act(async () => polishSwitch().click());
+    expect(save).toHaveBeenCalledWith({ transcription: { aiPolish: false } });
+  });
+
+  it("leaves the AI polish usable when the key cannot be checked", async () => {
+    await show({}, "unknown");
+    expect(polishSwitch().disabled).toBe(false);
+    expect(host.textContent ?? "").toContain(POLISH_HINT);
   });
 });

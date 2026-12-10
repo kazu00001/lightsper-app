@@ -29,6 +29,10 @@ export interface Settings {
     dictateAndSend: boolean;
     /** Optional: seconds of quiet that end a hotkey dictation by itself; 0 = off, else 1.5, 2, 3 or 5. */
     autoStopSecs: number;
+    /** Optional: a hotkey dictation is rewritten by Groq's text model before it is pasted. */
+    aiPolish: boolean;
+    /** The shape the AI polish gives the text. */
+    aiPolishStyle: "clean" | "message" | "mail";
     transcriptRetention: "48h" | "7d" | "30d" | "never";
   };
   appearance: {
