@@ -37,6 +37,7 @@ mod frame;
 mod ocr;
 mod output;
 mod overlay;
+mod textindex;
 mod winpick;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,6 +181,17 @@ fn refresh_monitors_soon(app: &AppHandle) {
 
 // ------------------------------------------------------------ public API ----
 
+/// "Buscar dentro de las capturas": a capture entered the history. Does
+/// nothing while the setting is off.
+pub fn read_new_captures(app: &AppHandle) {
+    textindex::kick(app);
+}
+
+/// "Buscar dentro de las capturas" was just turned on.
+pub fn search_text_turned_on(app: &AppHandle) {
+    textindex::turned_on(app);
+}
+
 /// Create tables, load state. Called once in setup.
 pub fn init(app: &AppHandle) -> anyhow::Result<()> {
     // Housekeeping off the startup path: leftover print files (C3), copied
@@ -190,6 +202,7 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
         let n = files::sweep_print_temp(&crate::paths::temp_dir(&app), std::time::SystemTime::now(), files::PRINT_TEMP_MAX_AGE);
         let (expired, orphans) = crate::media_history::enforce_retention(&app);
         log::info!("capture housekeeping: {n} print files, {expired} expired captures, {orphans} orphan files removed");
+        textindex::kick(&app);
     });
     Ok(())
 }

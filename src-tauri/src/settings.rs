@@ -218,6 +218,9 @@ pub struct CaptureSettings {
     pub window_detect: bool,
     /// Optional: "Copiar texto" reads the text inside the selection (offline OCR).
     pub ocr: bool,
+    /// Optional: read the text of the captures in the history (offline OCR)
+    /// so they can be searched. The text stays on this PC.
+    pub search_text: bool,
     /// Optional: numbered-steps tool in the capture editor.
     pub step_tool: bool,
     /// Optional: tray entry that captures after a countdown.
@@ -246,6 +249,7 @@ impl Default for CaptureSettings {
             copied_captures_max: 200,
             window_detect: false,
             ocr: false,
+            search_text: false,
             step_tool: false,
             delayed_capture: false,
             delay_secs: 3,
@@ -989,6 +993,7 @@ mod tests {
         assert_eq!(s.transcription.transcript_retention, "48h");
         assert!(!s.capture.window_detect);
         assert!(!s.capture.ocr);
+        assert!(!s.capture.search_text);
         assert!(!s.capture.step_tool);
         assert!(!s.capture.delayed_capture);
         assert_eq!(s.capture.delay_secs, 3);

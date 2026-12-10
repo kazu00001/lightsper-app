@@ -112,7 +112,8 @@ export const hotkeys = {
 };
 
 export const media = {
-  list: (limit = 12, offset = 0) => call<MediaItem[]>("media", "list", { limit, offset }),
+  /** `query`: with "Buscar dentro de las capturas" on, only the items whose text holds it. */
+  list: (limit = 12, offset = 0, query = "") => call<MediaItem[]>("media", "list", { limit, offset, query }),
   copy: (id: string) => call<boolean>("media", "copy", { id }),
   open: (id: string) => call<boolean>("media", "open", { id }),
   reveal: (id: string) => call<boolean>("media", "reveal", { id }),
