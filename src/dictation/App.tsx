@@ -15,7 +15,7 @@ import { dictInternal, EV, type DeliveryEvent } from "./api";
 import { Bubble, type BubblePhase } from "./Bubble";
 import { Folder, type FolderVisualState } from "./Folder";
 import { Timer } from "./Timer";
-import { timerFace, elapsedNow, exitPose, folderVisual, keepsBubble, showDoneBubble, showErrorBubble, soundFor, type DeliveryOutcome } from "./logic";
+import { timerFace, elapsedNow, exitPose, folderVisual, keepsBubble, showDoneBubble, showErrorBubble, soundFor, type DeliveryOutcome, type DeliveryReason } from "./logic";
 import "./dictation.css";
 
 const IDLE: DictationState = { phase: "idle", elapsedMs: 0, muted: false, text: null, error: null, sessionId: null };
@@ -32,6 +32,7 @@ interface BubbleSnap {
   phase: BubblePhase;
   text: string | null;
   delivery: DeliveryOutcome | null;
+  deliveryReason: DeliveryReason | null;
   error: AppError | null;
   details: boolean;
 }
@@ -94,6 +95,7 @@ export function App() {
   const [receivedAt, setReceivedAt] = useState(() => Date.now());
   const [level, setLevel] = useState(0);
   const [delivery, setDelivery] = useState<DeliveryOutcome | null>(null);
+  const [deliveryReason, setDeliveryReason] = useState<DeliveryReason | null>(null);
   const [details, setDetails] = useState(false);
   const prev = useRef<DictationPhase | null>(null);
   // The bubble on screen, and the one fading out after the session moved on
@@ -120,6 +122,7 @@ export function App() {
       if (sound && snd.enabled) playSound(snd.pair, sound === "start", snd.volume);
       if (s.phase === "recording" && prev.current !== "paused") {
         setDelivery(null);
+        setDeliveryReason(null);
         setDetails(false);
       }
       if (s.phase !== "recording") setLevel(0);
@@ -146,7 +149,10 @@ export function App() {
     const offs = [
       on<DictationState>(EV.state, apply),
       on<number>(EV.level, (v) => setLevel(v)),
-      on<DeliveryEvent>(EV.delivery, (e) => setDelivery(e.outcome)),
+      on<DeliveryEvent>(EV.delivery, (e) => {
+        setDelivery(e.outcome);
+        setDeliveryReason(e.note ?? null);
+      }),
     ];
     return () => {
       offs.forEach((f) => f());
@@ -206,7 +212,7 @@ export function App() {
   const showBubble = (phase === "done" && showDoneBubble(delivery)) || (phase === "error" && showErrorBubble(st.error?.code));
   const bubblePhase: BubblePhase = phase === "done" ? "done" : "error";
   shownBubble.current = showBubble
-    ? { key: `${st.sessionId ?? ""}:${bubblePhase}`, phase: bubblePhase, text: st.text, delivery, error: st.error, details }
+    ? { key: `${st.sessionId ?? ""}:${bubblePhase}`, phase: bubblePhase, text: st.text, delivery, deliveryReason, error: st.error, details }
     : null;
   const bubble = shownBubble.current ?? leaving;
   // While the stage fades out the folder keeps its last pose; once it is
@@ -231,6 +237,7 @@ export function App() {
           leaving={!showBubble}
           text={bubble.text}
           delivery={bubble.delivery}
+          deliveryReason={bubble.deliveryReason}
           error={bubble.error}
           details={bubble.details}
           onToggleDetails={() => setDetails((d) => !d)}

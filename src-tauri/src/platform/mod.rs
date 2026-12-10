@@ -275,9 +275,32 @@ pub fn place_near_cursor(cursor: (i32, i32), monitor: Rect, work: Rect, size: (i
     }
 }
 
+/// Whether Windows drops the input this process sends to a window: only
+/// when the window's process is elevated and this one is not. When either
+/// side could not be read (`None`), nothing is blocked and the paste goes
+/// out as it always did.
+pub fn elevation_blocks(target_elevated: Option<bool>, own_elevated: Option<bool>) -> bool {
+    matches!((target_elevated, own_elevated), (Some(true), Some(false)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn input_is_blocked_only_for_an_elevated_target_and_a_normal_process() {
+        assert!(elevation_blocks(Some(true), Some(false)));
+        assert!(!elevation_blocks(Some(false), Some(false)));
+        assert!(!elevation_blocks(Some(true), Some(true)));
+        assert!(!elevation_blocks(Some(false), Some(true)));
+    }
+
+    #[test]
+    fn input_is_never_blocked_when_either_side_is_unknown() {
+        assert!(!elevation_blocks(None, Some(false)));
+        assert!(!elevation_blocks(Some(true), None));
+        assert!(!elevation_blocks(None, None));
+    }
 
     #[test]
     fn text_size_percent_becomes_a_web_zoom_factor() {

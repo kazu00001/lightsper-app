@@ -46,6 +46,10 @@ pub fn window_exists(_h: isize) -> bool {
 pub fn window_process_name(_h: isize) -> Option<String> {
     None
 }
+/// Never blocks: there is no elevation to read here.
+pub fn input_blocked(_h: isize) -> bool {
+    false
+}
 pub fn window_title(_h: isize) -> String {
     String::new()
 }

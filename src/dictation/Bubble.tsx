@@ -1,7 +1,7 @@
 import { Check, Copy, RotateCcw, Settings, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AppError } from "../shared/types";
-import { deliveryNote, errorActions, isUndoDiscard, preview, retryLabel, type DeliveryOutcome } from "./logic";
+import { deliveryNote, errorActions, isUndoDiscard, preview, retryLabel, type DeliveryOutcome, type DeliveryReason } from "./logic";
 
 export type BubblePhase = "done" | "error";
 
@@ -14,6 +14,8 @@ interface Props {
   leaving?: boolean;
   text: string | null;
   delivery: DeliveryOutcome | null;
+  /** Why the text was only copied, when it needs saying. */
+  deliveryReason?: DeliveryReason | null;
   error: AppError | null;
   /** The error's details are open. */
   details: boolean;
@@ -28,7 +30,7 @@ interface Props {
 
 /** The bubble above the folder: the transcript when it was not pasted, or
  *  what went wrong. */
-export function Bubble({ phase, leaving = false, text, delivery, error, details, onToggleDetails, onHold, onCopy, onRetry, onSettings, onDismiss }: Props) {
+export function Bubble({ phase, leaving = false, text, delivery, deliveryReason, error, details, onToggleDetails, onHold, onCopy, onRetry, onSettings, onDismiss }: Props) {
   const actions = errorActions(error?.code);
   // A discard on purpose reads as a notice (no red), with "Deshacer".
   const tone = isUndoDiscard(error?.code) ? "notice" : phase;
@@ -57,7 +59,7 @@ export function Bubble({ phase, leaving = false, text, delivery, error, details,
         <>
           <div className="dw-bubble__text">
             <strong>{preview(text) || "Listo"}</strong>
-            <span>{deliveryNote(delivery)}</span>
+            <span>{deliveryNote(delivery, deliveryReason)}</span>
           </div>
           <div className="dw-bubble__actions">
             {/* Both labels share one cell, so the chip keeps its width when it

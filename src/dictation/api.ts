@@ -3,7 +3,7 @@
 
 import { call } from "../shared/rpc";
 import type { DictationState } from "../shared/types";
-import type { DeliveryOutcome } from "./logic";
+import type { DeliveryOutcome, DeliveryReason } from "./logic";
 
 export const EV = {
   state: "dictation:state",
@@ -16,6 +16,8 @@ export const EV = {
 
 export interface DeliveryEvent {
   outcome: DeliveryOutcome;
+  /** Present only when the outcome needs explaining. */
+  note?: DeliveryReason;
 }
 
 export type RecorderTab = "record" | "file" | "pending";

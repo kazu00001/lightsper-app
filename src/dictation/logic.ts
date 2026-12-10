@@ -74,8 +74,13 @@ export function retryLabel(code: string | undefined): string {
 
 export type DeliveryOutcome = "pasted" | "copied" | "none";
 
-export function deliveryNote(o: DeliveryOutcome | null): string {
+/** Why a delivery went the way it did, when the outcome alone does not say:
+ * "admin" is a window of an administrator, where Windows drops the paste. */
+export type DeliveryReason = "admin";
+
+export function deliveryNote(o: DeliveryOutcome | null, note?: DeliveryReason | null): string {
   if (o === "pasted") return "Pegado donde estabas";
+  if (o === "copied" && note === "admin") return "Esa ventana es de administrador. Copiado: pegalo con Ctrl+V";
   if (o === "copied") return "Copiado: pegalo con Ctrl+V";
   return "Listo";
 }

@@ -760,25 +760,26 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
             move || {
                 if early {
                     sent.store(true, Ordering::SeqCst);
-                    emit_delivery(&app, paste::Outcome::Pasted);
+                    emit_delivery(&app, paste::Outcome::Pasted, None);
                     to_idle(&app, gen);
                 }
             }
         };
-        let outcome = tokio::task::spawn_blocking(move || {
-            let outcome = paste::deliver(&text, target.as_ref(), cfg.auto_copy, pastes(cfg.auto_paste, send), on_sent);
-            if presses_enter(send, outcome) {
+        let delivered = tokio::task::spawn_blocking(move || {
+            let delivered = paste::deliver(&text, target.as_ref(), cfg.auto_copy, pastes(cfg.auto_paste, send), on_sent);
+            if presses_enter(send, delivered.outcome) {
                 paste::send_enter();
             }
-            outcome
+            delivered
         })
         .await
-        .unwrap_or(paste::Outcome::None);
+        .unwrap_or(paste::Delivery { outcome: paste::Outcome::None, admin_blocked: false });
+        let outcome = delivered.outcome;
         log::info!("dictation: delivery {:?} in {} ms", outcome, t0.elapsed().as_millis());
         if sent.load(Ordering::SeqCst) {
             return; // already closed (state and status) when the paste was sent
         }
-        emit_delivery(app, outcome);
+        emit_delivery(app, outcome, delivery_note(outcome, delivered.admin_blocked));
         hide_after = done_hide_after(outcome);
     }
     // After the delivery: the text doesn't wait for the tray to redraw.
@@ -810,13 +811,27 @@ fn presses_enter(send: bool, outcome: paste::Outcome) -> bool {
     send && outcome == paste::Outcome::Pasted
 }
 
-fn emit_delivery(app: &AppHandle, outcome: paste::Outcome) {
+/// The note that travels with a delivery: only a paste that was refused
+/// because the target window is an administrator's has one.
+fn delivery_note(outcome: paste::Outcome, admin_blocked: bool) -> Option<&'static str> {
+    (admin_blocked && outcome == paste::Outcome::Copied).then_some("admin")
+}
+
+/// The `dictation:delivery` payload: the `note` field exists only with a note.
+fn delivery_payload(outcome: paste::Outcome, note: Option<&str>) -> serde_json::Value {
     let name = match outcome {
         paste::Outcome::Pasted => "pasted",
         paste::Outcome::Copied => "copied",
         paste::Outcome::None => "none",
     };
-    let _ = app.emit_to(window::FOLDER, "dictation:delivery", json!({ "outcome": name }));
+    match note {
+        Some(note) => json!({ "outcome": name, "note": note }),
+        None => json!({ "outcome": name }),
+    }
+}
+
+fn emit_delivery(app: &AppHandle, outcome: paste::Outcome, note: Option<&str>) {
+    let _ = app.emit_to(window::FOLDER, "dictation:delivery", delivery_payload(outcome, note));
 }
 
 /// Nothing was heard: the folder just closes, with no error bubble.
@@ -1383,6 +1398,29 @@ pub async fn transcribe_media(app: &AppHandle, path: &std::path::Path) -> AppRes
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_paste_refused_by_an_administrator_window_says_so() {
+        assert_eq!(delivery_note(paste::Outcome::Copied, true), Some("admin"));
+    }
+
+    #[test]
+    fn the_delivery_event_carries_a_note_only_when_there_is_one() {
+        assert_eq!(delivery_payload(paste::Outcome::Copied, Some("admin")), json!({ "outcome": "copied", "note": "admin" }));
+        assert_eq!(delivery_payload(paste::Outcome::Copied, None), json!({ "outcome": "copied" }));
+        assert_eq!(delivery_payload(paste::Outcome::Pasted, None), json!({ "outcome": "pasted" }));
+        assert_eq!(delivery_payload(paste::Outcome::None, None), json!({ "outcome": "none" }));
+    }
+
+    #[test]
+    fn every_other_delivery_carries_no_note() {
+        assert_eq!(delivery_note(paste::Outcome::Copied, false), None);
+        assert_eq!(delivery_note(paste::Outcome::Pasted, false), None);
+        assert_eq!(delivery_note(paste::Outcome::None, false), None);
+        // A blocked paste is always a copy: any other outcome has no note.
+        assert_eq!(delivery_note(paste::Outcome::Pasted, true), None);
+        assert_eq!(delivery_note(paste::Outcome::None, true), None);
+    }
 
     #[test]
     fn nothing_heard_closes_the_folder_without_an_error() {
