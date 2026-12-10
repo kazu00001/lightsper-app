@@ -19,7 +19,7 @@ Objective: bring Lightsper to a professional product level: look, buttons, motio
 | T1 | S1-S4, S6 | workflow wf_2a8a8816-0a7: one review-and-fix agent per area (7) plus a gaps scout; motion and look first (L2, L3) | done: 79 fixes | afda8b5..bb97f03 |
 | T2 | S6 | inline: review the fixers' diffs, full checks, commit per area | done: tsc 0, vitest 406, cargo 385 | afda8b5..bb97f03 |
 | T3 | S1, S5 | inline: report missing features for the user to choose | pending | |
-| T4 | S7 | one agent after T1 (shell agent owns src/shared/ui while T1 runs): redesign Button and IconButton in src/shared/ui and the windows' own toolbar buttons to match | in progress | |
+| T4 | S7 | one agent after T1 (shell agent owns src/shared/ui while T1 runs): redesign Button and IconButton in src/shared/ui and the windows' own toolbar buttons to match | done; checked in a showcase page (dark and light ink) | 3f0c16e |
 
 ## Log
 
@@ -28,3 +28,4 @@ Objective: bring Lightsper to a professional product level: look, buttons, motio
 - L3 (2026-12-10, user): "quiero que hagas enfasis en el pedido de animaciones y estetica profesional". Workflow restarted before any edit, with motion and look as the first priority for every UI area (S2, S3 lead; S4 second).
 - L4 (2026-12-10, user): "pero tambien que mejoren los botones en si, no solo pulirlos". Added S7 and T4; T1 keeps running because the shell agent is editing src/shared/ui right now.
 - L5 (2026-12-10): T1 returned 79 fixes (settings 15, clipboard 9, shell 14, dictation 12, capture 13, recording 12, core 4); core change Risk: item 4 (winmgr show-when-ready state under one lock, 5 s fallback), reviewed inline. Full checks green: tsc 0, vitest 63 files / 406 tests, cargo 385 passed. Gaps scout listed 10 missing items for T3.
+- L6 (2026-12-10): T4 agent redesigned Button and IconButton (key relief, lit amber primary, tinted danger, size scale) and moved the windows' own keys onto shared tokens. Parent check in a temporary showcase page: fine on dark and on light ink (ink attributes must sit on the root); fixed the disabled primary, which kept a dim amber and read as live. Agent note: the app has one theme plus light and dark ink custom-background modes, not 6 themes. Checks: tsc 0, vitest 406.
