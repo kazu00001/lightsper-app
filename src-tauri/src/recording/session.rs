@@ -308,7 +308,7 @@ pub fn start_with(app: &AppHandle, target: StartTarget) {
         super::tools_not_ready_toast(app);
         return;
     }
-    let monitors = platform::monitors();
+    let monitors = platform::monitors_geometry();
     let monitor = monitors
         .iter()
         .find(|m| m.id == target.monitor_id)

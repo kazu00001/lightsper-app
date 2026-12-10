@@ -110,14 +110,24 @@ pub fn web_px(css: f64, scale: f64) -> i32 {
     web_px_with(css, scale, text_scale())
 }
 
-/// Monitor that contains the point, or the primary one.
-pub fn monitor_at(x: i32, y: i32) -> Option<MonitorInfo> {
-    let all = monitors();
+/// Monitor of `all` that contains the point, else the primary one, else the first.
+fn pick_monitor_at(all: &[MonitorInfo], x: i32, y: i32) -> Option<MonitorInfo> {
     all.iter()
         .find(|m| m.rect.contains(x, y))
         .cloned()
         .or_else(|| all.iter().find(|m| m.primary).cloned())
         .or_else(|| all.first().cloned())
+}
+
+/// The primary monitor of `all`, else the first.
+fn pick_primary(all: &[MonitorInfo]) -> Option<MonitorInfo> {
+    all.iter().find(|m| m.primary).cloned().or_else(|| all.first().cloned())
+}
+
+/// Monitor that contains the point, or the primary one. Geometry only: never
+/// triggers the friendly-name query.
+pub fn monitor_at(x: i32, y: i32) -> Option<MonitorInfo> {
+    pick_monitor_at(&monitors_geometry(), x, y)
 }
 
 pub fn monitor_under_cursor() -> Option<MonitorInfo> {
@@ -126,8 +136,7 @@ pub fn monitor_under_cursor() -> Option<MonitorInfo> {
 }
 
 pub fn primary_monitor() -> Option<MonitorInfo> {
-    let all = monitors();
-    all.iter().find(|m| m.primary).cloned().or_else(|| all.first().cloned())
+    pick_primary(&monitors_geometry())
 }
 
 /// A captured BGRA (top-down, stride = w*4) image.
@@ -282,6 +291,46 @@ mod tests {
         // 434 CSS px at 100 % DPI and 110 % text size need 478 device px.
         assert_eq!(web_px_with(434.0, 1.0, 1.1), 478);
         assert_eq!(web_px_with(340.0, 1.5, 1.0), 510);
+    }
+
+    fn test_mon(index: usize, x: i32, primary: bool) -> MonitorInfo {
+        MonitorInfo {
+            id: format!("\\\\.\\DISPLAY{}", index + 1),
+            name: format!("Pantalla {}", index + 1),
+            rect: Rect::new(x, 0, 1920, 1080),
+            work: Rect::new(x, 0, 1920, 1040),
+            scale: 1.0,
+            primary,
+            index,
+        }
+    }
+
+    #[test]
+    fn picks_the_monitor_that_contains_the_point() {
+        let all = vec![test_mon(0, 0, true), test_mon(1, 1920, false)];
+        assert_eq!(pick_monitor_at(&all, 2000, 10).map(|m| m.index), Some(1));
+        assert_eq!(pick_monitor_at(&all, 10, 10).map(|m| m.index), Some(0));
+    }
+
+    #[test]
+    fn a_point_outside_every_monitor_falls_back_to_the_primary() {
+        let all = vec![test_mon(0, 0, false), test_mon(1, 1920, true)];
+        assert_eq!(pick_monitor_at(&all, -500, 10).map(|m| m.index), Some(1));
+    }
+
+    #[test]
+    fn without_a_primary_the_first_monitor_is_used() {
+        let all = vec![test_mon(0, 0, false), test_mon(1, 1920, false)];
+        assert_eq!(pick_monitor_at(&all, -500, 10).map(|m| m.index), Some(0));
+        assert_eq!(pick_primary(&all).map(|m| m.index), Some(0));
+    }
+
+    #[test]
+    fn primary_is_found_and_an_empty_list_gives_none() {
+        let all = vec![test_mon(0, 0, false), test_mon(1, 1920, true)];
+        assert_eq!(pick_primary(&all).map(|m| m.index), Some(1));
+        assert_eq!(pick_monitor_at(&[], 0, 0), None);
+        assert_eq!(pick_primary(&[]), None);
     }
 
     const MON: Rect = Rect { x: 0, y: 0, w: 1920, h: 1080 };

@@ -90,14 +90,17 @@ unsafe extern "system" fn enum_monitor(hmon: HMONITOR, _: HDC, _: *mut RECT, dat
     BOOL(1)
 }
 
+/// Friendly names with the time they were queried. DisplayConfig queries cost
+/// milliseconds, so names are cached (see `cached_friendly_names`).
+static NAME_CACHE: parking_lot::Mutex<Option<(std::time::Instant, Vec<(String, String)>)>> =
+    parking_lot::Mutex::new(None);
+
 /// DisplayConfig queries cost milliseconds; hotkey paths call `monitors()`
 /// often. Names only change when displays change, so cache them and refresh
 /// when a GDI device is unknown or the cache is older than 30 s.
 fn cached_friendly_names(raw: &[(HMONITOR, MONITORINFOEXW)]) -> Vec<(String, String)> {
-    use parking_lot::Mutex;
-    use std::time::{Duration, Instant};
-    static CACHE: Mutex<Option<(Instant, Vec<(String, String)>)>> = Mutex::new(None);
-    let mut guard = CACHE.lock();
+    use std::time::Duration;
+    let mut guard = NAME_CACHE.lock();
     if let Some((at, names)) = guard.as_ref() {
         let all_known = raw.iter().all(|(_, info)| {
             let id = from_wide(&info.szDevice);
@@ -108,16 +111,20 @@ fn cached_friendly_names(raw: &[(HMONITOR, MONITORINFOEXW)]) -> Vec<(String, Str
         }
     }
     let names = friendly_names();
-    *guard = Some((Instant::now(), names.clone()));
+    *guard = Some((std::time::Instant::now(), names.clone()));
     names
 }
 
-pub fn monitors() -> Vec<MonitorInfo> {
+fn enum_raw_monitors() -> Vec<(HMONITOR, MONITORINFOEXW)> {
     let mut raw: Vec<(HMONITOR, MONITORINFOEXW)> = Vec::new();
     unsafe {
         let _ = EnumDisplayMonitors(None, None, Some(enum_monitor), LPARAM(&mut raw as *mut _ as isize));
     }
-    let names = cached_friendly_names(&raw);
+    raw
+}
+
+/// Monitor list from one enumeration; `names` are `(GDI device, friendly name)`.
+fn build_monitors(raw: &[(HMONITOR, MONITORINFOEXW)], names: &[(String, String)]) -> Vec<MonitorInfo> {
     let mut out: Vec<MonitorInfo> = raw
         .iter()
         .enumerate()
@@ -156,6 +163,22 @@ pub fn monitors() -> Vec<MonitorInfo> {
         }
     }
     out
+}
+
+pub fn monitors() -> Vec<MonitorInfo> {
+    let raw = enum_raw_monitors();
+    let names = cached_friendly_names(&raw);
+    build_monitors(&raw, &names)
+}
+
+/// Same list as `monitors()` (ids, rects, work areas, scale, primary, order)
+/// without the DisplayConfig name query. Names come from the cache when it
+/// has them, otherwise they are the "Pantalla N" fallback; the cache is never
+/// refreshed here. For callers that only place windows.
+pub fn monitors_geometry() -> Vec<MonitorInfo> {
+    let raw = enum_raw_monitors();
+    let names = NAME_CACHE.lock().as_ref().map(|(_, n)| n.clone()).unwrap_or_default();
+    build_monitors(&raw, &names)
 }
 
 pub fn cursor_pos() -> (i32, i32) {
