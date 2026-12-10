@@ -45,10 +45,10 @@ fn write_item(app: &AppHandle, row: &ClipRow) -> AppResult<&'static str> {
                 .map(PathBuf::from)
                 .filter(|p| p.exists())
                 .ok_or_else(missing)?;
-            let bmp = reader::load_bitmap(&path).map_err(|e| {
+            let (bmp, png) = reader::load_bitmap_and_png(&path).map_err(|e| {
                 AppError::new("decode", "No se pudo leer la imagen.").with_detail(e.to_string())
             })?;
-            platform::clipboard_set_image(&bmp, false).map(|_| "Copiado")
+            platform::clipboard_set_image_with_png(&bmp, png.as_deref(), false).map(|_| "Copiado")
         }
         "video" => {
             let paths: Vec<_> = existing_paths(row)?

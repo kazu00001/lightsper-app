@@ -1078,16 +1078,31 @@ fn dibv5(bmp: &Bitmap) -> Vec<u8> {
 }
 
 pub fn clipboard_set_image(bmp: &Bitmap, transient: bool) -> Result<()> {
+    clipboard_set_image_with_png(bmp, None, transient)
+}
+
+/// Like `clipboard_set_image`; `png` is a ready-made PNG for the registered
+/// "PNG" format. It must render exactly like the opaque PNG the bitmap would
+/// encode to (same pixels, alpha 255, no colour, size, orientation or
+/// animation metadata). With `None` the bitmap is encoded as before.
+pub fn clipboard_set_image_with_png(bmp: &Bitmap, png: Option<&[u8]>, transient: bool) -> Result<()> {
     let dib = dibv5(bmp);
     // Registered "PNG" format too: apps that paste transparency read it
     // instead of the DIB. Failing to encode it must not fail the copy.
-    let png = bmp.encode_png().ok();
+    let encoded;
+    let png = match png {
+        Some(ready) => Some(ready),
+        None => {
+            encoded = bmp.encode_png().ok();
+            encoded.as_deref()
+        }
+    };
     open_clipboard()?;
     let _g = ClipboardGuard;
     unsafe {
         EmptyClipboard()?;
         put_bytes(CF_DIBV5.0 as u32, &dib)?;
-        if let Some(png) = &png {
+        if let Some(png) = png {
             let _ = put_bytes(register_format("PNG"), png);
         }
         if transient {

@@ -268,9 +268,149 @@ pub fn load_bitmap(path: &Path) -> anyhow::Result<Bitmap> {
     Ok(Bitmap::from_rgba(img.width(), img.height(), img.as_raw()))
 }
 
+const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+/// Does `bytes` start with the 8-byte PNG signature?
+fn is_png(bytes: &[u8]) -> bool {
+    bytes.starts_with(&PNG_SIGNATURE)
+}
+
+/// Is every alpha byte of this RGBA buffer 255?
+fn all_opaque(rgba: &[u8]) -> bool {
+    rgba.chunks_exact(4).all(|px| px[3] == 255)
+}
+
+/// Is `bytes` a plain PNG stream: signature, then only IHDR, PLTE, IDAT, IEND
+/// and the text/time chunks, ending exactly at IEND? Chunk CRCs are not checked.
+fn is_plain_png(bytes: &[u8]) -> bool {
+    const ALLOWED: [&[u8; 4]; 8] = [b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tEXt", b"zTXt", b"iTXt", b"tIME"];
+    let mut rest = match bytes.strip_prefix(&PNG_SIGNATURE) {
+        Some(rest) => rest,
+        None => return false,
+    };
+    while rest.len() >= 12 {
+        let len = u32::from_be_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize;
+        let kind = &rest[4..8];
+        if !ALLOWED.iter().any(|a| a.as_slice() == kind) {
+            return false;
+        }
+        // Length, type, data, CRC.
+        let Some(total) = len.checked_add(12).filter(|t| *t <= rest.len()) else {
+            return false;
+        };
+        rest = &rest[total..];
+        if kind == b"IEND" {
+            return rest.is_empty();
+        }
+    }
+    false
+}
+
+/// The stored file bytes, when they can go to the clipboard's "PNG" format as
+/// they are: a plain PNG whose image is fully opaque, so it renders exactly
+/// like the opaque PNG `Bitmap::encode_png` would produce. Anything else is
+/// encoded from the bitmap as before.
+fn reusable_png(bytes: Vec<u8>, rgba: &[u8]) -> Option<Vec<u8>> {
+    (is_png(&bytes) && all_opaque(rgba) && is_plain_png(&bytes)).then_some(bytes)
+}
+
+/// Like `load_bitmap`, but reads the file once and also returns its bytes when
+/// they can be reused for the clipboard's "PNG" format (see `reusable_png`).
+/// The decoder is picked from the file extension, as `image::open` does.
+pub fn load_bitmap_and_png(path: &Path) -> anyhow::Result<(Bitmap, Option<Vec<u8>>)> {
+    let bytes = std::fs::read(path)?;
+    let decoded = image::ImageFormat::from_path(path)
+        .and_then(|format| image::load_from_memory_with_format(&bytes, format));
+    match decoded {
+        Ok(img) => {
+            let img = img.to_rgba8();
+            let png = reusable_png(bytes, img.as_raw());
+            Ok((Bitmap::from_rgba(img.width(), img.height(), img.as_raw()), png))
+        }
+        // Whatever `load_bitmap` does with this file (including its error).
+        Err(_) => Ok((load_bitmap(path)?, None)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_png_signature_counts_as_png() {
+        let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0];
+        assert!(is_png(&png));
+        assert!(is_png(&png[..8]));
+        assert!(!is_png(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, b'J', b'F', b'I', b'F']));
+        assert!(!is_png(&[]));
+        assert!(!is_png(&png[..7]));
+    }
+
+    // Test streams are built by hand from chunk headers: the walker does not
+    // decode, so the CRCs and the IHDR/IDAT payloads are stubs.
+    fn chunk(kind: &[u8; 4], len: u32) -> Vec<u8> {
+        let mut c = len.to_be_bytes().to_vec();
+        c.extend_from_slice(kind);
+        c.extend(std::iter::repeat(0u8).take(len as usize));
+        c.extend_from_slice(&[0, 0, 0, 0]);
+        c
+    }
+
+    fn stream(kinds: &[&[u8; 4]]) -> Vec<u8> {
+        let mut s = PNG_SIGNATURE.to_vec();
+        s.extend(chunk(b"IHDR", 13));
+        for k in kinds {
+            s.extend(chunk(k, 3));
+        }
+        s.extend(chunk(b"IDAT", 4));
+        s.extend(chunk(b"IEND", 0));
+        s
+    }
+
+    const OPAQUE: [u8; 8] = [1, 2, 3, 255, 4, 5, 6, 255];
+
+    #[test]
+    fn a_plain_opaque_png_is_reused() {
+        let png = stream(&[]);
+        assert_eq!(reusable_png(png.clone(), &OPAQUE), Some(png));
+        let with_text = stream(&[b"tEXt", b"zTXt", b"iTXt", b"tIME", b"PLTE"]);
+        assert_eq!(reusable_png(with_text.clone(), &OPAQUE), Some(with_text));
+    }
+
+    #[test]
+    fn a_pixel_with_alpha_below_255_is_not_reused() {
+        assert!(all_opaque(&OPAQUE));
+        let translucent = [1, 2, 3, 255, 4, 5, 6, 254];
+        assert!(!all_opaque(&translucent));
+        assert_eq!(reusable_png(stream(&[]), &translucent), None);
+    }
+
+    #[test]
+    fn chunks_that_change_how_the_file_renders_block_reuse() {
+        for kind in [b"acTL", b"iCCP", b"gAMA", b"pHYs", b"eXIf", b"tRNS", b"sRGB", b"cHRM", b"abCd"] {
+            assert_eq!(reusable_png(stream(&[kind]), &OPAQUE), None, "{}", String::from_utf8_lossy(kind));
+        }
+    }
+
+    #[test]
+    fn a_broken_chunk_stream_is_not_reused() {
+        let ok = stream(&[]);
+        // Truncated in the middle of a chunk, and cut right before IEND.
+        assert_eq!(reusable_png(ok[..ok.len() - 14].to_vec(), &OPAQUE), None);
+        assert_eq!(reusable_png(ok[..ok.len() - 12].to_vec(), &OPAQUE), None);
+        // Bytes after IEND.
+        let mut trailing = ok.clone();
+        trailing.extend_from_slice(&[0]);
+        assert_eq!(reusable_png(trailing, &OPAQUE), None);
+        // Signature only.
+        assert_eq!(reusable_png(PNG_SIGNATURE.to_vec(), &OPAQUE), None);
+    }
+
+    #[test]
+    fn non_png_bytes_are_not_reused() {
+        assert_eq!(reusable_png(vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, 1, 2, 3], &OPAQUE), None);
+        assert_eq!(reusable_png(Vec::new(), &OPAQUE), None);
+    }
 
     fn snap(raw: Raw) -> Snapshot {
         Snapshot {
