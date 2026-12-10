@@ -123,7 +123,9 @@ pub fn protocol_handler(ctx: UriSchemeContext<'_, tauri::Wry>, request: tauri::h
     let app = ctx.app_handle().clone();
     let path = request.uri().path().trim_start_matches('/').to_string();
     let query = request.uri().query().unwrap_or("").to_string();
-    std::thread::spawn(move || {
+    // File reads off the webview thread, on the reused blocking pool: a list
+    // of thumbnails would otherwise start one OS thread per image.
+    tauri::async_runtime::spawn_blocking(move || {
         let (module, rest) = path.split_once('/').unwrap_or((path.as_str(), ""));
         let rest = format!("{rest}{}{query}", if query.is_empty() { "" } else { "?" });
         let res = match module {

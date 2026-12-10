@@ -106,7 +106,23 @@ impl ProgressThrottle {
 }
 
 fn build_updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
-    app.updater_builder().timeout(CHECK_TIMEOUT).build().map_err(|e| e.to_string())
+    let h = app.clone();
+    app.updater_builder()
+        .timeout(CHECK_TIMEOUT)
+        // On Windows the plugin launches the installer and ends the process
+        // with `std::process::exit`, so `RunEvent::Exit` never runs. Do its
+        // work here: stop the replay buffer and wipe its ring (no screen
+        // footage left on disk), keep the last log lines, then the plugin's
+        // own cleanup (this hook replaces it), which removes the tray icon
+        // instead of leaving a dead one next to the clock.
+        .on_before_exit(move || {
+            crate::recording::on_exit(&h);
+            log::info!("update: handing over to the installer");
+            log::logger().flush();
+            h.cleanup_before_exit();
+        })
+        .build()
+        .map_err(|e| e.to_string())
 }
 
 /// One update check that cannot hang: plugin timeout plus a hard cap.
