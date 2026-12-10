@@ -1,6 +1,13 @@
 {
   "releases": [
     {
+      "version": "0.2.1",
+      "date": "2026-12-10",
+      "items": [
+        { "title": "Barra lateral más prolija", "body": "Al contraer o expandir la barra de Configuración, la marca de la sección activa ya no queda suelta ni tapa el contenido.", "art": "settings" }
+      ]
+    },
+    {
       "version": "0.2.0",
       "date": "2026-12-09",
       "items": [
