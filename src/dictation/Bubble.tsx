@@ -1,8 +1,12 @@
-import { Copy, RotateCcw, Settings, X } from "lucide-react";
+import { Check, Copy, RotateCcw, Settings, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { AppError } from "../shared/types";
 import { deliveryNote, errorActions, isUndoDiscard, preview, retryLabel, type DeliveryOutcome } from "./logic";
 
 export type BubblePhase = "done" | "error";
+
+/** How long "Copiar transcripción" confirms with "Copiado". */
+export const COPIED_MS = 1600;
 
 interface Props {
   phase: BubblePhase;
@@ -29,6 +33,16 @@ export function Bubble({ phase, leaving = false, text, delivery, error, details,
   // A discard on purpose reads as a notice (no red), with "Deshacer".
   const tone = isUndoDiscard(error?.code) ? "notice" : phase;
   const alert = phase === "error" && tone !== "notice";
+  // Copying gives no other sign: the chip confirms it for a moment.
+  const [copied, setCopied] = useState(false);
+  const copiedTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
+  const copy = () => {
+    onCopy();
+    setCopied(true);
+    window.clearTimeout(copiedTimer.current);
+    copiedTimer.current = window.setTimeout(() => setCopied(false), COPIED_MS);
+  };
   return (
     <div
       className={`dw-bubble dw-bubble--${tone}`}
@@ -46,8 +60,15 @@ export function Bubble({ phase, leaving = false, text, delivery, error, details,
             <span>{deliveryNote(delivery)}</span>
           </div>
           <div className="dw-bubble__actions">
-            <button type="button" className="dw-chip dw-chip--primary" onClick={onCopy}>
-              <Copy size={14} /> Copiar transcripción
+            {/* Both labels share one cell, so the chip keeps its width when it
+                confirms; only the visible one is read out. */}
+            <button type="button" className="dw-chip dw-chip--primary dw-chip--swap" data-copied={copied} onClick={copy}>
+              <span className="dw-chip__face" aria-hidden={copied}>
+                <Copy size={14} /> Copiar transcripción
+              </span>
+              <span className="dw-chip__face" aria-hidden={!copied}>
+                <Check size={14} /> Copiado
+              </span>
             </button>
             <button type="button" className="dw-x" aria-label="Cerrar" title="Cerrar" onClick={onDismiss}>
               <X size={14} />

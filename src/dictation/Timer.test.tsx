@@ -59,4 +59,11 @@ describe("Timer", () => {
     expect(idle).toBeDefined();
     expect(idle).toBe(ghost(render({ phase: "recording", elapsedMs: 0 })));
   });
+
+  // The face is its own element, keyed on the face, so switching to
+  // "Transcribiendo…" rises the new text in instead of swapping it in place.
+  it("wraps the visible face so a face change enters on its own", () => {
+    expect(render()).toMatch(/<div class="dw-timer" data-phase="recording" data-face="clock"><span class="dw-timer__face"><i class="dw-timer__dot">/);
+    expect(render({ phase: "transcribing", face: "transcribing" })).toMatch(/data-face="transcribing"><span class="dw-timer__face"><span>Transcribiendo…<\/span><\/span>/);
+  });
 });
