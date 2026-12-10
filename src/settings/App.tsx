@@ -2,11 +2,13 @@
 // sections in Preferencias / Aplicación plus the Tu espacio dock, autosave.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { flushSync } from "react-dom";
 import { useSettings } from "../shared/bootstrap";
 import { on } from "../shared/rpc";
 import { useBackgroundAccess } from "./background";
 import { SECTIONS, resolveSection, type SectionId } from "./sections";
+import { readKeyState, settingsKeyAction } from "./keys";
 import { markerToggleFrames } from "./marker";
 import { Sidebar } from "./Sidebar";
 import { Titlebar } from "./Titlebar";
@@ -146,6 +148,19 @@ export function SettingsApp() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [collapsed, toggle]);
+
+  // Esc and Ctrl+W close the window like the titlebar's close button. Capture
+  // phase, so the search box still holds its text when Esc arrives (the box
+  // clears itself on that same key, and then Esc must not also close).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (settingsKeyAction(e, readKeyState(document, e.target instanceof Element ? e.target : null, searchRef.current)) !== "close") return;
+      e.preventDefault();
+      void getCurrentWindow().close().catch(() => {});
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 
   const View = VIEWS[section];
   const title = SECTIONS.find((s) => s.id === section)?.title;

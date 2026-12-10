@@ -691,11 +691,103 @@ pub fn mutate(app: &AppHandle, f: impl FnOnce(&mut Settings)) -> AppResult<Setti
     )
 }
 
+// ---------------------------------------------------------------- backup ----
+
+/// Largest settings file an import will read (a real one is a few KB).
+const MAX_IMPORT_BYTES: u64 = 1024 * 1024;
+
+fn bad_import(message: &str) -> AppError {
+    AppError::new("bad_import", message)
+}
+
+/// Drop every key that looks like a credential, at any depth. Settings never
+/// hold the Groq key (it lives in the OS credential store); this is the
+/// belt-and-braces so a future field can't leak into a shared file.
+pub fn strip_secrets(v: &mut Value) {
+    const NEEDLES: [&str; 5] = ["apikey", "secret", "token", "password", "credential"];
+    match v {
+        Value::Object(m) => {
+            m.retain(|k, _| {
+                let k = k.to_lowercase().replace('_', "");
+                !NEEDLES.iter().any(|n| k.contains(n))
+            });
+            m.values_mut().for_each(strip_secrets);
+        }
+        Value::Array(a) => a.iter_mut().for_each(strip_secrets),
+        _ => {}
+    }
+}
+
+/// The settings as a portable JSON file body, without secrets.
+pub fn export_body(s: &Settings) -> AppResult<String> {
+    let mut v = serde_json::to_value(s).map_err(AppError::internal)?;
+    strip_secrets(&mut v);
+    serde_json::to_string_pretty(&v).map_err(AppError::internal)
+}
+
+/// Validate an imported file through the same parse and normalize path the
+/// settings file uses. State that belongs to this install (the guide having
+/// been completed) is kept, so importing never brings the onboarding back.
+pub fn import_body(body: &str, current: &Settings) -> AppResult<Settings> {
+    let raw: Value = serde_json::from_str(body).map_err(|_| bad_import("El archivo no es una configuración válida: no es un JSON."))?;
+    if !raw.as_object().is_some_and(|o| o.contains_key("version")) {
+        return Err(bad_import("El archivo no tiene el formato de una configuración de Lightsper."));
+    }
+    let mut next = parse(body).map_err(|e| bad_import("La configuración del archivo tiene valores que Lightsper no entiende.").with_detail(e.to_string()))?;
+    next.onboarding_done = current.onboarding_done;
+    Ok(next)
+}
+
+/// Defaults for everything except what belongs to this install: the guide
+/// having been completed and its language.
+pub fn reset_settings(current: &Settings) -> Settings {
+    Settings { onboarding_done: current.onboarding_done, ui_language: current.ui_language.clone(), ..Settings::default() }
+}
+
+/// Swap the whole settings object through the same commit path as an update
+/// (persist, broadcast, so hotkeys, theme and the rest re-apply), then bring
+/// the OS autostart entry in line with the new value.
+fn replace(app: &AppHandle, compute: impl FnOnce(&Settings) -> AppResult<Settings>) -> AppResult<Settings> {
+    let state = app.state::<SettingsState>();
+    let before = get(app).app.autostart;
+    let next = commit(&state, &crate::paths::settings_file(app), compute, |next| {
+        let _ = app.emit(EVENT_CHANGED, next);
+    })?;
+    if next.app.autostart != before {
+        if let Err(e) = crate::apply_autostart(app, next.app.autostart) {
+            log::warn!("settings: could not sync autostart after a restore: {}", e.message);
+        }
+    }
+    Ok(next)
+}
+
+#[derive(Deserialize)]
+struct PathArg {
+    path: std::path::PathBuf,
+}
+
 pub async fn rpc(app: &AppHandle, method: &str, args: Value) -> AppResult<Value> {
     match method {
         "get" => crate::error::ok(get(app)),
         "update" => crate::error::ok(update(app, &args)?),
         "defaults" => crate::error::ok(Settings::default()),
+        "reset" => crate::error::ok(replace(app, |cur| Ok(reset_settings(cur)))?),
+        "export" => {
+            let a: PathArg = crate::error::args(args)?;
+            let body = export_body(&get(app))?;
+            std::fs::write(&a.path, body).map_err(|e| AppError::new("export_failed", "No se pudo guardar el archivo.").with_detail(e.to_string()))?;
+            crate::error::ok(true)
+        }
+        "import" => {
+            let a: PathArg = crate::error::args(args)?;
+            let read_err = |e: std::io::Error| AppError::new("bad_import", "No se pudo leer el archivo.").with_detail(e.to_string());
+            let len = std::fs::metadata(&a.path).map_err(read_err)?.len();
+            if len > MAX_IMPORT_BYTES {
+                return Err(bad_import("El archivo es demasiado grande para ser una configuración de Lightsper."));
+            }
+            let body = std::fs::read_to_string(&a.path).map_err(|_| bad_import("No se pudo leer el archivo. Tiene que ser un JSON de texto."))?;
+            crate::error::ok(replace(app, |cur| import_body(&body, cur))?)
+        }
         _ => Err(AppError::unknown_method("settings", method)),
     }
 }
@@ -706,6 +798,79 @@ pub async fn rpc(app: &AppHandle, method: &str, args: Value) -> AppResult<Value>
 mod tests {
     use super::*;
     use serde_json::json;
+
+    // ---- backup: reset / export / import ----
+
+    #[test]
+    fn export_is_valid_settings_json_without_secrets() {
+        let mut s = Settings::default();
+        s.transcription.engine = "local".into();
+        let body = export_body(&s).unwrap();
+        let v: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(v["transcription"]["engine"], "local");
+        // Keys only: values such as the password-manager app list are data.
+        fn keys(v: &Value, out: &mut Vec<String>) {
+            match v {
+                Value::Object(m) => m.iter().for_each(|(k, v)| (out.push(k.to_lowercase()), keys(v, out)).1),
+                Value::Array(a) => a.iter().for_each(|v| keys(v, out)),
+                _ => {}
+            }
+        }
+        let mut all = Vec::new();
+        keys(&v, &mut all);
+        for banned in ["apikey", "secret", "password", "token"] {
+            assert!(!all.iter().any(|k| k.contains(banned)), "export has a {banned} key");
+        }
+        assert!(!body.contains("gsk_"));
+        // The file round-trips through the normal parser.
+        assert_eq!(parse(&body).unwrap(), s);
+    }
+
+    #[test]
+    fn strip_secrets_removes_secret_looking_keys_at_any_depth() {
+        let mut v = json!({"a": {"groqApiKey": "gsk_x", "token": "t", "ok": 1}, "password": "p", "list": [{"clientSecret": "s", "keep": true}]});
+        strip_secrets(&mut v);
+        assert_eq!(v, json!({"a": {"ok": 1}, "list": [{"keep": true}]}));
+    }
+
+    #[test]
+    fn import_rejects_files_that_are_not_settings_with_a_spanish_message() {
+        let cur = Settings::default();
+        for bad in ["", "not json", "[1,2]", "42", "{}", r#"{"hello":"world"}"#] {
+            let e = import_body(bad, &cur).unwrap_err();
+            assert_eq!(e.code, "bad_import", "{bad}");
+            assert!(e.message.contains("configuración"), "{}", e.message);
+        }
+        let e = import_body(r#"{"version":2,"transcription":{"engine":5}}"#, &cur).unwrap_err();
+        assert_eq!(e.code, "bad_import");
+    }
+
+    #[test]
+    fn import_normalizes_values_and_keeps_this_install_state() {
+        let mut cur = Settings::default();
+        cur.onboarding_done = true;
+        let body = r#"{"version":2,"onboardingDone":false,"appearance":{"theme":"neon","folderScale":4.0},"transcription":{"engine":"local"},"groqApiKey":"gsk_leak"}"#;
+        let s = import_body(body, &cur).unwrap();
+        assert_eq!(s.appearance.theme, "plum");
+        assert_eq!(s.appearance.folder_scale, 1.25);
+        assert_eq!(s.transcription.engine, "local");
+        assert!(s.onboarding_done, "importing must not bring the guide back");
+        assert_eq!(s.version, SETTINGS_VERSION);
+    }
+
+    #[test]
+    fn reset_restores_defaults_but_keeps_onboarding_and_language() {
+        let mut cur = Settings::default();
+        cur.onboarding_done = true;
+        cur.ui_language = "en".into();
+        cur.appearance.theme = "slate".into();
+        cur.transcription.engine = "local".into();
+        let s = reset_settings(&cur);
+        assert_eq!(s.appearance.theme, Settings::default().appearance.theme);
+        assert_eq!(s.transcription.engine, "groq");
+        assert!(s.onboarding_done);
+        assert_eq!(s.ui_language, "en");
+    }
 
     #[test]
     fn video_transcript_is_attached_by_default() {
