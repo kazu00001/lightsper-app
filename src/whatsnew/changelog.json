@@ -1,6 +1,17 @@
 {
   "releases": [
     {
+      "version": "0.3.0",
+      "date": "2026-12-10",
+      "items": [
+        { "title": "Botones y animaciones nuevos", "body": "Rediseñamos los botones y pulimos cada ventana. El menú de la bandeja y el panel del portapapeles ahora aparecen con una animación suave.", "art": "logo" },
+        { "title": "Modo claro opcional", "body": "En Apariencia elegí Oscuro, Claro o Como Windows. Oscuro sigue siendo el de siempre. Lightsper también respeta el alto contraste de Windows.", "art": "settings" },
+        { "title": "Copia de tu configuración", "body": "En Aplicación podés exportar, importar o restablecer la configuración. Tu historial y tu clave de Groq no se tocan, y la copia nunca incluye datos secretos.", "art": "shelf" },
+        { "title": "Ayuda más a mano", "body": "Diagnóstico muestra tu versión y te deja copiar la información para soporte. Si Lightsper se cierra de golpe, te avisa al volver a abrirlo.", "art": "startup" },
+        { "title": "Instalador en español", "body": "El instalador ahora está en español y, al desinstalar, también se borra el inicio con Windows. Además, Esc y Ctrl + W cierran Configuración.", "art": "update" }
+      ]
+    },
+    {
       "version": "0.2.1",
       "date": "2026-12-10",
       "items": [
