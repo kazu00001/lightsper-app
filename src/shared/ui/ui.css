@@ -242,7 +242,7 @@
 }
 .ct-icon-btn.is-active {
   background: var(--well);
-  color: var(--accent);
+  color: var(--accent-text);
   box-shadow: var(--well-shadow);
 }
 .ct-icon-btn.is-danger:hover {
@@ -359,7 +359,7 @@
   cursor: default;
 }
 .ct-select select option {
-  background: #362e28;
+  background: var(--popup);
   color: var(--text);
 }
 .ct-select__chev {
@@ -448,11 +448,11 @@
   .ct-select select option::checkmark {
     order: 1;
     margin-left: auto;
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .ct-select:has(select:open) .ct-select__chev {
     transform: rotate(180deg);
-    color: var(--accent);
+    color: var(--accent-text);
   }
 }
 
@@ -507,7 +507,7 @@
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.09), 0 1px 0 var(--key-drop);
 }
 .ct-seg button.is-on svg {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .ct-seg.has-thumb button.is-on {
   background: transparent;
@@ -867,5 +867,180 @@
   }
   .ct-toggle.is-on:active:not(:disabled) .ct-toggle__knob {
     transform: translateX(16px);
+  }
+}
+
+/* S11: Windows high contrast. Hierarchy comes from border weight and system
+   colors (the palette ignores shadows and tints): primary is a Highlight
+   key, secondary and danger are outlined, ghost is bare until hovered,
+   selected and on states fill with Highlight, disabled reads as GrayText. */
+@media (forced-colors: active) {
+  .ct-btn,
+  .ct-icon-btn {
+    border-color: ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+  .ct-btn::before {
+    display: none;
+  }
+  .ct-btn--primary {
+    border-width: 2px;
+    background: Highlight;
+    color: HighlightText;
+    border-color: HighlightText;
+    outline: 1px solid Highlight;
+  }
+  .ct-btn--ghost,
+  .ct-icon-btn {
+    border-color: transparent;
+    background: transparent;
+  }
+  .ct-btn:hover:not(:disabled),
+  .ct-icon-btn:hover:not(:disabled) {
+    border-color: Highlight;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+  .ct-btn--primary:hover:not(:disabled) {
+    background: Highlight;
+    color: HighlightText;
+    border-color: HighlightText;
+  }
+  .ct-icon-btn.is-active,
+  .ct-icon-btn[aria-pressed="true"] {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .ct-btn:disabled,
+  .ct-icon-btn:disabled {
+    border-color: GrayText;
+    color: GrayText;
+    opacity: 1;
+  }
+  .ct-btn svg,
+  .ct-icon-btn svg {
+    color: inherit;
+  }
+
+  .ct-toggle {
+    border: 2px solid ButtonText;
+    background: Canvas;
+    box-shadow: none;
+  }
+  .ct-toggle__knob {
+    background: ButtonText;
+    box-shadow: none;
+  }
+  .ct-toggle__knob::after {
+    display: none;
+  }
+  .ct-toggle.is-on {
+    background: Highlight;
+    border-color: Highlight;
+  }
+  .ct-toggle.is-on .ct-toggle__knob {
+    background: HighlightText;
+  }
+  .ct-toggle:disabled {
+    border-color: GrayText;
+    opacity: 1;
+  }
+  .ct-toggle:disabled .ct-toggle__knob {
+    background: GrayText;
+  }
+
+  .ct-select select,
+  .ct-field-input,
+  .ct-seg {
+    border: 1px solid ButtonText;
+    background: Field;
+    color: FieldText;
+    box-shadow: none;
+  }
+  .ct-field-input input {
+    color: FieldText;
+  }
+  .ct-field-input input::placeholder {
+    color: GrayText;
+  }
+  .ct-select select:hover:not(:disabled),
+  .ct-field-input:hover:not(:focus-within) {
+    border-color: Highlight;
+    background: Field;
+  }
+  .ct-field-input:focus-within {
+    border-color: Highlight;
+    outline: 2px solid Highlight;
+    box-shadow: none;
+  }
+  .ct-field-input.is-invalid {
+    border: 2px solid Mark;
+  }
+  .ct-select select:disabled,
+  .ct-field-input:has(input:disabled) {
+    border-color: GrayText;
+    color: GrayText;
+    opacity: 1;
+  }
+  .ct-select select option:checked,
+  .ct-select select option::checkmark {
+    color: HighlightText;
+  }
+
+  .ct-seg button {
+    color: ButtonText;
+  }
+  .ct-seg button.is-on,
+  .ct-seg.has-thumb button.is-on {
+    color: HighlightText;
+  }
+  .ct-seg button.is-on {
+    background: Highlight;
+    box-shadow: none;
+  }
+  .ct-seg.has-thumb button.is-on {
+    background: transparent;
+  }
+  .ct-seg__thumb {
+    background: Highlight;
+    box-shadow: none;
+  }
+  .ct-seg button.is-on svg {
+    color: HighlightText;
+  }
+
+  .ct-slider input {
+    background: linear-gradient(to right, Highlight var(--pct), Canvas var(--pct));
+    border: 1px solid ButtonText;
+    box-shadow: none;
+  }
+  .ct-slider input::-webkit-slider-thumb {
+    background: ButtonText;
+    border: 2px solid Canvas;
+    box-shadow: none;
+    forced-color-adjust: none;
+  }
+  .ct-slider input:focus-visible::-webkit-slider-thumb {
+    background: Highlight;
+    box-shadow: none;
+  }
+  .ct-slider input:disabled {
+    opacity: 1;
+    border-color: GrayText;
+  }
+
+  .ct-status,
+  .ct-keycaps kbd {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+  }
+  .ct-row {
+    border-bottom-color: GrayText;
   }
 }

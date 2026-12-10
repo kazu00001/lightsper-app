@@ -207,7 +207,7 @@
   border: 1px solid var(--key-border);
   background: var(--key);
   box-shadow: var(--key-shadow);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .ob-head__icon svg {
   filter: drop-shadow(0 0 6px rgba(255, 181, 71, 0.5));
@@ -290,7 +290,7 @@
   transition: color var(--dur) var(--ease-out);
 }
 .ob-engine.is-on strong svg {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .ob-engine span {
   color: var(--text-2);
@@ -493,7 +493,7 @@
 }
 .ob-privacy svg {
   flex: none;
-  color: var(--accent);
+  color: var(--accent-text);
   filter: drop-shadow(0 0 6px rgba(255, 181, 71, 0.45));
 }
 

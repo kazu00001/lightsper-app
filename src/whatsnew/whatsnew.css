@@ -117,7 +117,7 @@
   color: var(--text-3);
 }
 .wn-accent {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .wn-ok {
   color: var(--st-ready);
@@ -332,7 +332,7 @@
   place-content: center;
   border: 1px dashed var(--accent);
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .wn-deck {
@@ -589,5 +589,15 @@
   .wn-overlay .wn-card,
   .wn-caret {
     animation: none;
+  }
+}
+
+/* S11: Windows high contrast. */
+@media (forced-colors: active) {
+  .wn-overlay .wn-card {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+    box-shadow: none;
   }
 }

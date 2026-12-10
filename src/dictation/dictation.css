@@ -30,8 +30,8 @@
   transform-origin: 50% 100%;
   /* Latency: the folder's entrance is compositor-only and done in 160 ms. */
   transition:
-    opacity 140ms var(--ease-out),
-    transform 160ms var(--ease-out);
+    opacity var(--dur-exit) var(--ease-out),
+    transform var(--dur-enter) var(--ease-out);
 }
 /* Leaving is quicker than arriving (the motion vocabulary's exit). */
 .dw[data-phase="idle"] .dw-stage {
@@ -106,8 +106,8 @@
     0 4px 8px rgba(12, 7, 3, 0.3);
   opacity: 0;
   transition:
-    transform 200ms var(--ease-out),
-    opacity 120ms var(--ease-out);
+    transform var(--dur-enter) var(--ease-out),
+    opacity var(--dur-release) var(--ease-out);
 }
 .dw[data-pos="right"] .dw-ctl__goo {
   transform-origin: 0 50%;
@@ -155,21 +155,21 @@
      The entry stagger lives on the open state (a delay comes from the style
      being transitioned to), so the keys leave at once, before their panel. */
   transition:
-    transform 180ms var(--ease-out),
-    opacity 140ms var(--ease-out),
-    translate 120ms var(--ease-out),
-    box-shadow 120ms var(--ease-out),
-    border-color 120ms var(--ease-out),
-    color 120ms var(--ease-out);
+    transform var(--dur-enter) var(--ease-out),
+    opacity var(--dur-exit) var(--ease-out),
+    translate var(--dur-release) var(--ease-out),
+    box-shadow var(--dur-release) var(--ease-out),
+    border-color var(--dur-release) var(--ease-out),
+    color var(--dur-release) var(--ease-out);
 }
-/* Entry stagger: 30 ms apart after the panel starts stretching. */
+/* Entry stagger: --stagger apart after the panel starts stretching. */
 .dw-ctl[data-open="true"] .dw-ctl__btn {
   opacity: 1;
   transform: none;
-  transition-delay: calc(var(--i) * 30ms + 50ms), calc(var(--i) * 30ms + 50ms), 0ms, 0ms, 0ms, 0ms;
+  transition-delay: calc(var(--i) * var(--stagger) + 50ms), calc(var(--i) * var(--stagger) + 50ms), 0ms, 0ms, 0ms, 0ms;
 }
 .dw-ctl:not([data-open="true"]) .dw-ctl__btn {
-  transition-duration: var(--dur-exit), var(--dur-exit), 120ms, 120ms, 120ms, 120ms;
+  transition-duration: var(--dur-exit), var(--dur-exit), var(--dur-release), var(--dur-release), var(--dur-release), var(--dur-release);
 }
 /* Hover lifts 1 px and the hard drop grows to match (as in the shared kit),
    so the key still sits on the panel instead of floating. */
@@ -182,7 +182,7 @@
 .dw-ctl__btn:active {
   translate: 0 2px;
   box-shadow: var(--key-shadow-pressed);
-  transition-duration: 180ms, 140ms, 60ms, 60ms, 120ms, 120ms;
+  transition-duration: var(--dur-enter), var(--dur-enter), var(--dur-press), var(--dur-press), var(--dur-release), var(--dur-release);
 }
 /* A latched key (muted) stays sunk in its well under the pointer, and still
    dips a pixel when pressed, so unmuting answers the click. */
@@ -273,14 +273,14 @@
     0 2px 4px rgba(12, 7, 3, 0.35);
   white-space: nowrap;
   transition:
-    opacity 140ms var(--ease-out),
+    opacity var(--dur-exit) var(--ease-out),
     color var(--dur) var(--ease-out);
 }
 .dw-timer__face {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  animation: dw-rise 180ms var(--ease-out) backwards;
+  animation: dw-rise var(--dur-enter) var(--ease-out) backwards;
 }
 .dw-timer--ghost .dw-timer__face {
   animation: none;
@@ -328,7 +328,7 @@
   line-height: 1;
   letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
-  color: var(--accent);
+  color: var(--accent-text);
   text-shadow: 0 0 10px rgba(255, 181, 71, 0.35);
   transition:
     color var(--dur) var(--ease-out),
@@ -354,11 +354,11 @@
   max-width: 120px;
   overflow: hidden;
   transition:
-    max-width 220ms var(--ease-out),
-    padding 220ms var(--ease-out),
-    margin 220ms var(--ease-out),
-    opacity 160ms var(--ease-out),
-    transform 220ms var(--ease-out);
+    max-width var(--dur-enter) var(--ease-out),
+    padding var(--dur-enter) var(--ease-out),
+    margin var(--dur-enter) var(--ease-out),
+    opacity var(--dur-enter) var(--ease-out),
+    transform var(--dur-enter) var(--ease-out);
 }
 /* Off: collapsed to nothing (the negative margin cancels the flex gap), so the
    pill slides open and closed instead of jumping. */
@@ -388,7 +388,7 @@
     0 5px 10px rgba(12, 7, 3, 0.3);
   /* Latency: compositor-only entrance, done in 160 ms. */
   transform-origin: 50% 100%;
-  animation: dw-in 160ms var(--ease-out) backwards;
+  animation: dw-in var(--dur-enter) var(--ease-out) backwards;
 }
 /* Back to idle: the bubble fades down with the folder instead of blinking
    away (App removes it after the exit, before Rust hides the window). */
@@ -427,7 +427,7 @@
   font-size: var(--fs-s);
   line-height: 1.35;
   text-wrap: pretty;
-  transition: color 120ms var(--ease-out);
+  transition: color var(--dur-release) var(--ease-out);
 }
 .dw-bubble__text--btn {
   padding: 0;
@@ -453,7 +453,7 @@
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
   white-space: pre-wrap;
   user-select: text;
-  animation: dw-in 160ms var(--ease-out) backwards;
+  animation: dw-in var(--dur-enter) var(--ease-out) backwards;
 }
 /* Chips never wrap their label; when Reintentar + Configuración do not fit
    the 256 px bubble, the row wraps instead. */
@@ -479,9 +479,9 @@
   box-shadow:
     var(--key-rest);
   transition:
-    transform 120ms var(--ease-out),
-    box-shadow 120ms var(--ease-out),
-    color 120ms var(--ease-out);
+    transform var(--dur-release) var(--ease-out),
+    box-shadow var(--dur-release) var(--ease-out),
+    color var(--dur-release) var(--ease-out);
 }
 .dw-chip:hover {
   background: var(--key-hover);
@@ -492,7 +492,7 @@
 .dw-chip:active {
   transform: translateY(2px);
   box-shadow: var(--key-shadow-pressed);
-  transition-duration: 60ms;
+  transition-duration: var(--dur-press);
 }
 /* Primary: the lit amber key. */
 .dw-chip--primary {
@@ -549,9 +549,9 @@
   background: transparent;
   color: var(--text-3);
   transition:
-    background-color 120ms var(--ease-out),
-    color 120ms var(--ease-out),
-    transform 120ms var(--ease-out);
+    background-color var(--dur-release) var(--ease-out),
+    color var(--dur-release) var(--ease-out),
+    transform var(--dur-release) var(--ease-out);
 }
 .dw-x:hover {
   background: var(--raised);
@@ -561,7 +561,7 @@
   background: var(--well);
   box-shadow: var(--well-shadow);
   transform: translateY(1px);
-  transition-duration: 60ms;
+  transition-duration: var(--dur-press);
 }
 .dw-x--s {
   width: 20px;

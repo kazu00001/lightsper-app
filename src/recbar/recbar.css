@@ -78,7 +78,7 @@
 }
 .rb__lamp.is-shown {
   visibility: visible;
-  animation: rb-fade 140ms var(--ease-out) backwards;
+  animation: rb-fade var(--dur-enter) var(--ease-out) backwards;
 }
 /* A deeper red than --danger, so the white "¿Descartar?" stays legible
    (about 4.9:1). */
@@ -153,10 +153,10 @@
   /* Keys: hover lifts 1 px and brightens, press dips 2 px with the drop
      shadow gone, release returns in 120 ms. */
   transition:
-    background-color 120ms var(--ease-out),
-    color 120ms var(--ease-out),
-    transform 120ms var(--ease-out),
-    box-shadow 120ms var(--ease-out);
+    background-color var(--dur-release) var(--ease-out),
+    color var(--dur-release) var(--ease-out),
+    transform var(--dur-release) var(--ease-out),
+    box-shadow var(--dur-release) var(--ease-out);
 }
 .rb .ct-icon-btn--m:hover:not(:disabled) {
   background: var(--key-hover);
@@ -165,11 +165,11 @@
 .rb .ct-icon-btn--m:active:not(:disabled) {
   transform: translateY(2px);
   box-shadow: var(--key-shadow-pressed);
-  transition-duration: 60ms;
+  transition-duration: var(--dur-press);
 }
 .rb .ct-icon-btn--m.is-active {
   background: var(--well);
-  color: var(--accent);
+  color: var(--accent-text);
   box-shadow: var(--well-shadow);
 }
 /* A latched key (draw mode) stays sunk in its well under the pointer. */
@@ -213,7 +213,7 @@
   font-size: 14px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 #5e1810;
   /* Small key: a brightness filter is cheap here. */
-  transition: filter 120ms var(--ease-out), transform 120ms var(--ease-out), box-shadow 120ms var(--ease-out),
+  transition: filter var(--dur-release) var(--ease-out), transform var(--dur-release) var(--ease-out), box-shadow var(--dur-release) var(--ease-out),
     opacity var(--dur) var(--ease-out);
 }
 
@@ -225,7 +225,7 @@
 .rb__stop:active:not(:disabled) {
   transform: translateY(2px);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 0 0 #5e1810;
-  transition-duration: 60ms;
+  transition-duration: var(--dur-press);
 }
 
 .rb__stop:disabled {
@@ -259,7 +259,7 @@
   background: transparent;
   color: var(--text-2);
   cursor: pointer;
-  animation: rb-in 140ms var(--ease-out) backwards;
+  animation: rb-in var(--dur-enter) var(--ease-out) backwards;
   transition:
     background-color var(--dur-release) var(--ease-out),
     color var(--dur-release) var(--ease-out),
@@ -305,7 +305,7 @@
     inset 0 1px 0 rgba(255, 236, 214, 0.09),
     0 1px 0 var(--key-drop);
   pointer-events: none;
-  animation: rb-fade 140ms var(--ease-out) backwards;
+  animation: rb-fade var(--dur-enter) var(--ease-out) backwards;
   transition: transform var(--dur) var(--ease-out);
 }
 .rb__tool:focus-visible {
@@ -319,21 +319,21 @@
   gap: 6px;
   padding: 0 2px;
 }
-/* Pen colors stagger in (25 ms apart) when draw mode opens. */
+/* Pen colors stagger in (--stagger apart) when draw mode opens. */
 .rb__pens > * {
-  animation: rb-in 140ms var(--ease-out) backwards;
+  animation: rb-in var(--dur-enter) var(--ease-out) backwards;
 }
 .rb__pens > :nth-child(2) {
-  animation-delay: 25ms;
+  animation-delay: var(--stagger);
 }
 .rb__pens > :nth-child(3) {
-  animation-delay: 50ms;
+  animation-delay: calc(2 * var(--stagger));
 }
 .rb__pens > :nth-child(4) {
-  animation-delay: 75ms;
+  animation-delay: calc(3 * var(--stagger));
 }
 .rb__pens > :nth-child(5) {
-  animation-delay: 100ms;
+  animation-delay: calc(4 * var(--stagger));
 }
 
 .rb__pen {
@@ -343,14 +343,14 @@
   border-radius: 50%;
   border: 2px solid transparent;
   box-shadow: 0 0 0 1px var(--key-border);
-  transition: transform 120ms var(--ease-out), box-shadow 120ms var(--ease-out), border-color 120ms var(--ease-out);
+  transition: transform var(--dur-release) var(--ease-out), box-shadow var(--dur-release) var(--ease-out), border-color var(--dur-release) var(--ease-out);
 }
 .rb__pen:hover:not(.is-on) {
   transform: scale(1.08);
 }
 .rb__pen:active {
   transform: scale(0.94);
-  transition-duration: 60ms;
+  transition-duration: var(--dur-press);
 }
 
 .rb__pen.is-on {

@@ -131,7 +131,7 @@ body,
 }
 
 .tray-big.is-lit .tray-big__icon {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .tray-big--video.is-lit .tray-big__icon {
@@ -205,11 +205,11 @@ body,
 }
 .tray-row--update {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 .tray-row--update .tray-row__icon {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .tray-row--update.is-active {
   background: color-mix(in srgb, var(--accent) 24%, transparent);
@@ -248,7 +248,7 @@ body,
 }
 .tray-row--paused .tray-row__icon,
 .tray-row--paused .tray-row__aside {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 /* Raw amber is ~1.5:1 on the light (bright custom background) panel; the
    dark-ink --focus is the amber tuned for that ground. */
@@ -300,5 +300,46 @@ body,
 @keyframes tray-fade {
   from {
     opacity: 0;
+  }
+}
+
+/* S11: Windows high contrast. The pointed row and big key are Highlight
+   fills with HighlightText; the menu is outlined, not shadowed. */
+@media (forced-colors: active) {
+  .tray {
+    background: Canvas;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+  .tray-row,
+  .tray-big {
+    color: ButtonText;
+    forced-color-adjust: auto;
+  }
+  .tray-big {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    box-shadow: none;
+  }
+  .tray-row.is-active,
+  .tray-big.is-active {
+    background: Highlight;
+    color: HighlightText;
+    border-color: HighlightText;
+    box-shadow: none;
+  }
+  .tray-row.is-active :is(.tray-row__icon, .tray-row__aside, .tray-row__label),
+  .tray-row--danger.is-active .tray-row__icon,
+  .tray-row--paused.is-active .tray-row__icon,
+  .tray-row--paused.is-active .tray-row__aside {
+    color: HighlightText;
+  }
+  .tray-row[aria-disabled="true"],
+  .tray-big[aria-disabled="true"] {
+    color: GrayText;
+    opacity: 1;
+  }
+  .tray__sep {
+    background: CanvasText;
   }
 }

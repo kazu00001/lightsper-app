@@ -338,7 +338,7 @@ body {
   background: transparent;
 }
 .nav-item.is-active .nav-item__icon {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .is-collapsed .nav-item.is-active {
@@ -427,7 +427,7 @@ body {
   border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--key-border));
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 16%, var(--raised)), color-mix(in srgb, var(--accent) 8%, var(--surface-2)));
   box-shadow: var(--key-rest), 0 0 16px rgba(255, 181, 71, 0.12);
-  color: var(--accent);
+  color: var(--accent-text);
   text-align: left;
   transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), border-color var(--dur-fast);
 }
@@ -512,7 +512,7 @@ body {
   transform: translateY(1px);
 }
 .dock-key.is-active {
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--key);
   border-color: var(--key-border);
   box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.08), 0 1px 0 var(--key-drop);
@@ -753,7 +753,7 @@ body {
   font-weight: 600;
 }
 .accent-text {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 .danger-text {
@@ -818,7 +818,7 @@ body {
   font-size: var(--fs-s);
 }
 .loading-row svg {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .notice {
@@ -854,7 +854,7 @@ body {
   margin: -4px 0;
 }
 .notice--info .notice__icon {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .notice--warn {
   border-color: color-mix(in srgb, var(--st-paused) 40%, transparent);
@@ -1248,7 +1248,7 @@ body {
   cursor: not-allowed;
 }
 .hotkey__prompt {
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--fs-s);
   font-weight: 600;
   white-space: nowrap;
@@ -1307,7 +1307,7 @@ body {
 }
 .groq-key__masked > svg {
   flex: none;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 /* The stored key reads like a label plate in a well. */
 .groq-key__masked code {
@@ -1495,7 +1495,7 @@ body {
 }
 .model-card.is-on strong,
 .sound-card.is-on .sound-card__pick strong {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .model-card {
@@ -1848,12 +1848,12 @@ body {
   box-shadow: var(--glow-green);
 }
 .stepper li.is-current {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 .stepper li.is-current span {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
   box-shadow: var(--well-shadow), 0 0 10px rgba(255, 181, 71, 0.35);
 }
 .notes {
@@ -2108,5 +2108,77 @@ body {
   from {
     opacity: 0;
     translate: var(--tip-from, 0 0);
+  }
+}
+
+/* S11: Windows high contrast. The active tab and the chosen cards are
+   Highlight fills with HighlightText; the tab's curved corners are dropped. */
+@media (forced-colors: active) {
+  .sidebar,
+  .sidebar__bg {
+    background: Canvas;
+    border-right: 1px solid CanvasText;
+  }
+  .sidebar__marker {
+    background: Highlight;
+    border-radius: 0;
+  }
+  .sidebar__marker::before,
+  .sidebar__marker::after {
+    display: none;
+  }
+  .nav-item {
+    color: CanvasText;
+  }
+  .nav-item.is-active,
+  .nav-item.is-active .nav-item__icon,
+  .nav-item.is-active > :is(.nav-item__icon, .nav-item__label) {
+    color: HighlightText;
+  }
+  .nav-item:focus-visible {
+    outline-color: CanvasText;
+  }
+  .dock-key {
+    border-color: transparent;
+    color: ButtonText;
+  }
+  .dock-key:hover {
+    border-color: Highlight;
+  }
+  .dock-key.is-active {
+    background: Highlight;
+    color: HighlightText;
+    border-color: HighlightText;
+  }
+  .model-card,
+  .sound-card,
+  .hotkey__field,
+  .swatch {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+  .model-card:hover,
+  .sound-card:hover,
+  .hotkey__field:hover:not(.is-editing):not(.is-locked) {
+    border-color: Highlight;
+    background: ButtonFace;
+  }
+  .model-card.is-on,
+  .sound-card.is-on {
+    border: 3px solid Highlight;
+  }
+  .model-card.is-on strong,
+  .sound-card.is-on .sound-card__pick strong {
+    color: ButtonText;
+  }
+  .swatch[aria-checked="true"] {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+  .hotkey__field.is-editing {
+    border: 2px solid Highlight;
   }
 }

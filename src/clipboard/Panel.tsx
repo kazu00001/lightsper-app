@@ -4,6 +4,7 @@ import { app as appApi, clipboard } from "../shared/api";
 import { useSettings } from "../shared/bootstrap";
 import { on } from "../shared/rpc";
 import { Button, IconButton } from "../shared/ui";
+import { popupClass, usePopupMotion } from "../shared/ui/popupMotion";
 import { clipInternal, EV_CHANGED, listRows } from "./api";
 import { inkFor } from "./display";
 import { IconClose, IconEyeOff, IconGear, IconSearch, IconShelf } from "./icons";
@@ -55,22 +56,13 @@ function errorText(e: unknown): string {
 
 const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
 
-/** Entrance on every open: compositor-only (opacity + transform/translate)
- *  and done within 160 ms. The chrome settles first; the first rows that
- *  are on screen (at most 6) follow with a short stagger. Rows animate the
+/** The rows that are on screen (at most 6) follow the chrome's entrance
+ *  (usePopupMotion + panel.css) with a short stagger. Rows animate the
  *  individual `translate` property so their inline virtualization
- *  transform is untouched. Content starts partly visible: the open is
- *  never delayed, only finished. Reduced motion: a plain opacity fade. */
-function playEntrance(panel: HTMLElement | null, list: HTMLElement | null) {
-  if (!panel || typeof panel.animate !== "function") return;
-  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-  for (const el of Array.from(panel.querySelectorAll<HTMLElement>(":scope > .cb-head, :scope > .cb-filters, :scope > .cb-banner, :scope > .cb-foot"))) {
-    el.animate(
-      reduced ? [{ opacity: 0.6 }, { opacity: 1 }] : [{ opacity: 0.5, transform: "translateY(-3px)" }, { opacity: 1, transform: "none" }],
-      { duration: 120, easing: EASE_OUT },
-    );
-  }
-  if (!list || reduced) return;
+ *  transform is untouched. Reduced motion: no stagger at all. */
+function playEntrance(list: HTMLElement | null) {
+  if (!list || typeof list.animate !== "function") return;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
   // Opening resets the list to the top, so the rendered rows (in index
   // order, overscan starts at 0) begin with the ones on screen.
   const rows = Array.from(list.querySelectorAll<HTMLElement>(".cb-row, .cb-empty")).slice(0, 6);
@@ -100,6 +92,7 @@ export function Panel() {
   const [error, setError] = useState<string | null>(null);
   const [fullTexts, setFullTexts] = useState<Record<string, string>>({});
 
+  const motion = usePopupMotion();
   const panelRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -226,11 +219,12 @@ export function Panel() {
       .listen("popup:opened", () => {
         reset();
         setNow(Date.now());
+        motion.open();
         inputRef.current?.focus();
         // React has committed the reset by the next frame; start the
         // entrance there so it lands on that same frame's paint.
         requestAnimationFrame(() => {
-          playEntrance(panelRef.current, listRef.current);
+          playEntrance(listRef.current);
           requestAnimationFrame(() => void clipInternal.panelPainted().catch(() => {}));
         });
       })
@@ -240,6 +234,7 @@ export function Panel() {
       dead = true;
       un?.();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reset]);
 
   // The panel hides on blur: leave it ready for the next open.
@@ -436,7 +431,7 @@ export function Panel() {
         e.preventDefault();
         if (armed) setArmed(null);
         else if (typed) setQuery("");
-        else void clipboard.hidePanel();
+        else motion.leave(() => void clipboard.hidePanel());
         break;
       }
     }
@@ -483,7 +478,7 @@ export function Panel() {
   }
 
   return (
-    <div ref={panelRef} className={`cb-panel ${ink ? `ink-${ink}` : ""}`} style={style}>
+    <div ref={panelRef} className={`cb-panel ${ink ? `ink-${ink}` : ""} ${popupClass(motion.phase)}`.trim()} style={style}>
       <header className="cb-head">
         <label className="cb-search">
           <IconSearch />

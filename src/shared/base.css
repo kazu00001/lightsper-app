@@ -101,3 +101,32 @@ img {
   clip: rect(0, 0, 0, 0);
   border: 0;
 }
+
+/* S11: Windows high contrast. The system palette replaces ours, so nothing
+   may rely on shadows, gradients or tints to be seen: borders, outlines and
+   system colors carry every state. */
+@media (forced-colors: active) {
+  :root {
+    --focus: Highlight;
+    --accent-text: LinkText;
+    --line: CanvasText;
+    --line-strong: CanvasText;
+    --panel-border: CanvasText;
+    --key-border: ButtonText;
+    --text-2: CanvasText;
+    --text-3: GrayText;
+  }
+  :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: Highlight;
+    color: HighlightText;
+  }
+  /* Gradients and glows are dropped; the system canvas paints the ground. */
+  body {
+    background: Canvas;
+    color: CanvasText;
+  }
+}

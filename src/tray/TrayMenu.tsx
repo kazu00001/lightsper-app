@@ -23,6 +23,7 @@ import { useSettings } from "../shared/bootstrap";
 import { on, onSelf, type RpcError } from "../shared/rpc";
 import type { AppStatus, UpdateState } from "../shared/types";
 import { CinemaCamera, Keycaps, Logo, Spinner, StatusPill } from "../shared/ui";
+import { popupClass, usePopupMotion } from "../shared/ui/popupMotion";
 import { useBackgroundAccess } from "../settings/background";
 import { EVENT_HOTKEYS_PAUSED, trayExtras } from "./extrasApi";
 import { keyToNav, moveFocus } from "./menuNav";
@@ -62,6 +63,7 @@ export function TrayMenu() {
   const noteTimer = useRef(0);
   const lastHeight = useRef(0);
   const reportHeight = useRef<(() => void) | null>(null);
+  const motion = usePopupMotion();
 
   // Prewarm: fetch once while hidden, then stay live through events.
   useEffect(() => {
@@ -83,13 +85,7 @@ export function TrayMenu() {
         lastHeight.current = 0;
         reportHeight.current?.();
         rootRef.current?.focus({ preventScroll: true });
-        const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        if (!reduce) {
-          rootRef.current?.animate([{ transform: "translateY(5px)" }, { transform: "none" }], {
-            duration: 140,
-            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-          });
-        }
+        motion.open();
         requestAnimationFrame(() => {
           const perf = (window.__ctTrayPerf ??= []);
           perf.push(Math.round(performance.now() - t0));
@@ -97,6 +93,7 @@ export function TrayMenu() {
           if (import.meta.env.DEV) console.debug(`[tray] popup:opened → frame ${perf[perf.length - 1]} ms`);
         });
       }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 
@@ -208,7 +205,7 @@ export function TrayMenu() {
     const intent = keyToNav(e.key, e.shiftKey);
     if (!intent) return;
     e.preventDefault();
-    if (intent === "close") void app.trayHide().catch(() => {});
+    if (intent === "close") motion.leave(() => void app.trayHide().catch(() => {}));
     else if (intent === "activate") {
       if (active >= 0 && items[active]?.enabled) items[active].run();
     } else setActive((a) => moveFocus(a, intent, enabled));
@@ -233,7 +230,7 @@ export function TrayMenu() {
     <div
       ref={rootRef}
       // While paused, the keycaps show that the hotkeys do nothing (S11).
-      className={paused ? "tray is-hk-paused" : "tray"}
+      className={`tray ${paused ? "is-hk-paused" : ""} ${popupClass(motion.phase)}`.replace(/\s+/g, " ").trim()}
       role="menu"
       aria-label="Menú de Lightsper"
       tabIndex={-1}

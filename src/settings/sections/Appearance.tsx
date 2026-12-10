@@ -26,6 +26,12 @@ const PREVIEW_STATES: { value: FolderVisualState; label: string }[] = [
   { value: "done", label: "Listo" },
 ];
 
+const COLOR_MODES: { value: A["mode"]; label: string }[] = [
+  { value: "dark", label: "Oscuro" },
+  { value: "light", label: "Claro" },
+  { value: "system", label: "Como Windows" },
+];
+
 export function AppearanceSection() {
   const sv = useSectionSave();
   const onSecretTitle = useSecretClicks(() => sv.save({ dev: { prototypes: true } }));
@@ -65,6 +71,12 @@ export function AppearanceSection() {
   return (
     <>
       <SectionHeader id="appearance" save={sv} />
+
+      <Group title="Colores">
+        <Field label="Modo de color" hint="Oscuro es el aspecto de siempre. «Como Windows» cambia solo cuando cambia el tema del sistema. Una imagen de fondo oscura mantiene sus colores.">
+          <Segmented label="Modo de color" value={a.mode ?? "dark"} onChange={(mode) => set({ mode })} options={COLOR_MODES} />
+        </Field>
+      </Group>
 
       <Group title="Fondo de la app">
         <Field label="Fondo personalizado" hint="Una imagen de fondo para la app. Los textos se adaptan para mantener el contraste.">

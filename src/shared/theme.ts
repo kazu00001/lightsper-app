@@ -76,6 +76,42 @@ function clearBackground(): void {
   root.style.removeProperty("--bg-image");
 }
 
+type Mode = Settings["appearance"]["mode"];
+
+/** Windows that keep their own look whatever the colour mode. */
+const FIXED_LOOK_PAGES = /(^|\/)(capture|recframe)(\.html)?$/;
+
+let currentMode: Mode = "dark";
+let systemQuery: MediaQueryList | null = null;
+
+function systemIsLight(): boolean {
+  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: light)").matches;
+}
+
+/** "dark" is the original look; "system" follows Windows. */
+export function resolveMode(mode: Mode | undefined, systemLight: boolean): "dark" | "light" {
+  if (mode === "light") return "light";
+  if (mode === "system") return systemLight ? "light" : "dark";
+  return "dark";
+}
+
+function paintMode(): void {
+  const fixed = FIXED_LOOK_PAGES.test(window.location.pathname);
+  document.documentElement.dataset.mode = fixed ? "dark" : resolveMode(currentMode, systemIsLight());
+}
+
+/** Set the colour mode on the page; "system" keeps following Windows live. */
+function applyMode(mode: Mode | undefined): void {
+  currentMode = mode ?? "dark";
+  if (currentMode === "system" && !systemQuery && typeof window.matchMedia === "function") {
+    systemQuery = window.matchMedia("(prefers-color-scheme: light)");
+    systemQuery.addEventListener("change", () => {
+      if (currentMode === "system") paintMode();
+    });
+  }
+  paintMode();
+}
+
 /** Bumped by every call: a late measure of an older call changes nothing. */
 let generation = 0;
 
@@ -89,9 +125,10 @@ export interface AppliedTheme {
   decoded: Promise<void>;
 }
 
-/** Apply the custom background (the look itself is fixed: Estudio). */
+/** Apply the colour mode and the custom background (the look itself is Estudio). */
 export async function applyTheme(s: Settings, opts: ThemeOptions = {}): Promise<AppliedTheme> {
   const gen = ++generation;
+  applyMode(s.appearance.mode);
   const bg = opts.allowBackground ? s.appearance.customBackground : null;
   if (!bg) {
     clearBackground();

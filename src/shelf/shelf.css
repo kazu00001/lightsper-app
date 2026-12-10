@@ -6,7 +6,7 @@
   /* Amber and red used as ink (icons, count, drop well, errors); darkened
      on a light custom background, where the theme's light amber and red
      fall below readable contrast. */
-  --sh-accent-ink: var(--accent);
+  --sh-accent-ink: var(--accent-text);
   --sh-danger-ink: var(--danger);
   position: relative;
   height: 100%;
@@ -402,5 +402,22 @@
   }
   .sh .ct-icon-btn:active {
     transform: none;
+  }
+}
+
+/* S11: Windows high contrast. */
+@media (forced-colors: active) {
+  .sh {
+    background: Canvas;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+  .sh-item {
+    border: 1px solid transparent;
+  }
+  .sh-item:hover,
+  .sh-item:focus-within {
+    border-color: Highlight;
+    background: Canvas;
   }
 }
