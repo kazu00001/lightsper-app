@@ -20,6 +20,7 @@ mod chat;
 mod decode;
 mod dict;
 mod dsp;
+mod edit;
 mod groq;
 mod local;
 mod paste;
@@ -89,19 +90,25 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
         let pick = |t: &crate::settings::Transcription| (t.mic_device.clone(), t.keep_mic_ready);
         let mut cur = pick(&rx.borrow().transcription);
         let mut send_on = rx.borrow().transcription.dictate_and_send;
+        let mut edit_on = rx.borrow().transcription.voice_edit;
         while rx.changed().await.is_ok() {
-            let (next, hold, send) = {
+            let (next, hold, send, edit) = {
                 let t = &rx.borrow().transcription;
-                (pick(t), t.hold_to_talk, t.dictate_and_send)
+                (pick(t), t.hold_to_talk, t.dictate_and_send, t.voice_edit)
             };
             session::set_hold_to_talk(hold);
-            if send != send_on {
-                // "Dictar y enviar" registers its hotkey only while it is on.
+            if send != send_on || edit != edit_on {
+                // "Dictar y enviar" and "Editar con la voz" register their
+                // hotkeys only while they are on.
+                let turned_on = crate::hotkeys::turned_on((send_on, send), (edit_on, edit));
                 send_on = send;
+                edit_on = edit;
                 let errors = crate::hotkeys::register_all(&a);
                 let hk = rx.borrow().hotkeys.clone();
-                if let Some(msg) = send.then(|| crate::hotkeys::optional_notice(crate::hotkeys::Action::DictateSend, &errors, &hk)).flatten() {
-                    crate::toast::error(&a, &msg);
+                for action in turned_on {
+                    if let Some(msg) = crate::hotkeys::optional_notice(action, &errors, &hk) {
+                        crate::toast::error(&a, &msg);
+                    }
                 }
             }
             if next != cur {
@@ -131,6 +138,12 @@ pub fn toggle(app: &AppHandle) {
 /// after the paste.
 pub fn toggle_send(app: &AppHandle) {
     session::toggle_send(app);
+}
+
+/// "Editar con la voz" hotkey (optional): rewrite the selected text of the
+/// app in front as a spoken instruction says.
+pub fn voice_edit(app: &AppHandle) {
+    session::voice_edit(app);
 }
 
 /// "Mantener apretado para hablar" is on: the dictation hotkey reports its

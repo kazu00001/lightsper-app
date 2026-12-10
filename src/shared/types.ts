@@ -33,6 +33,8 @@ export interface Settings {
     aiPolish: boolean;
     /** The shape the AI polish gives the text. */
     aiPolishStyle: "clean" | "message" | "mail";
+    /** Optional: a hotkey rewrites the selected text of the app in front as a spoken instruction says. Sends the selection to Groq. */
+    voiceEdit: boolean;
     transcriptRetention: "48h" | "7d" | "30d" | "never";
   };
   appearance: {
@@ -53,6 +55,7 @@ export interface Settings {
     clipboard: string;
     replay: string;
     dictateSend: string;
+    voiceEdit: string;
     printScreenTakeover: boolean;
   };
   capture: {
@@ -190,7 +193,7 @@ export interface LogLine {
   message: string;
 }
 
-export type HotkeyAction = "dictation" | "capture" | "record" | "clipboard" | "replay" | "dictateSend";
+export type HotkeyAction = "dictation" | "capture" | "record" | "clipboard" | "replay" | "dictateSend" | "voiceEdit";
 
 export interface HotkeyCheck {
   ok: boolean;

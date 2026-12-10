@@ -19,6 +19,9 @@ pub fn toggle_panel(app: &AppHandle) {
     crate::toast::error(app, "El portapapeles no está disponible en esta compilación.");
 }
 
+/// Nothing records what is copied in this build.
+pub fn pause_history(_on: bool) {}
+
 /// Open the shelf window.
 pub fn open_shelf(_app: &AppHandle) {}
 

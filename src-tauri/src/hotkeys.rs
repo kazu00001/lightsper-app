@@ -28,6 +28,8 @@ pub enum Action {
     Replay,
     /// Optional ("Dictar y enviar"): registered only while it is on.
     DictateSend,
+    /// Optional ("Editar con la voz"): registered only while it is on.
+    VoiceEdit,
 }
 
 impl Action {
@@ -40,6 +42,9 @@ impl Action {
         if s.transcription.dictate_and_send {
             all.push(Action::DictateSend);
         }
+        if s.transcription.voice_edit {
+            all.push(Action::VoiceEdit);
+        }
         all
     }
 
@@ -51,6 +56,7 @@ impl Action {
             Action::Clipboard => "portapapeles",
             Action::Replay => "grabación hacia atrás",
             Action::DictateSend => "dictar y enviar",
+            Action::VoiceEdit => "editar con la voz",
         }
     }
 
@@ -62,6 +68,7 @@ impl Action {
             Action::Clipboard => h.clipboard.clone(),
             Action::Replay => h.replay.clone(),
             Action::DictateSend => h.dictate_send.clone(),
+            Action::VoiceEdit => h.voice_edit.clone(),
         }
     }
 
@@ -73,8 +80,15 @@ impl Action {
             Action::Clipboard => "clipboard",
             Action::Replay => "replay",
             Action::DictateSend => "dictateSend",
+            Action::VoiceEdit => "voiceEdit",
         }
     }
+}
+
+/// The optional hotkeys a settings change just turned on, each given as
+/// (before, now): the ones to speak for when they could not be registered.
+pub fn turned_on(send: (bool, bool), edit: (bool, bool)) -> Vec<Action> {
+    [(send, Action::DictateSend), (edit, Action::VoiceEdit)].into_iter().filter(|((before, now), _)| !before && *now).map(|(_, action)| action).collect()
 }
 
 /// shortcut id → action, for the currently registered set.
@@ -453,7 +467,15 @@ pub fn run(app: &AppHandle, action: Action) {
         Action::Clipboard => crate::clipboard::toggle_panel(app),
         Action::Replay => crate::recording::replay_save(app),
         Action::DictateSend => dictate_send(app),
+        Action::VoiceEdit => voice_edit(app),
     }
+}
+
+fn voice_edit(app: &AppHandle) {
+    #[cfg(feature = "dictation")]
+    crate::dictation::voice_edit(app);
+    #[cfg(not(feature = "dictation"))]
+    crate::dictation::toggle(app);
 }
 
 fn dictate_send(app: &AppHandle) {
@@ -707,6 +729,45 @@ mod tests {
     }
 
     #[test]
+    fn voice_edit_is_registered_only_while_it_is_on() {
+        let mut s = Settings::default();
+        s.transcription.voice_edit = true;
+        assert_eq!(Action::active(&s), [Action::ALL.as_slice(), &[Action::VoiceEdit]].concat());
+        s.transcription.dictate_and_send = true;
+        assert_eq!(Action::active(&s), [Action::ALL.as_slice(), &[Action::DictateSend, Action::VoiceEdit]].concat());
+    }
+
+    #[test]
+    fn voice_edit_takes_its_combination_only_while_it_is_on() {
+        let mut s = Settings::default(); // voiceEdit = Alt+Shift+KeyM
+        assert!(check_among(Action::Dictation, "Alt+Shift+M", &s.hotkeys, &Action::active(&s)).is_ok());
+        s.transcription.voice_edit = true;
+        s.transcription.dictate_and_send = true;
+        let e = check_among(Action::Dictation, "Alt+Shift+M", &s.hotkeys, &Action::active(&s)).unwrap_err();
+        assert_eq!(e.code, "duplicate");
+        assert!(e.message.contains("editar con la voz"), "{}", e.message);
+        // Its default clashes with no other hotkey, the optional ones included.
+        assert!(check_among(Action::VoiceEdit, "Alt+Shift+KeyM", &s.hotkeys, &Action::active(&s)).is_ok());
+        let e = check_among(Action::VoiceEdit, "Alt+Shift+E", &s.hotkeys, &Action::active(&s)).unwrap_err();
+        assert!(e.message.contains("dictar y enviar"), "{}", e.message);
+    }
+
+    #[test]
+    fn voice_edit_saves_into_its_settings_field() {
+        assert_eq!(serde_json::to_value(Action::VoiceEdit).unwrap(), "voiceEdit");
+        let a: SetArgs = serde_json::from_value(serde_json::json!({ "action": "voiceEdit", "accel": "F9" })).unwrap();
+        assert_eq!(a.action, Action::VoiceEdit);
+        let body = serde_json::json!({ "hotkeys": { Action::VoiceEdit.patch_key(): "F9" } }).to_string();
+        assert_eq!(settings::parse(&body).unwrap().hotkeys.voice_edit, "F9");
+    }
+
+    #[test]
+    fn voice_edit_runs_on_the_press_with_or_without_hold_to_talk() {
+        assert!(!times_hold(false, Action::VoiceEdit));
+        assert!(!times_hold(true, Action::VoiceEdit));
+    }
+
+    #[test]
     fn dictate_send_takes_its_combination_only_while_it_is_on() {
         let mut s = Settings::default(); // dictateSend = Alt+Shift+KeyE
         // Off: the base hotkeys may use it, as before.
@@ -802,6 +863,29 @@ mod tests {
         assert!(other.contains("otra app ya lo usa"), "{other}");
         let bad = optional_notice(Action::DictateSend, &[(Action::DictateSend, invalid("invalid", "x"))], &hk).unwrap();
         assert!(bad.contains("no es válido") && !bad.contains("otra app"), "{bad}");
+    }
+
+    #[test]
+    fn optional_notice_speaks_for_the_voice_edit_hotkey_too() {
+        let mut hk = Hotkeys::default();
+        let taken = || invalid("in_use", "Otra app ya usa ese atajo.");
+        assert_eq!(optional_notice(Action::VoiceEdit, &[(Action::DictateSend, taken())], &hk), None);
+        hk.record = hk.voice_edit.clone();
+        assert_eq!(
+            optional_notice(Action::VoiceEdit, &[(Action::VoiceEdit, taken())], &hk).as_deref(),
+            Some("El atajo de editar con la voz no se activó: ya lo usa el atajo de grabación de pantalla. Cambialo en Configuración › Atajos.")
+        );
+    }
+
+    #[test]
+    fn only_an_optional_hotkey_that_was_just_turned_on_is_spoken_for() {
+        assert_eq!(turned_on((false, true), (false, false)), [Action::DictateSend]);
+        // "Dictar y enviar" was already on: turning the voice edit on says nothing about it.
+        assert_eq!(turned_on((true, true), (false, true)), [Action::VoiceEdit]);
+        assert_eq!(turned_on((false, true), (false, true)), [Action::DictateSend, Action::VoiceEdit]);
+        // Turned off, or untouched: nothing to say.
+        assert!(turned_on((true, false), (true, false)).is_empty());
+        assert!(turned_on((true, true), (false, false)).is_empty());
     }
 
     #[test]

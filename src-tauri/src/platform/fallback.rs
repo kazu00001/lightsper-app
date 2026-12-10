@@ -95,6 +95,10 @@ pub fn wait_modifiers_released(_t: Duration) -> bool {
     true
 }
 pub fn send_paste() {}
+pub fn send_copy() {}
+pub fn window_class(_h: isize) -> String {
+    String::new()
+}
 pub fn mask_menu_key() {}
 pub fn arm_menu_mask_on_release() {}
 pub fn vk_for_code(_code: &str) -> Option<u16> {
@@ -130,6 +134,9 @@ pub fn clipboard_restore(_s: &ClipSnapshot) -> Result<()> {
 }
 pub fn clipboard_sequence() -> u32 {
     0
+}
+pub fn clipboard_text() -> Option<String> {
+    None
 }
 pub fn open_path(p: &Path) -> Result<()> {
     std::process::Command::new("open").arg(p).spawn()?;

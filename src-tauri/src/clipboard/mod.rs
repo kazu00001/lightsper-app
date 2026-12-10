@@ -29,6 +29,12 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
     history::init(app)
 }
 
+/// Stop (or go back to) recording what is copied: for a copy the app itself
+/// asks another app to make and then undoes.
+pub fn pause_history(on: bool) {
+    history::pause(on);
+}
+
 /// Create the hidden panel window and start the clipboard listener.
 pub fn prewarm(app: &AppHandle) {
     panel::prewarm(app);

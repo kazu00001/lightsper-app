@@ -26,7 +26,7 @@ use super::dict::{self, DictRule};
 use super::autostop::AutoStop;
 use super::dsp::{self, ChunkCfg, Resampler, RATE};
 use super::state::{self, Clock, Cmd, Phase};
-use super::{capture, decode, groq, local, paste, polish, store, voice, window};
+use super::{capture, decode, edit, groq, local, paste, polish, store, voice, window};
 use crate::error::{AppError, AppResult};
 use crate::settings::Transcription;
 use crate::status;
@@ -72,6 +72,19 @@ static SAVING: Lazy<Mutex<std::collections::HashSet<String>>> = Lazy::new(|| Mut
 
 fn keeps_discarded(elapsed: Duration) -> bool {
     elapsed >= KEEP_DISCARDED_AFTER
+}
+
+/// Whether a cancelled session keeps its audio and offers to undo: a long
+/// hotkey dictation, never the instruction of a voice edit (undoing it would
+/// paste the instruction over the selection).
+fn keeps_cancelled(kind: Kind, editing: bool, elapsed: Duration) -> bool {
+    kind == Kind::Folder && !editing && keeps_discarded(elapsed)
+}
+
+/// Whether a session that failed shows the folder's error with its retry: a
+/// voice edit never does, its end is a toast.
+fn fails_in_the_folder(editing: bool) -> bool {
+    !editing
 }
 
 fn discarded_message(secs: u64) -> String {
@@ -121,6 +134,14 @@ struct Inner {
     held: bool,
     /// "Dictar y enviar": press Enter after the paste.
     send: bool,
+    /// "Editar con la voz": what this session's dictation rewrites.
+    editing: Option<Editing>,
+}
+
+/// The selection a voice edit rewrites, and the window it was copied from.
+struct Editing {
+    selection: String,
+    hwnd: isize,
 }
 
 static S: Lazy<Mutex<Inner>> = Lazy::new(|| {
@@ -139,6 +160,7 @@ static S: Lazy<Mutex<Inner>> = Lazy::new(|| {
         waiter: None,
         held: false,
         send: false,
+        editing: None,
     })
 });
 
@@ -417,12 +439,13 @@ fn busy_error(phase: Phase) -> AppError {
 /// Start a session. Blocking (waits for the mic stream): call from a
 /// worker thread, never the main thread.
 pub fn start(app: &AppHandle, kind: Kind) -> AppResult<()> {
-    start_with(app, kind, false).map(|_| ())
+    start_with(app, kind, false, None).map(|_| ())
 }
 
 /// `start`, returning the new session's generation. `send`: "Dictar y
-/// enviar" (press Enter after the paste).
-fn start_with(app: &AppHandle, kind: Kind, send: bool) -> AppResult<u64> {
+/// enviar" (press Enter after the paste). `editing`: "Editar con la voz"
+/// (the dictation is the instruction for that selection).
+fn start_with(app: &AppHandle, kind: Kind, send: bool, editing: Option<Editing>) -> AppResult<u64> {
     // An update is replacing the app: starting now would be cut off mid-way.
     crate::busy::ensure_not_installing()?;
     let t0 = Instant::now();
@@ -444,6 +467,7 @@ fn start_with(app: &AppHandle, kind: Kind, send: bool) -> AppResult<u64> {
         s.error = None;
         s.held = false;
         s.send = send && kind == Kind::Folder;
+        s.editing = editing.filter(|_| kind == Kind::Folder);
         s.waiter = None;
         s.task = None;
         s.target = if kind == Kind::Folder { paste::Target::foreground(s.gen) } else { None };
@@ -701,6 +725,11 @@ async fn finalize(app: AppHandle, gen: u64, sid: String, kind: Kind, pcm: Vec<f3
     let t0 = Instant::now();
     let duration_ms = (pcm.len() as u64 * 1000 / RATE as u64) as i64;
     let pcm = Arc::new(pcm);
+    // "Editar con la voz": this dictation is the instruction for a selection.
+    let selection = {
+        let s = S.lock();
+        (s.gen == gen).then(|| s.editing.as_ref().map(|e| e.selection.clone())).flatten()
+    };
     // Keep the audio (retry on failure) in parallel with the transcription.
     let save = {
         let (app, sid, pcm) = (app.clone(), sid.clone(), pcm.clone());
@@ -732,7 +761,7 @@ async fn finalize(app: AppHandle, gen: u64, sid: String, kind: Kind, pcm: Vec<f3
             .and_then(|t| clean_end(t, kind == Kind::Folder))
             .and_then(|t| dictation_text(t, voice));
         let res = match res {
-            Ok(t) => Ok(Some(polished(t, ai_polish_for(kind == Kind::Folder, &cfg)).await)),
+            Ok(t) => Ok(Some(polished(t, ai_polish_for(pastes_dictation(kind, selection.is_some()), &cfg)).await)),
             Err(e) => Err(e),
         };
         if let Err(e) = save.await.map_err(AppError::internal).and_then(|r| r) {
@@ -761,12 +790,19 @@ async fn finalize(app: AppHandle, gen: u64, sid: String, kind: Kind, pcm: Vec<f3
     if transcribe {
         log::info!("latency: dictation stop->text {}ms ({}s audio)", t0.elapsed().as_millis(), duration_ms / 1000);
     }
+    // A voice edit: the text model rewrites the selection as the dictated
+    // instruction says, still in "Transcribiendo". The history above kept
+    // the instruction; the selection and the reply are never stored.
+    let result = match (selection, result) {
+        (Some(selection), Ok(Some(instruction))) => edit::rewrite(&selection, Some(instruction)).await.map(Some),
+        (_, result) => result,
+    };
     complete(&app, gen, result).await;
 }
 
 /// Apply a transcription result to the session (and paste for the folder).
 async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) {
-    let (kind, target, send) = {
+    let (kind, target, send, editing) = {
         let mut s = S.lock();
         if s.gen != gen || s.phase != Phase::Transcribing {
             return; // cancelled meanwhile
@@ -774,16 +810,25 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
         if let Some(w) = s.waiter.take() {
             let _ = w.send(result.clone());
         }
+        let editing = s.editing.take();
         s.phase = state::next(s.phase, Cmd::Finish(result.is_ok())).expect("transcribing finishes");
-        match &result {
-            Ok(text) => s.text = text.clone(),
-            Err(e) => s.error = Some(e.clone()),
+        // The reply of a voice edit is pasted and never kept, and its end is
+        // a toast, not a state of the folder.
+        if editing.is_none() {
+            match &result {
+                Ok(text) => s.text = text.clone(),
+                Err(e) => s.error = Some(e.clone()),
+            }
         }
         s.task = None;
-        (s.kind, s.target.clone(), s.send)
+        (s.kind, s.target.clone(), s.send, editing)
     };
     if let Err(e) = &result {
         log_failure("transcription", e);
+    }
+    if let Some(editing) = editing {
+        finish_edit(app, gen, result, editing, target).await;
+        return;
     }
     emit_state(app);
     if kind != Kind::Folder {
@@ -838,6 +883,32 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
     } else {
         schedule_hide(app, gen, hide_after);
     }
+}
+
+/// The end of a voice edit: the reply is pasted over the selection, or a
+/// toast says why nothing changed. The folder closes either way. A dictation
+/// that was discarded ends without a word.
+async fn finish_edit(app: &AppHandle, gen: u64, result: AppResult<Option<String>>, editing: Editing, target: Option<paste::Target>) {
+    let outcome = match result {
+        // Only into the window the selection was copied from.
+        Ok(Some(reply)) => match target.filter(|t| t.hwnd == editing.hwnd) {
+            Some(t) => {
+                let pasted = tokio::task::spawn_blocking(move || paste::replace(&reply, &t)).await.unwrap_or(false);
+                if pasted { Ok(true) } else { Err(edit::failed()) }
+            }
+            None => Err(edit::failed()),
+        },
+        Ok(None) => Ok(false),
+        Err(e) => Err(e),
+    };
+    match outcome {
+        Ok(true) => crate::toast::success(app, edit::MSG_DONE),
+        Ok(false) => {}
+        Err(e) if edit::quiet(&e) => crate::toast::show(app, &edit::toast_for(&e), crate::toast::Kind::Info),
+        Err(e) => crate::toast::error(app, &edit::toast_for(&e)),
+    }
+    sync_status(app);
+    to_idle(app, gen);
 }
 
 /// Whether the folder closes right when Ctrl+V is sent. Not for "Dictar y
@@ -911,19 +982,27 @@ fn log_failure(stage: &str, e: &AppError) {
 
 fn fail(app: &AppHandle, gen: u64, e: AppError) {
     log_failure("recording", &e);
-    let kind = {
+    let (kind, edit_error) = {
         let mut s = S.lock();
         if s.gen != gen {
             return;
         }
+        let editing = s.editing.take().is_some();
         s.phase = state::next(s.phase, Cmd::Fail).unwrap_or(Phase::Error);
         s.error = Some(e);
         s.ctl = None;
         if let Some(w) = s.waiter.take() {
             let _ = w.send(Err(s.error.clone().expect("error")));
         }
-        s.kind
+        (s.kind, if fails_in_the_folder(editing) { None } else { s.error.clone() })
     };
+    if let Some(e) = edit_error {
+        // The folder's "Reintentar" would paste the instruction: a toast
+        // says what happened and the folder closes.
+        crate::toast::error(app, &edit::toast_for(&e));
+        to_idle(app, gen);
+        return;
+    }
     publish(app);
     if kind == Kind::Folder {
         schedule_hide(app, gen, 12_000);
@@ -952,6 +1031,7 @@ fn to_idle(app: &AppHandle, gen: u64) {
             return;
         }
         s.phase = Phase::Idle;
+        s.editing = None;
         s.kind
     };
     publish(app);
@@ -977,6 +1057,88 @@ pub fn toggle(app: &AppHandle) {
     toggle_as(app, false);
 }
 
+/// "Editar con la voz" hotkey: with nothing recording, copy the selection of
+/// the app in front and record the instruction for it; while recording, end
+/// the dictation like its own hotkey does.
+pub fn voice_edit(app: &AppHandle) {
+    let (phase, kind) = {
+        let s = S.lock();
+        (s.phase, s.kind)
+    };
+    if kind == Kind::Recorder && phase.busy() {
+        crate::toast::show(app, "La grabadora está en uso. Terminá esa grabación primero.", crate::toast::Kind::Info);
+        return;
+    }
+    match state::toggle_cmd(phase) {
+        Some(Cmd::Start) => start_edit(app),
+        Some(Cmd::Stop) => {
+            stop(app, true);
+        }
+        _ => crate::toast::show(app, "Todavía estoy transcribiendo.", crate::toast::Kind::Info),
+    }
+}
+
+/// One voice edit reads the selection at a time: a second press while the
+/// first still copies would save the half-copied clipboard as the user's.
+static EDIT_STARTING: AtomicBool = AtomicBool::new(false);
+
+/// Check that an edit can happen at all, copy the selection and start the
+/// dictation of its instruction. Every refusal is a toast; nothing is
+/// recorded and nothing in the app in front changes.
+fn start_edit(app: &AppHandle) {
+    if EDIT_STARTING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    // Lowered on every way out, a panic included.
+    struct Starting;
+    impl Drop for Starting {
+        fn drop(&mut self) {
+            EDIT_STARTING.store(false, Ordering::SeqCst);
+        }
+    }
+    let _starting = Starting;
+    if let Err(message) = begin_edit(app) {
+        match message {
+            EditRefusal::Note(text) => crate::toast::show(app, text, crate::toast::Kind::Info),
+            EditRefusal::Error(text) => crate::toast::error(app, &text),
+        }
+    }
+}
+
+enum EditRefusal {
+    Note(&'static str),
+    Error(String),
+}
+
+fn begin_edit(app: &AppHandle) -> Result<(), EditRefusal> {
+    if !crate::settings::get(app).transcription.voice_edit {
+        return Ok(());
+    }
+    crate::busy::ensure_not_installing().map_err(|e| EditRefusal::Error(e.message))?;
+    if crate::secrets::groq_key().is_none() {
+        return Err(EditRefusal::Error(groq::missing_key().message));
+    }
+    let hwnd = crate::platform::foreground_window();
+    if crate::platform::input_blocked(hwnd) {
+        return Err(EditRefusal::Error(edit::MSG_ADMIN.into()));
+    }
+    if edit::is_terminal(&crate::platform::window_class(hwnd)) {
+        return Err(EditRefusal::Note(edit::MSG_TERMINAL));
+    }
+    // The desktop, the taskbar or one of this app's own windows.
+    if !crate::platform::window_info(hwnd).is_some_and(|w| w.app) {
+        return Err(EditRefusal::Note(edit::MSG_NO_SELECTION));
+    }
+    let selection = edit::selection(edit::grab()).map_err(EditRefusal::Note)?;
+    start_with(app, Kind::Folder, false, Some(Editing { selection, hwnd })).map(|_| ()).map_err(|e| EditRefusal::Error(e.message))
+}
+
+/// Whether a session's text is a dictation to paste, which the AI polish may
+/// rewrite: a hotkey dictation that is not the instruction of a voice edit.
+fn pastes_dictation(kind: Kind, editing: bool) -> bool {
+    kind == Kind::Folder && !editing
+}
+
 /// "Dictar y enviar" hotkey: like `toggle`, and the dictation it starts or
 /// stops presses Enter after its paste.
 pub fn toggle_send(app: &AppHandle) {
@@ -994,7 +1156,7 @@ fn toggle_as(app: &AppHandle, send: bool) -> Option<u64> {
         return None;
     }
     match state::toggle_cmd(phase) {
-        Some(Cmd::Start) => match start_with(app, Kind::Folder, send) {
+        Some(Cmd::Start) => match start_with(app, Kind::Folder, send, None) {
             Ok(gen) => return Some(gen),
             Err(e) => crate::toast::error(app, &e.message),
         },
@@ -1190,7 +1352,8 @@ pub fn cancel(app: &AppHandle) -> bool {
         let was_transcribing = s.phase == Phase::Transcribing;
         let elapsed = s.clock.elapsed(Instant::now());
         // A long recording is not thrown away: the bubble offers "Deshacer".
-        let keep = s.kind == Kind::Folder && keeps_discarded(elapsed);
+        let keep = keeps_cancelled(s.kind, s.editing.is_some(), elapsed);
+        s.editing = None;
         if keep {
             s.phase = Phase::Error;
             s.error = Some(AppError::new("discarded", discarded_message(elapsed.as_secs())));
@@ -1348,7 +1511,8 @@ pub async fn retry_session(app: &AppHandle, sid: &str, folder: bool) -> AppResul
 pub fn retry_folder(app: &AppHandle) -> bool {
     let (gen, sid) = {
         let mut s = S.lock();
-        if s.kind != Kind::Folder || s.phase != Phase::Error {
+        // Never for a voice edit: this pastes what was dictated.
+        if s.kind != Kind::Folder || s.phase != Phase::Error || s.editing.is_some() {
             return false;
         }
         let Some(sid) = s.session_id.clone() else { return false };
@@ -1519,6 +1683,29 @@ mod tests {
         assert!(is_hold(t0, t0 + Duration::from_secs(20)));
         // A release reported before its press is never a hold.
         assert!(!is_hold(t0 + Duration::from_secs(1), t0));
+    }
+
+    #[test]
+    fn a_cancelled_voice_edit_is_never_kept_for_an_undo() {
+        let long = Duration::from_secs(60);
+        assert!(keeps_cancelled(Kind::Folder, false, long));
+        assert!(!keeps_cancelled(Kind::Folder, true, long));
+        assert!(!keeps_cancelled(Kind::Folder, false, Duration::from_secs(1)));
+        assert!(!keeps_cancelled(Kind::Recorder, false, long));
+    }
+
+    #[test]
+    fn a_failed_voice_edit_does_not_offer_the_retry_of_the_folder() {
+        assert!(fails_in_the_folder(false));
+        assert!(!fails_in_the_folder(true));
+    }
+
+    #[test]
+    fn the_instruction_of_a_voice_edit_is_not_a_dictation_to_paste() {
+        assert!(pastes_dictation(Kind::Folder, false));
+        assert!(!pastes_dictation(Kind::Folder, true));
+        assert!(!pastes_dictation(Kind::Recorder, false));
+        assert!(!pastes_dictation(Kind::Recorder, true));
     }
 
     #[test]

@@ -22,6 +22,15 @@ pub const EVENT_CHANGED: &str = "clipboard:changed";
 static OWN_SEQ: AtomicU32 = AtomicU32::new(0);
 static LAST_SEQ: AtomicU32 = AtomicU32::new(0);
 
+/// "Editar con la voz" has the app in front copy its selection for a moment
+/// and then puts the clipboard back: that copy is not the user's, so nothing
+/// is recorded while this is up.
+static PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn pause(on: bool) {
+    PAUSED.store(on, Ordering::SeqCst);
+}
+
 pub fn note_own_write() {
     OWN_SEQ.store(crate::platform::clipboard_sequence(), Ordering::SeqCst);
 }
@@ -140,7 +149,7 @@ pub fn start(app: &AppHandle) {
 }
 
 fn handle_change(app: &AppHandle) {
-    if settings::get(app).clipboard.incognito {
+    if PAUSED.load(Ordering::SeqCst) || settings::get(app).clipboard.incognito {
         return;
     }
     let seq = crate::platform::clipboard_sequence();
