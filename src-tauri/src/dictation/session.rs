@@ -240,6 +240,23 @@ fn dictation_text(text: String, voice_commands: bool) -> AppResult<String> {
     }
 }
 
+/// The end of one dictation in the folder, whose text is pasted, without
+/// what the model invents on the silence that closes it. A recorder
+/// transcript keeps the words as they came. Nothing left of a text that had
+/// something (the dictation was only an invented phrase) is like nothing
+/// heard.
+fn clean_end(text: String, folder: bool) -> AppResult<String> {
+    if !folder {
+        return Ok(text);
+    }
+    let t = dict::strip_trailing_hallucination(&text);
+    if t.is_empty() && !text.is_empty() {
+        Err(no_speech())
+    } else {
+        Ok(t)
+    }
+}
+
 // -------------------------------------------------------------- engine ----
 
 fn engine_ready(app: &AppHandle, cfg: &Transcription) -> AppResult<()> {
@@ -664,7 +681,11 @@ async fn finalize(app: AppHandle, gen: u64, sid: String, kind: Kind, pcm: Vec<f3
             None => transcribe_all(&app, &pcm, &cfg).await,
         };
         let voice = voice_commands_for(kind, cfg.voice_commands);
-        let res = raw.and_then(|t| finish_text(&app, &t)).and_then(|t| dictation_text(t, voice)).map(Some);
+        let res = raw
+            .and_then(|t| finish_text(&app, &t))
+            .and_then(|t| clean_end(t, kind == Kind::Folder))
+            .and_then(|t| dictation_text(t, voice))
+            .map(Some);
         if let Err(e) = save.await.map_err(AppError::internal).and_then(|r| r) {
             log::warn!("dictation: could not keep audio: {e}");
         }
@@ -1221,8 +1242,10 @@ pub async fn recorder_stop(app: &AppHandle, transcribe: bool) -> AppResult<serde
 }
 
 /// Transcribe a kept session again (recorder "Reintentar", pending list).
-/// `voice`: apply "Comandos de voz" (only a folder dictation does).
-pub async fn retry_session(app: &AppHandle, sid: &str, voice: bool) -> AppResult<String> {
+/// `folder`: one dictation retried in the folder, which loses what the model
+/// invents at its end and gets "Comandos de voz"; the recorder and the
+/// pending list keep the words as they came.
+pub async fn retry_session(app: &AppHandle, sid: &str, folder: bool) -> AppResult<String> {
     let (path, duration_ms) = store::session_get(&crate::db::conn(app), sid)?.ok_or_else(|| AppError::new("not_found", "Ese audio ya no está disponible."))?;
     let p = path.clone();
     let pcm = tokio::task::spawn_blocking(move || dsp::read_wav(&p))
@@ -1235,7 +1258,8 @@ pub async fn retry_session(app: &AppHandle, sid: &str, voice: bool) -> AppResult
         Ok(()) => transcribe_all(app, &pcm, &cfg)
             .await
             .and_then(|t| finish_text(app, &t))
-            .and_then(|t| dictation_text(t, voice && cfg.voice_commands)),
+            .and_then(|t| clean_end(t, folder))
+            .and_then(|t| dictation_text(t, folder && cfg.voice_commands)),
         Err(e) => Err(e),
     };
     let c = crate::db::conn(app);
@@ -1472,6 +1496,27 @@ mod tests {
         let e = dictation_text("Hola. Borrar eso.".into(), true).unwrap_err();
         assert_eq!(e.code, "no_speech");
         assert!(closes_silently(&e));
+    }
+
+    #[test]
+    fn only_a_folder_dictation_loses_what_the_model_invents_at_its_end() {
+        let said = "Te llamo mañana. Gracias por ver el video.".to_string();
+        assert_eq!(clean_end(said.clone(), true).unwrap(), "Te llamo mañana.");
+        // A recorder transcript keeps the words as they came.
+        assert_eq!(clean_end(said.clone(), false).unwrap(), said);
+    }
+
+    #[test]
+    fn a_dictation_that_was_only_an_invented_phrase_is_like_nothing_heard() {
+        let e = clean_end("Gracias por ver el vídeo.".into(), true).unwrap_err();
+        assert_eq!(e.code, "no_speech");
+        assert!(closes_silently(&e));
+    }
+
+    #[test]
+    fn a_text_that_came_empty_goes_on_as_it_came() {
+        // The dictionary can leave nothing: that is not a cut made here.
+        assert_eq!(clean_end(String::new(), true).unwrap(), "");
     }
 
     #[test]
