@@ -47,9 +47,25 @@ export function isUndoDiscard(code: string | undefined): boolean {
 }
 
 /** What the folder shows. Discarding a long recording on purpose is not a
- *  failure: no red lamp, no shake (the bubble just offers "Deshacer"). */
+ *  failure: no red lamp, no shake (the bubble just offers "Deshacer").
+ *  Nothing heard is not one either: the folder just closes, so it must not
+ *  flash the red lamp or start shaking on its way out. */
 export function folderVisual(phase: DictationPhase, code: string | undefined): FolderVisualState {
-  return isUndoDiscard(code) ? "idle" : toVisual(phase);
+  return isUndoDiscard(code) || (phase === "error" && !showErrorBubble(code)) ? "idle" : toVisual(phase);
+}
+
+/** The pose the folder holds while the window fades out after a session
+ *  (idle, before Rust hides it): the one it last had, so the flap, the papers
+ *  and the lamp don't snap back to rest in the middle of the fade. */
+export function exitPose(phase: DictationPhase, current: FolderVisualState, last: FolderVisualState, exiting: boolean): FolderVisualState {
+  return phase === "idle" && exiting ? last : current;
+}
+
+/** Whether a state keeps the bubble up. Anything else (back to idle, a
+ *  retry or "Deshacer" that starts transcribing, a new recording) lets the
+ *  bubble on screen fade out instead of blinking away. */
+export function keepsBubble(phase: DictationPhase, code: string | undefined): boolean {
+  return phase === "done" || (phase === "error" && showErrorBubble(code));
 }
 
 export function retryLabel(code: string | undefined): string {

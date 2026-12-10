@@ -5,20 +5,47 @@
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Mic, MicOff, Pause, Play, Square } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { app, dictation } from "../shared/api";
 import { useSettings } from "../shared/bootstrap";
 import { on } from "../shared/rpc";
 import { playSound, warmUpSounds } from "../shared/sounds";
-import type { DictationPhase, DictationState, FolderModel } from "../shared/types";
+import type { AppError, DictationPhase, DictationState, FolderModel } from "../shared/types";
 import { dictInternal, EV, type DeliveryEvent } from "./api";
 import { Bubble, type BubblePhase } from "./Bubble";
-import { Folder } from "./Folder";
+import { Folder, type FolderVisualState } from "./Folder";
 import { Timer } from "./Timer";
-import { timerFace, elapsedNow, folderVisual, showDoneBubble, showErrorBubble, soundFor, type DeliveryOutcome } from "./logic";
+import { timerFace, elapsedNow, exitPose, folderVisual, keepsBubble, showDoneBubble, showErrorBubble, soundFor, type DeliveryOutcome } from "./logic";
 import "./dictation.css";
 
 const IDLE: DictationState = { phase: "idle", elapsedMs: 0, muted: false, text: null, error: null, sessionId: null };
+
+/** Under the 220 ms Rust waits before hiding the window: the bubble fades
+ *  out in 140 ms; the folder holds its last pose until the stage has faded. */
+const BUBBLE_EXIT_MS = 140;
+const STAGE_EXIT_MS = 200;
+
+/** What a bubble showed, kept so it can fade out with the same content after
+ *  the state moved on (a retry clears the error, a new recording the text). */
+interface BubbleSnap {
+  key: string;
+  phase: BubblePhase;
+  text: string | null;
+  delivery: DeliveryOutcome | null;
+  error: AppError | null;
+  details: boolean;
+}
+
+/** Two glyphs in one key: the active one shows, the other waits scaled down
+ *  and transparent, so a toggle cross-fades instead of swapping. */
+function Glyphs({ alt, a, b }: { alt: boolean; a: ReactNode; b: ReactNode }) {
+  return (
+    <span className="dw-glyphs" data-alt={alt}>
+      <span className="dw-glyphs__a">{a}</span>
+      <span className="dw-glyphs__b">{b}</span>
+    </span>
+  );
+}
 
 function useNow(active: boolean, ms = 250): number {
   const [now, setNow] = useState(() => Date.now());
@@ -69,11 +96,14 @@ export function App() {
   const [delivery, setDelivery] = useState<DeliveryOutcome | null>(null);
   const [details, setDetails] = useState(false);
   const prev = useRef<DictationPhase | null>(null);
-  // The bubble on screen, and the one fading out with the folder after the
-  // session went back to idle (idle snapshots keep their text and error).
-  const shownBubble = useRef<BubblePhase | null>(null);
-  const [leaving, setLeaving] = useState<BubblePhase | null>(null);
+  // The bubble on screen, and the one fading out after the session moved on
+  // (back to idle, a retry, a new recording), with the content it had.
+  const shownBubble = useRef<BubbleSnap | null>(null);
+  const [leaving, setLeaving] = useState<BubbleSnap | null>(null);
   const leaveTimer = useRef(0);
+  // Back to idle: the stage is still fading out (the folder keeps its pose).
+  const [exiting, setExiting] = useState(false);
+  const exitTimer = useRef(0);
   const soundsRef = useRef(settings.sounds);
   soundsRef.current = settings.sounds;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -93,14 +123,20 @@ export function App() {
         setDetails(false);
       }
       if (s.phase !== "recording") setLevel(0);
-      if (s.phase !== "idle") {
+      if (keepsBubble(s.phase, s.error?.code)) {
         window.clearTimeout(leaveTimer.current);
         setLeaving(null);
       } else if (shownBubble.current) {
-        // Under the 220 ms Rust waits before hiding the window.
         setLeaving(shownBubble.current);
         window.clearTimeout(leaveTimer.current);
-        leaveTimer.current = window.setTimeout(() => setLeaving(null), 140);
+        leaveTimer.current = window.setTimeout(() => setLeaving(null), BUBBLE_EXIT_MS);
+      }
+      window.clearTimeout(exitTimer.current);
+      if (s.phase === "idle" && prev.current !== null && prev.current !== "idle") {
+        setExiting(true);
+        exitTimer.current = window.setTimeout(() => setExiting(false), STAGE_EXIT_MS);
+      } else {
+        setExiting(false);
       }
       prev.current = s.phase;
       setSt(s);
@@ -115,6 +151,7 @@ export function App() {
     return () => {
       offs.forEach((f) => f());
       window.clearTimeout(leaveTimer.current);
+      window.clearTimeout(exitTimer.current);
     };
   }, []);
 
@@ -167,8 +204,17 @@ export function App() {
   const now = useNow(phase === "recording");
   const elapsed = elapsedNow(st, receivedAt, now);
   const showBubble = (phase === "done" && showDoneBubble(delivery)) || (phase === "error" && showErrorBubble(st.error?.code));
-  shownBubble.current = showBubble ? (phase === "done" ? "done" : "error") : null;
+  const bubblePhase: BubblePhase = phase === "done" ? "done" : "error";
+  shownBubble.current = showBubble
+    ? { key: `${st.sessionId ?? ""}:${bubblePhase}`, phase: bubblePhase, text: st.text, delivery, error: st.error, details }
+    : null;
   const bubble = shownBubble.current ?? leaving;
+  // While the stage fades out the folder keeps its last pose; once it is
+  // gone (or at the next session) it rests, with every loop stopped.
+  const visual = folderVisual(phase, st.error?.code);
+  const lastVisual = useRef<FolderVisualState>("idle");
+  if (phase !== "idle") lastVisual.current = visual;
+  const pose = exitPose(phase, visual, lastVisual.current, exiting);
 
   const startDrag = (e: PointerEvent) => {
     if (e.button !== 0) return;
@@ -177,15 +223,16 @@ export function App() {
   };
 
   return (
-    <div ref={rootRef} className={`dw ${phase === "idle" ? "ct-hidden" : ""}`} data-phase={phase} data-pos={ap.controlsPosition}>
+    <div ref={rootRef} className={`dw ${phase === "idle" && !exiting ? "ct-hidden" : ""}`} data-phase={phase} data-pos={ap.controlsPosition}>
       {bubble && (
         <Bubble
-          phase={bubble}
+          key={bubble.key}
+          phase={bubble.phase}
           leaving={!showBubble}
-          text={st.text}
-          delivery={delivery}
-          error={st.error}
-          details={details}
+          text={bubble.text}
+          delivery={bubble.delivery}
+          error={bubble.error}
+          details={bubble.details}
           onToggleDetails={() => setDetails((d) => !d)}
           onHold={(on) => void dictInternal.hold(on).catch(() => {})}
           onCopy={() => void dictation.copyLast().catch(() => {})}
@@ -200,7 +247,7 @@ export function App() {
 
       <div className="dw-stage">
         <div className="dw-folder" onPointerDown={startDrag} title="Arrastrá para mover">
-          <Folder model={model} color={ap.folderColor} scale={ap.folderScale} motion={ap.papersMotion} state={folderVisual(phase, st.error?.code)} level={level} />
+          <Folder model={model} color={ap.folderColor} scale={ap.folderScale} motion={ap.papersMotion} state={pose} level={level} />
         </div>
 
         <div className="dw-ctl" data-open={capturing}>
@@ -214,7 +261,7 @@ export function App() {
             tabIndex={-1}
             onClick={() => void dictation.setMuted(!st.muted)}
           >
-            {st.muted ? <MicOff size={18} /> : <Mic size={18} />}
+            <Glyphs alt={st.muted} a={<Mic size={18} />} b={<MicOff size={18} />} />
           </button>
           <button
             type="button"
@@ -225,7 +272,7 @@ export function App() {
             tabIndex={-1}
             onClick={() => void (phase === "paused" ? dictation.resume() : dictation.pause())}
           >
-            {phase === "paused" ? <Play size={18} /> : <Pause size={18} />}
+            <Glyphs alt={phase === "paused"} a={<Pause size={18} />} b={<Play size={18} />} />
           </button>
           <button
             type="button"

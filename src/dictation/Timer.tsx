@@ -48,14 +48,19 @@ export function Timer({ phase, face, elapsedMs, muted, onDiscard }: Props) {
       {reserve && (
         <div className="dw-timer dw-timer--ghost" aria-hidden="true">
           {/* At idle it matches the "0:00" a new recording starts with. */}
-          {clock(phase === "idle" ? 0 : elapsedMs, true, true)}
+          <span className="dw-timer__face">{clock(phase === "idle" ? 0 : elapsedMs, true, true)}</span>
           {discard}
         </div>
       )}
       {/* The X stays while the pill fades out (done, error, idle) so its width
           doesn't snap; the faded pill takes no pointer events. */}
+      {/* The face is keyed: going from the clock to "Transcribiendo…" (and
+          back at the next recording) rises the new one in instead of
+          swapping the text in place. */}
       <div className="dw-timer" data-phase={phase} data-face={face}>
-        {face === "transcribing" ? <span>Transcribiendo…</span> : clock(elapsedMs, phase === "paused", muted && capturing)}
+        <span className="dw-timer__face" key={face}>
+          {face === "transcribing" ? <span>Transcribiendo…</span> : clock(elapsedMs, phase === "paused", muted && capturing)}
+        </span>
         {discard}
       </div>
     </div>

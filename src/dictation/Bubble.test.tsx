@@ -1,6 +1,8 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { Bubble } from "./Bubble";
+import { describe, expect, it, vi } from "vitest";
+import { Bubble, COPIED_MS } from "./Bubble";
 
 const noop = () => {};
 const render = (over: Partial<Parameters<typeof Bubble>[0]> = {}) =>
@@ -73,5 +75,38 @@ describe("Bubble", () => {
     expect(done).toMatch(/<div class="dw-bubble dw-bubble--done"[^>]* role="status" aria-live="polite"/);
     const discard = render({ error: { code: "discarded", message: "Descartaste la grabación de 0:12." } });
     expect(discard).toMatch(/<div class="dw-bubble dw-bubble--notice"[^>]* role="status" aria-live="polite"/);
+  });
+
+  // Copying leaves no other trace on screen: the chip confirms it for a
+  // moment, keeping its width (both labels share one cell).
+  it("confirms a copy on the chip, then goes back to the copy label", () => {
+    (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.useFakeTimers();
+    const onCopy = vi.fn();
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      act(() =>
+        root.render(
+          <Bubble phase="done" text="hola" delivery="none" error={null} details={false} onToggleDetails={noop} onHold={noop} onCopy={onCopy} onRetry={noop} onSettings={noop} onDismiss={noop} />,
+        ),
+      );
+      const chip = host.querySelector<HTMLButtonElement>(".dw-chip--swap")!;
+      const visible = () => [...chip.querySelectorAll(".dw-chip__face")].filter((f) => f.getAttribute("aria-hidden") !== "true").map((f) => f.textContent?.trim());
+      expect(chip.dataset.copied).toBe("false");
+      expect(visible()).toEqual(["Copiar transcripción"]);
+
+      act(() => chip.click());
+      expect(onCopy).toHaveBeenCalledTimes(1);
+      expect(chip.dataset.copied).toBe("true");
+      expect(visible()).toEqual(["Copiado"]);
+
+      act(() => vi.advanceTimersByTime(COPIED_MS));
+      expect(chip.dataset.copied).toBe("false");
+      expect(visible()).toEqual(["Copiar transcripción"]);
+    } finally {
+      act(() => root.unmount());
+      vi.useRealTimers();
+    }
   });
 });

@@ -33,9 +33,11 @@
     opacity 140ms var(--ease-out),
     transform 160ms var(--ease-out);
 }
+/* Leaving is quicker than arriving (the motion vocabulary's exit). */
 .dw[data-phase="idle"] .dw-stage {
   opacity: 0;
   transform: scale(0.94);
+  transition-duration: var(--dur-exit);
 }
 .dw[data-pos="right"] .dw-stage {
   grid-template-areas: "folder ctl" "timer .";
@@ -170,19 +172,28 @@
 .dw-ctl:not([data-open="true"]) .dw-ctl__btn {
   transition-duration: var(--dur-exit), var(--dur-exit), 120ms, 120ms, 120ms, 120ms;
 }
+/* Hover lifts 1 px and the hard drop grows to match (as in the shared kit),
+   so the key still sits on the panel instead of floating. */
 .dw-ctl__btn:hover {
   background: var(--key-hover);
   translate: 0 -1px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 214, 0.12),
+    0 3px 0 var(--key-drop);
 }
 .dw-ctl__btn:active {
   translate: 0 2px;
   box-shadow: var(--key-shadow-pressed);
   transition-duration: 180ms, 140ms, 60ms, 60ms, 120ms, 120ms;
 }
-/* A latched key (muted) stays sunk in its well under the pointer. */
+/* A latched key (muted) stays sunk in its well under the pointer, and still
+   dips a pixel when pressed, so unmuting answers the click. */
 .dw-ctl__btn.is-on:hover {
   background: var(--well);
   translate: none;
+}
+.dw-ctl__btn.is-on:active {
+  translate: 0 1px;
 }
 .dw-ctl__btn:focus-visible {
   outline: 2px solid var(--focus);
@@ -207,9 +218,31 @@
 .dw-ctl__btn--stop:hover {
   background: linear-gradient(180deg, #ff7a6b, #f44e3c);
   color: #2a0d08;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 3px 0 #5e1810;
 }
 .dw-ctl__btn--stop:active {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 0 0 #5e1810;
+}
+
+/* Toggled glyphs (mic / mic off, pause / play) cross-fade in place: the
+   outgoing one shrinks and fades as the new one grows in. */
+.dw-glyphs {
+  display: grid;
+}
+.dw-glyphs > * {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+  transition:
+    opacity var(--dur) var(--ease-out),
+    transform var(--dur) var(--ease-out);
+}
+.dw-glyphs[data-alt="true"] .dw-glyphs__a,
+.dw-glyphs[data-alt="false"] .dw-glyphs__b {
+  opacity: 0;
+  transform: scale(0.25);
 }
 
 /* ------------------------------------------------------------ timer ---- */
@@ -244,6 +277,15 @@
   transition:
     opacity 140ms var(--ease-out),
     color var(--dur) var(--ease-out);
+}
+.dw-timer__face {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  animation: dw-rise 180ms var(--ease-out) backwards;
+}
+.dw-timer--ghost .dw-timer__face {
+  animation: none;
 }
 .dw-timer[data-phase="done"],
 .dw-timer[data-phase="error"],
@@ -338,7 +380,8 @@
   gap: 8px;
   width: 256px;
   padding: 12px 10px 10px 14px;
-  border-radius: 14px;
+  /* Concentric with the 9 px chips and the 10 px inset around them. */
+  border-radius: var(--r-l);
   background: var(--panel);
   border: 1px solid var(--panel-border);
   box-shadow:
@@ -376,6 +419,7 @@
   font-weight: 600;
   line-height: 1.35;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 .dw-bubble--error .dw-bubble__text strong {
   color: var(--danger);
@@ -384,6 +428,7 @@
   color: var(--text-2);
   font-size: var(--fs-s);
   line-height: 1.35;
+  text-wrap: pretty;
   transition: color 120ms var(--ease-out);
 }
 .dw-bubble__text--btn {
@@ -425,8 +470,8 @@
   align-items: center;
   gap: 6px;
   height: 28px;
-  padding: 0 11px;
-  border-radius: 8px;
+  padding: 0 10px;
+  border-radius: var(--r-s);
   border: 1px solid var(--key-border);
   background: var(--key);
   color: var(--text);
@@ -444,6 +489,9 @@
 .dw-chip:hover {
   background: var(--key-hover);
   transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 214, 0.12),
+    0 3px 0 var(--key-drop);
 }
 .dw-chip:active {
   transform: translateY(2px);
@@ -463,9 +511,32 @@
 .dw-chip--primary:hover {
   background: radial-gradient(ellipse at 50% 20%, #ffdba3 0%, #ffbf5e 55%, var(--accent) 100%);
   color: var(--accent-ink);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 3px 0 #6b3d08;
 }
 .dw-chip--primary:active {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 0 0 #6b3d08;
+}
+/* "Copiar transcripción" confirms with "Copiado": both faces share one grid
+   cell (the chip keeps the wider width) and cross-fade. */
+.dw-chip--swap {
+  display: inline-grid;
+}
+.dw-chip__face {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition:
+    opacity var(--dur) var(--ease-out),
+    transform var(--dur) var(--ease-out);
+}
+.dw-chip--swap[data-copied="true"] .dw-chip__face:first-child,
+.dw-chip--swap[data-copied="false"] .dw-chip__face:last-child {
+  opacity: 0;
+  transform: translateY(3px);
 }
 .dw-chip:focus-visible,
 .dw-x:focus-visible {
@@ -511,6 +582,12 @@
     transform: translateY(6px) scale(0.97);
   }
 }
+@keyframes dw-rise {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
 @keyframes dw-breathe {
   50% {
     opacity: 0.4;
@@ -527,12 +604,15 @@
     animation-iteration-count: 1 !important;
   }
   .dw-ctl__btn:hover,
-  .dw-ctl__btn:active {
+  .dw-ctl__btn:active,
+  .dw-ctl__btn.is-on:active {
     translate: none;
   }
   .dw-chip:hover,
   .dw-chip:active,
-  .dw-x:active {
+  .dw-x:active,
+  .dw-glyphs > *,
+  .dw-chip__face {
     transform: none;
   }
 }

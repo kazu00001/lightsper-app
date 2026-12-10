@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deliveryNote, timerFace, elapsedNow, errorActions, folderColor, MODEL_COLORS, preview, showDoneBubble, showErrorBubble, soundFor, toVisual, isUndoDiscard, retryLabel, folderVisual, retentionNotice, retentionEmptyHint } from "./logic";
+import { deliveryNote, timerFace, elapsedNow, errorActions, folderColor, MODEL_COLORS, preview, showDoneBubble, showErrorBubble, soundFor, toVisual, isUndoDiscard, retryLabel, folderVisual, exitPose, keepsBubble, retentionNotice, retentionEmptyHint } from "./logic";
 
 describe("folderColor", () => {
   it("uses the model's original color when none is set or it is invalid", () => {
@@ -116,6 +116,37 @@ describe("discarded recordings (undo)", () => {
     expect(folderVisual("error", "discarded")).toBe("idle");
     expect(folderVisual("error", "offline")).toBe("error");
     expect(folderVisual("recording", undefined)).toBe("listening");
+  });
+  it("closes the folder calmly when nothing was heard: no red lamp, no shake", () => {
+    expect(folderVisual("error", "no_speech")).toBe("idle");
+    expect(folderVisual("error", undefined)).toBe("error");
+    expect(folderVisual("transcribing", "no_speech")).toBe("transcribing");
+  });
+});
+
+describe("exitPose", () => {
+  it("holds the last pose while the window fades out", () => {
+    expect(exitPose("idle", "idle", "done", true)).toBe("done");
+    expect(exitPose("idle", "idle", "transcribing", true)).toBe("transcribing");
+  });
+  it("rests once the fade is over, and never holds a pose during a session", () => {
+    expect(exitPose("idle", "idle", "done", false)).toBe("idle");
+    expect(exitPose("recording", "listening", "done", true)).toBe("listening");
+    expect(exitPose("error", "idle", "listening", true)).toBe("idle"); // a discard stays calm
+  });
+});
+
+describe("keepsBubble", () => {
+  it("keeps it for a result and for errors that explain themselves", () => {
+    expect(keepsBubble("done", undefined)).toBe(true);
+    expect(keepsBubble("error", "offline")).toBe(true);
+    expect(keepsBubble("error", "discarded")).toBe(true);
+  });
+  it("lets it fade out when the session moves on or closes", () => {
+    expect(keepsBubble("transcribing", undefined)).toBe(false); // Reintentar / Deshacer
+    expect(keepsBubble("recording", undefined)).toBe(false);
+    expect(keepsBubble("idle", "offline")).toBe(false);
+    expect(keepsBubble("error", "no_speech")).toBe(false);
   });
 });
 
