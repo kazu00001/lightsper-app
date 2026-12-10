@@ -7,6 +7,7 @@ import { useSettings } from "../shared/bootstrap";
 import { on } from "../shared/rpc";
 import { useBackgroundAccess } from "./background";
 import { SECTIONS, resolveSection, type SectionId } from "./sections";
+import { markerToggleFrames } from "./marker";
 import { Sidebar } from "./Sidebar";
 import { Titlebar } from "./Titlebar";
 import { AppSection } from "./sections/AppSection";
@@ -110,6 +111,7 @@ export function SettingsApp() {
       bgRef.current?.animate([{ transform: `scaleX(${before / after})` }, { transform: "scaleX(1)" }], { duration: 460, easing: SPRING });
       mainRef.current?.animate([{ transform: `translateX(${before - after}px)` }, { transform: "none" }], { duration: 460, easing: SPRING });
       sidebarRef.current?.animate([{ opacity: 0.92 }, { opacity: 1 }], { duration: 260 });
+      sidebarRef.current?.querySelector(".sidebar__marker")?.animate(markerToggleFrames(), { duration: 460 });
       // Expanding: the names slide in after the rail opens. Not on window
       // open, so the sidebar is already labelled when Settings appears.
       if (!next) {

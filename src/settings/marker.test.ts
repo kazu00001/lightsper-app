@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { markerMove } from "./marker";
+import { markerMove, markerToggleFrames } from "./marker";
 
 const ROW = 36;
 
@@ -18,5 +18,18 @@ describe("markerMove", () => {
   });
   it("stays put when the item did not move", () => {
     expect(markerMove(ROW, ROW, ROW)).toBe("none");
+  });
+});
+
+describe("markerToggleFrames", () => {
+  // The sheet slides for a while after a collapse or expand, but the rail
+  // already has its new width, so the tab can't stay joined to the sheet.
+  it("keeps the active tab hidden while the sheet slides, then fades it in", () => {
+    const frames = markerToggleFrames();
+    expect(frames[0].opacity).toBe(0);
+    const held = frames.find((f) => f.offset !== undefined);
+    expect(held?.opacity).toBe(0);
+    expect(held?.offset).toBeGreaterThanOrEqual(0.5);
+    expect(frames[frames.length - 1].opacity).toBe(1);
   });
 });
