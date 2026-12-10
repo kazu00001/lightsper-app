@@ -129,3 +129,76 @@ describe("applyTheme with a custom background", () => {
     expect(root.dataset.ink).toBe("light");
   });
 });
+
+// Colour mode: "dark" is the original look; "light" and "system" only set a
+// root attribute that theme.css turns into the light token set.
+describe("applyTheme colour mode", () => {
+  type Listener = (e: { matches: boolean }) => void;
+  let systemLight = false;
+  let listeners: Listener[] = [];
+  const withMode = (mode?: string) => ({ appearance: { customBackground: null, mode } }) as unknown as Settings;
+
+  beforeEach(() => {
+    systemLight = false;
+    listeners = [];
+    delete root.dataset.mode;
+    window.matchMedia = ((q: string) => ({
+      get matches() {
+        return q.includes("light") && systemLight;
+      },
+      media: q,
+      addEventListener: (_: string, l: Listener) => listeners.push(l),
+      removeEventListener: (_: string, l: Listener) => (listeners = listeners.filter((x) => x !== l)),
+    })) as unknown as typeof window.matchMedia;
+  });
+  const flipSystem = (light: boolean) => {
+    systemLight = light;
+    listeners.forEach((l) => l({ matches: light }));
+  };
+
+  it("keeps dark by default and when the setting is missing", async () => {
+    const { applyTheme } = await import("./theme");
+    await applyTheme(withMode("dark"));
+    expect(root.dataset.mode).toBe("dark");
+    await applyTheme(withMode(undefined));
+    expect(root.dataset.mode).toBe("dark");
+  });
+
+  it("applies light", async () => {
+    const { applyTheme } = await import("./theme");
+    await applyTheme(withMode("light"));
+    expect(root.dataset.mode).toBe("light");
+  });
+
+  it("follows Windows live while the mode is system, and stops when it is not", async () => {
+    const { applyTheme } = await import("./theme");
+    await applyTheme(withMode("system"));
+    expect(root.dataset.mode).toBe("dark");
+    flipSystem(true);
+    expect(root.dataset.mode).toBe("light");
+    flipSystem(false);
+    expect(root.dataset.mode).toBe("dark");
+    await applyTheme(withMode("dark"));
+    flipSystem(true);
+    expect(root.dataset.mode).toBe("dark");
+  });
+
+  it("registers one system listener however often it is applied", async () => {
+    const { applyTheme } = await import("./theme");
+    await applyTheme(withMode("system"));
+    await applyTheme(withMode("system"));
+    expect(listeners).toHaveLength(1);
+  });
+
+  it("leaves the capture overlay and recording frame in their dark look", async () => {
+    const { applyTheme } = await import("./theme");
+    const real = window.location;
+    Object.defineProperty(window, "location", { value: { ...real, pathname: "/capture.html" }, configurable: true });
+    try {
+      await applyTheme(withMode("light"));
+      expect(root.dataset.mode).toBe("dark");
+    } finally {
+      Object.defineProperty(window, "location", { value: real, configurable: true });
+    }
+  });
+});

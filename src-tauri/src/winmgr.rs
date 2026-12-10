@@ -72,8 +72,19 @@ impl WinOpts {
 }
 
 /// Window background before the page paints: the Estudio walnut ground.
-pub fn theme_bg(_app: &AppHandle) -> tauri::window::Color {
-    tauri::window::Color(0x2A, 0x24, 0x20, 255)
+pub fn theme_bg(app: &AppHandle) -> tauri::window::Color {
+    bg_for(&crate::settings::get(app).appearance.mode, platform::apps_use_light_theme())
+}
+
+/// Ground of opaque windows before their first paint, so a light colour mode
+/// does not flash the dark walnut (and the reverse).
+fn bg_for(mode: &str, system_light: bool) -> tauri::window::Color {
+    let light = mode == "light" || (mode == "system" && system_light);
+    if light {
+        tauri::window::Color(0xF3, 0xE9, 0xDC, 255)
+    } else {
+        tauri::window::Color(0x2A, 0x24, 0x20, 255)
+    }
 }
 
 static MAIN_THREAD: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
@@ -401,6 +412,17 @@ pub fn open_onboarding(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opaque_windows_open_on_the_ground_of_the_colour_mode() {
+        let dark = (0x2A, 0x24, 0x20);
+        let light = (0xF3, 0xE9, 0xDC);
+        let rgb = |c: tauri::window::Color| (c.0, c.1, c.2);
+        assert_eq!(rgb(bg_for("dark", true)), dark, "dark ignores Windows");
+        assert_eq!(rgb(bg_for("light", false)), light);
+        assert_eq!(rgb(bg_for("system", true)), light);
+        assert_eq!(rgb(bg_for("system", false)), dark);
+    }
 
     #[test]
     fn settings_returns_to_its_last_position_when_still_on_screen() {

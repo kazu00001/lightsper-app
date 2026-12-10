@@ -104,6 +104,12 @@ describe("tray menu", () => {
     expect(document.activeElement).toBe(menu());
   });
 
+  it("rests closed while hidden and opens on popup:opened", async () => {
+    expect(host.querySelector(".tray")!.classList.contains("is-closed")).toBe(true);
+    await act(async () => listeners.get("popup:opened")!(null));
+    expect(host.querySelector(".tray")!.classList.contains("is-closed")).toBe(false);
+  });
+
   it("arrows cycle through the options and Escape closes", () => {
     key("ArrowDown");
     expect(activeId()).toBe("tray-dictation");
@@ -164,7 +170,7 @@ const rerender = async () => {
 describe("optional tray entries (S0)", () => {
   it("with every optional entry off, the menu keeps exactly the base items and asks nothing more", () => {
     expect(itemIds()).toEqual(BASE_ITEMS);
-    expect(host.querySelector(".tray")!.className).toBe("tray");
+    expect(host.querySelector(".tray")!.className).not.toContain("is-hk-paused");
     expect(listeners.has("hotkeys:paused")).toBe(false);
     expect(calls.filter((c) => c.startsWith("extras."))).toEqual([]);
     key("ArrowUp");

@@ -129,3 +129,7 @@ pub fn print_file(p: &Path) -> Result<()> {
     std::process::Command::new("lp").arg(p).spawn()?;
     Ok(())
 }
+
+pub fn apps_use_light_theme() -> bool {
+    false
+}

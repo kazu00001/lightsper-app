@@ -187,7 +187,7 @@ fn watch_settings(app: &AppHandle) {
             if next.hotkeys != prev.hotkeys {
                 hotkeys::register_all(&app);
             }
-            if next.appearance.theme != prev.appearance.theme {
+            if next.appearance.theme != prev.appearance.theme || next.appearance.mode != prev.appearance.mode {
                 let bg = winmgr::theme_bg(&app);
                 for (label, w) in app.webview_windows() {
                     if matches!(label.as_str(), "settings" | "onboarding" | "recorder") || label.starts_with("trimmer") {

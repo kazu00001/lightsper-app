@@ -7,7 +7,7 @@
 
 .cb-panel {
   /* Amber used as ink (icons, link tiles); darkened on light panel colors. */
-  --cb-accent-ink: var(--accent);
+  --cb-accent-ink: var(--accent-text);
   /* Red used as ink (errors, hovered delete); darkened on light panel colors. */
   --cb-danger-ink: var(--danger);
   height: 100%;
@@ -64,6 +64,9 @@
   --panel-border: rgba(12, 10, 16, 0.22);
 }
 .cb-panel.ink-light {
+  /* A dark panel color keeps the lamp inks even in the light colour mode. */
+  --cb-accent-ink: var(--accent);
+  --cb-danger-ink: #ff7a6a;
   --text: rgba(255, 255, 255, 0.94);
   --text-2: rgba(255, 255, 255, 0.74);
   --text-3: rgba(255, 255, 255, 0.6);
@@ -85,6 +88,33 @@
   --key-shadow-hover: var(--key-rest-hover), 0 6px 14px rgba(12, 7, 3, 0.32);
   --key-shadow-pressed: inset 0 1px 0 rgba(255, 236, 214, 0.04), inset 0 1px 2px rgba(0, 0, 0, 0.18), 0 0 0 var(--key-drop);
   --panel-border: rgba(255, 255, 255, 0.14);
+}
+
+/* Enter and exit (usePopupMotion). The window is opaque, so the frame stays
+   put and its content moves: opacity and a short rise on the shared tokens.
+   A hidden window rests in .is-closed, so the first frame Windows paints
+   never shows the final state; leaving is quicker and snapping closed
+   (the window is already going away) is instant. */
+.cb-panel > :is(.cb-head, .cb-filters, .cb-banner, .cb-list, .cb-foot) {
+  transition:
+    opacity var(--dur-enter) var(--ease-out),
+    transform var(--dur-enter) var(--ease-out);
+}
+.cb-panel:is(.is-closed, .is-leaving) > :is(.cb-head, .cb-filters, .cb-banner, .cb-list, .cb-foot) {
+  opacity: 0;
+  transform: translateY(6px);
+}
+.cb-panel.is-closed > :is(.cb-head, .cb-filters, .cb-banner, .cb-list, .cb-foot) {
+  transition: none;
+}
+.cb-panel.is-leaving > :is(.cb-head, .cb-filters, .cb-banner, .cb-list, .cb-foot) {
+  transition-duration: var(--dur-exit);
+  transition-timing-function: var(--ease-in);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cb-panel:is(.is-closed, .is-leaving) > :is(.cb-head, .cb-filters, .cb-banner, .cb-list, .cb-foot) {
+    transform: none;
+  }
 }
 
 /* Search well and settings key. */
@@ -505,6 +535,7 @@
 /* On light panel colors the dark amber ink reads on its own; an amber halo
    around it would look like a smudge. */
 .cb-panel.ink-dark .cb-row__pin,
+[data-mode="light"]:not([data-ink="light"]) .cb-panel:not(.ink-light) .cb-row__pin,
 [data-custom-bg="true"][data-ink="dark"] .cb-panel:not(.ink-light) .cb-row__pin {
   filter: none;
 }
@@ -794,5 +825,43 @@
   .cb-row__actions .ct-icon-btn:active,
   .cb-confirm:active {
     transform: none;
+  }
+}
+
+/* S11: Windows high contrast. The selected row and the active filter are
+   Highlight fills; the panel is outlined instead of shadowed. */
+@media (forced-colors: active) {
+  .cb-panel {
+    background: Canvas;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+  .cb-search {
+    background: Field;
+    border: 1px solid ButtonText;
+    box-shadow: none;
+  }
+  .cb-row {
+    color: CanvasText;
+  }
+  .cb-row.is-selected {
+    background: Highlight;
+    color: HighlightText;
+    box-shadow: none;
+    forced-color-adjust: none;
+  }
+  .cb-row.is-selected :is(.cb-row__meta, .cb-row__text, .cb-row__pin) {
+    color: HighlightText;
+  }
+  .cb-filters button {
+    color: ButtonText;
+  }
+  .cb-filters button.is-on {
+    background: Highlight;
+    color: HighlightText;
+    box-shadow: none;
+  }
+  .cb-row__pin {
+    filter: none;
   }
 }

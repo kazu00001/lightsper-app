@@ -510,7 +510,7 @@
 }
 /* The drop target answers a file held over it: the icon rises toward it. */
 .rec-drop.is-hover > svg {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .rec-drop.is-hover[data-busy="false"] > svg {
   transform: translateY(-3px) scale(1.06);
