@@ -398,6 +398,54 @@ pub fn window_process_name(hwnd: isize) -> Option<String> {
     }
 }
 
+/// Whether the process behind `proc` runs elevated, read from its token.
+/// `None` when the token cannot be opened or read.
+fn process_elevated(proc: HANDLE) -> Option<bool> {
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(proc, windows::Win32::Security::TOKEN_QUERY, &mut token).ok()?;
+        let mut elevation = windows::Win32::Security::TOKEN_ELEVATION::default();
+        let mut len = 0u32;
+        let res = windows::Win32::Security::GetTokenInformation(
+            token,
+            windows::Win32::Security::TokenElevation,
+            Some(&mut elevation as *mut _ as *mut c_void),
+            std::mem::size_of::<windows::Win32::Security::TOKEN_ELEVATION>() as u32,
+            &mut len,
+        );
+        let _ = CloseHandle(token);
+        res.ok()?;
+        Some(elevation.TokenIsElevated != 0)
+    }
+}
+
+/// Whether this process runs elevated. `None` when it cannot be read.
+pub fn own_elevated() -> Option<bool> {
+    process_elevated(unsafe { GetCurrentProcess() })
+}
+
+/// Whether the process owning `hwnd` runs elevated. `None` when unreadable.
+fn window_elevated(hwnd: isize) -> Option<bool> {
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h(hwnd), Some(&mut pid));
+        if pid == 0 {
+            return None;
+        }
+        let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let elevated = process_elevated(proc);
+        let _ = CloseHandle(proc);
+        elevated
+    }
+}
+
+/// Whether a Ctrl+V sent from here would be dropped by `hwnd`: its process is
+/// elevated and this one is not. False whenever either side cannot be read,
+/// so the paste goes out as it always did.
+pub fn input_blocked(hwnd: isize) -> bool {
+    super::elevation_blocks(window_elevated(hwnd), own_elevated())
+}
+
 pub fn window_title(hwnd: isize) -> String {
     unsafe {
         let mut buf = vec![0u16; 512];
@@ -1263,5 +1311,15 @@ mod menu_mask_tests {
         for vk in [0x10, 0x11, 0xA0, 0xA2, 0x5A, 0x56] {
             assert!(!is_menu_modifier(vk));
         }
+    }
+}
+
+#[cfg(test)]
+mod elevation_tests {
+    use super::own_elevated;
+
+    #[test]
+    fn this_process_can_read_its_own_elevation() {
+        assert!(own_elevated().is_some());
     }
 }

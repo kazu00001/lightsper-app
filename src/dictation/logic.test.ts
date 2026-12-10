@@ -52,6 +52,19 @@ describe("texts", () => {
     expect(deliveryNote("pasted")).toMatch(/Pegado/);
     expect(deliveryNote("copied")).toMatch(/Ctrl\+V/);
     expect(deliveryNote(null)).toBe("Listo");
+    expect(deliveryNote("none")).toBe("Listo");
+  });
+  it("keeps the old wording when a delivery has no note", () => {
+    expect(deliveryNote("pasted", null)).toBe("Pegado donde estabas");
+    expect(deliveryNote("copied", null)).toBe("Copiado: pegalo con Ctrl+V");
+    expect(deliveryNote("copied", undefined)).toBe("Copiado: pegalo con Ctrl+V");
+  });
+  it("says why the text was only copied when the window is an administrator's", () => {
+    expect(deliveryNote("copied", "admin")).toBe("Esa ventana es de administrador. Copiado: pegalo con Ctrl+V");
+  });
+  it("ignores a note on a delivery that was not a copy", () => {
+    expect(deliveryNote("pasted", "admin")).toBe("Pegado donde estabas");
+    expect(deliveryNote("none", "admin")).toBe("Listo");
   });
   it("previews long text on one line", () => {
     expect(preview("hola\n  mundo")).toBe("hola mundo");

@@ -32,6 +32,20 @@ pub enum Outcome {
     None,
 }
 
+/// What `deliver` did, and whether a paste was refused because the target
+/// window is an administrator's (the text then waits on the clipboard).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Delivery {
+    pub outcome: Outcome,
+    pub admin_blocked: bool,
+}
+
+impl From<Outcome> for Delivery {
+    fn from(outcome: Outcome) -> Self {
+        Self { outcome, admin_blocked: false }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Target {
     pub hwnd: isize,
@@ -187,15 +201,26 @@ fn should_restore(seq_after_write: u32, seq_now: u32) -> bool {
 /// `on_sent` runs once, right after the first Ctrl+V is sent: from there the
 /// outcome is always `Pasted`, so the caller can close the folder while the
 /// paste is checked (and sent again if it was dropped).
-pub fn deliver(text: &str, target: Option<&Target>, auto_copy: bool, auto_paste: bool, on_sent: impl FnOnce()) -> Outcome {
+pub fn deliver(text: &str, target: Option<&Target>, auto_copy: bool, auto_paste: bool, on_sent: impl FnOnce()) -> Delivery {
     if text.trim().is_empty() {
-        return Outcome::None;
+        return Outcome::None.into();
     }
     if auto_paste {
         if let Some(t) = target {
+            // Windows drops the Ctrl+V a normal process sends to an elevated
+            // window, so none is sent: the text stays on the clipboard (as a
+            // normal item, whatever the copy setting says) and the caller
+            // tells the user to paste by hand.
+            if platform::input_blocked(t.hwnd) {
+                log::warn!("paste: the target window is elevated and this app is not, no Ctrl+V sent");
+                return match platform::clipboard_set_text(text, false) {
+                    Ok(()) => Delivery { outcome: Outcome::Copied, admin_blocked: true },
+                    Err(_) => Outcome::None.into(),
+                };
+            }
             let snapshot = if auto_copy { None } else { platform::clipboard_snapshot() };
             if platform::clipboard_set_text(text, !auto_copy).is_err() {
-                return Outcome::None;
+                return Outcome::None.into();
             }
             // Taken right after our write, so a copy made while focusing or
             // pasting also counts as "someone copied meanwhile".
@@ -245,19 +270,19 @@ pub fn deliver(text: &str, target: Option<&Target>, auto_copy: bool, auto_paste:
                         }
                     });
                 }
-                return Outcome::Pasted;
+                return Outcome::Pasted.into();
             }
             // Not reachable: keep the text copied (as a normal clipboard item).
             let _ = platform::clipboard_set_text(text, false);
-            return Outcome::Copied;
+            return Outcome::Copied.into();
         }
     }
     if auto_copy || auto_paste {
         if platform::clipboard_set_text(text, false).is_ok() {
-            return Outcome::Copied;
+            return Outcome::Copied.into();
         }
     }
-    Outcome::None
+    Outcome::None.into()
 }
 
 /// Press Enter once in the focused control, after a paste ("Dictar y
@@ -629,8 +654,15 @@ mod restore_tests {
     #[test]
     fn nothing_to_paste_never_reports_a_sent_paste() {
         let mut sent = false;
-        assert_eq!(deliver("   ", None, true, true, || sent = true), Outcome::None);
-        assert_eq!(deliver("hola", None, false, false, || sent = true), Outcome::None);
+        assert_eq!(deliver("   ", None, true, true, || sent = true), Delivery::from(Outcome::None));
+        assert_eq!(deliver("hola", None, false, false, || sent = true), Delivery::from(Outcome::None));
         assert!(!sent);
+    }
+
+    #[test]
+    fn a_plain_outcome_is_a_delivery_that_was_not_blocked() {
+        for o in [Outcome::Pasted, Outcome::Copied, Outcome::None] {
+            assert_eq!(Delivery::from(o), Delivery { outcome: o, admin_blocked: false });
+        }
     }
 }

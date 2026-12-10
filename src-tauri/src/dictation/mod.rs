@@ -5,7 +5,9 @@
 //!
 //! Module-internal events (besides the contract `dictation:state`,
 //! `dictation:level`, `dictation:local-model`):
-//! - `dictation:delivery` `{ outcome: "pasted" | "copied" | "none" }` → folder
+//! - `dictation:delivery` `{ outcome: "pasted" | "copied" | "none" }`, with
+//!   `note: "admin"` only when the copy stands for a paste that a window of
+//!   an administrator would have dropped → folder
 //! - `dictation:recorder-state` (DictationState), `dictation:recorder-level`
 //!   (0..1), `dictation:recorder-tab` ("record" | "file" | "pending") → recorder
 //!

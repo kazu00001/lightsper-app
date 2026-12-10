@@ -31,6 +31,9 @@ fn existing_paths(row: &ClipRow) -> AppResult<Vec<PathBuf>> {
     Ok(paths)
 }
 
+/// Toast when the target window is an administrator's: no Ctrl+V is sent.
+const ADMIN_TOAST: &str = "Esa ventana es de administrador. Quedó copiado: pegalo con Ctrl+V.";
+
 /// Put an item on the clipboard. Returns the toast text for a plain copy.
 fn write_item(app: &AppHandle, row: &ClipRow) -> AppResult<&'static str> {
     let res = match row.kind.as_str() {
@@ -111,7 +114,11 @@ pub fn paste(app: &AppHandle, id: &str) -> AppResult<()> {
             }
         };
         emit_changed(&app);
-        if target != 0 && platform::focus_window(target) {
+        if target != 0 && platform::input_blocked(target) {
+            // The item is on the clipboard; Windows would drop the Ctrl+V.
+            log::info!("clipboard paste: the target window is elevated, copied only");
+            toast::success(&app, ADMIN_TOAST);
+        } else if target != 0 && platform::focus_window(target) {
             // Let the target restore its caret before the keystroke arrives.
             std::thread::sleep(Duration::from_millis(30));
             platform::send_paste();
@@ -301,4 +308,19 @@ pub fn start_drag(app: &AppHandle, window: &WebviewWindow, id: &str) -> AppResul
         .map(PathBuf::from)
         .or_else(|| (row.kind == "image").then(|| paths[0].clone()));
     drag_files(app, window, paths, preview, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_administrator_toast_tells_the_user_to_paste_by_hand() {
+        assert_eq!(ADMIN_TOAST, "Esa ventana es de administrador. Quedó copiado: pegalo con Ctrl+V.");
+    }
+
+    #[test]
+    fn the_administrator_toast_fits_the_two_lines_a_toast_shows() {
+        assert!(ADMIN_TOAST.chars().count() <= 90);
+    }
 }
