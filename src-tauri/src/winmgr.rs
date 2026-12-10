@@ -140,6 +140,19 @@ pub fn build(app: &AppHandle, o: &WinOpts) -> tauri::Result<WebviewWindow> {
     if o.exclude_from_capture {
         platform::exclude_from_capture(&w, true);
     }
+    // A dead renderer is reloaded at once, hidden or not. The hook only hands
+    // the label over; the reload runs off the UI thread.
+    let handle = app.clone();
+    let label = o.label.clone();
+    platform::on_renderer_exit(&w, move || {
+        let handle = handle.clone();
+        let label = label.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Some(w) = handle.get_webview_window(&label) {
+                crate::watchdog::recover(&w);
+            }
+        });
+    });
     Ok(w)
 }
 
