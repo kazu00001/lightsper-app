@@ -18,6 +18,7 @@ pub mod paths;
 pub mod platform;
 pub mod rpc;
 pub mod secrets;
+pub mod session;
 pub mod settings;
 pub mod status;
 pub mod toast;
@@ -167,6 +168,8 @@ fn setup(app: &AppHandle) {
     } else if !hidden_launch {
         toast::show(app, "Lightsper está listo en la bandeja", toast::Kind::Info);
     }
+    // After the "ready" toast: a toast replaces the previous one, so this notice wins.
+    session::start(app);
 
     watch_settings(app);
     watchdog::start(app);
@@ -261,7 +264,10 @@ pub fn run() {
             }
         }
         // Stop the replay buffer and delete its ring so no screen footage stays on disk (R3).
-        RunEvent::Exit => recording::on_exit(app),
+        RunEvent::Exit => {
+            recording::on_exit(app);
+            session::clean_exit(app);
+        }
         _ => {}
     });
 }
