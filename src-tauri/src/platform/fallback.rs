@@ -10,6 +10,9 @@ use tauri::{Runtime, WebviewWindow};
 pub fn monitors() -> Vec<MonitorInfo> {
     Vec::new()
 }
+pub fn monitors_geometry() -> Vec<MonitorInfo> {
+    Vec::new()
+}
 pub fn cursor_pos() -> (i32, i32) {
     (0, 0)
 }

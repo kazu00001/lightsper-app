@@ -121,14 +121,17 @@ fn with_session<T>(gen: u64, f: impl FnOnce(&mut Session) -> AppResult<T>) -> Ap
 
 /// Monitors, compared by their actual rects/DPI on every call (C6): a total
 /// desktop rect that stays the same can still hide a swapped or re-arranged
-/// monitor. Overlays of monitors that are gone are destroyed.
+/// monitor. Overlays of monitors that are gone are destroyed. The comparison
+/// uses the geometry-only list (no friendly-name query); the full list is read
+/// only when the geometry changed or nothing is stored yet.
 fn monitors_cached(app: &AppHandle) -> Vec<MonitorInfo> {
-    let fresh = platform::monitors();
+    let geometry = platform::monitors_geometry();
     if let Some((_, old)) = MONITORS.lock().as_ref() {
-        if !old.is_empty() && !frame::monitors_changed(old, &fresh) {
+        if !old.is_empty() && !frame::monitors_changed(old, &geometry) {
             return old.clone();
         }
     }
+    let fresh = platform::monitors();
     store_monitors(app, fresh.clone());
     fresh
 }

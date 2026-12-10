@@ -166,6 +166,19 @@ mod tests {
     }
 
     #[test]
+    fn lists_that_differ_only_in_names_are_unchanged() {
+        // The stored list has friendly names; the geometry-only list has the
+        // "Pantalla N" fallbacks.
+        let mut stored = vec![mon(0, 0, 1920), mon(1, 1920, 1920)];
+        stored[0].name = "DELL U2720Q".into();
+        stored[1].name = "LG 27GL850".into();
+        let mut geometry = stored.clone();
+        geometry[0].name = "Pantalla 1".into();
+        geometry[1].name = "Pantalla 2".into();
+        assert!(!monitors_changed(&stored, &geometry));
+    }
+
+    #[test]
     fn finds_overlays_of_unplugged_monitors() {
         let a = vec![mon(0, 0, 1920), mon(1, 1920, 1920), mon(2, 3840, 1920)];
         assert_eq!(gone_monitors(&a, &a[..1]), vec![1, 2]);
