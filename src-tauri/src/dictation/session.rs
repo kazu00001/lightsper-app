@@ -244,9 +244,7 @@ fn dictation_text(text: String, voice_commands: bool) -> AppResult<String> {
 
 fn engine_ready(app: &AppHandle, cfg: &Transcription) -> AppResult<()> {
     if cfg.engine == "local" {
-        if !local::is_installed(app, &cfg.local_model) {
-            return Err(local::missing());
-        }
+        local::ensure_ready(app, &cfg.local_model)?;
     } else if crate::secrets::groq_key().is_none() {
         return Err(groq::missing_key());
     }
