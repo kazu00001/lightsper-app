@@ -42,6 +42,7 @@ describe("error bubble", () => {
     expect(errorActions("offline")).toEqual({ retry: true, settings: false });
     expect(errorActions("groq_key_missing")).toEqual({ retry: false, settings: true });
     expect(errorActions("no_speech")).toEqual({ retry: false, settings: false });
+    expect(errorActions("local_model_missing")).toEqual({ retry: false, settings: true });
     expect(errorActions(undefined)).toEqual({ retry: false, settings: false });
   });
 });
@@ -77,6 +78,10 @@ describe("showDoneBubble", () => {
 describe("showErrorBubble", () => {
   it("stays silent when nothing was heard", () => {
     expect(showErrorBubble("no_speech")).toBe(false);
+  });
+  it("explains that the local model is still downloading, with no Settings button", () => {
+    expect(showErrorBubble("local_model_downloading")).toBe(true);
+    expect(errorActions("local_model_downloading")).toEqual({ retry: false, settings: false });
   });
   it("still explains real failures", () => {
     expect(showErrorBubble("offline")).toBe(true);

@@ -342,6 +342,12 @@ pub async fn install(app: &AppHandle, id: &str) -> AppResult<bool> {
         }
     }
     emit(app);
+    // The one place a download ends (a second start was refused above), so
+    // the toast fires once per download, whether or not a guide is open.
+    match &res {
+        Ok(()) => crate::toast::success(app, ready_toast()),
+        Err(e) => crate::toast::error(app, &failed_toast(&e.message)),
+    }
     res.map(|_| true)
 }
 
@@ -371,6 +377,53 @@ pub fn remove(app: &AppHandle) -> AppResult<bool> {
 
 pub fn missing() -> AppError {
     AppError::new("local_model_missing", "Instalá el modelo local en Configuración > Transcripción.")
+}
+
+/// What a transcription finds when it asks for the local model (the
+/// dictation hotkey, the recorder's retry, a file or a video): the model is
+/// there, it is still downloading (with the share done when it is known), or
+/// nothing is installed and nothing is downloading.
+fn gate(installed: bool, installing: bool, progress: Option<f64>) -> AppResult<()> {
+    if installed {
+        return Ok(());
+    }
+    if !installing {
+        return Err(missing());
+    }
+    let message = match progress {
+        Some(p) => format!("El modelo local todavía se está descargando ({} %). Probá de nuevo en un momento.", percent(p)),
+        None => "El modelo local todavía se está descargando. Probá de nuevo en un momento.".to_string(),
+    };
+    Err(AppError::new("local_model_downloading", message))
+}
+
+/// The same percentage Settings shows for the download (`Math.round(p * 100)`).
+fn percent(progress: f64) -> u32 {
+    (progress.clamp(0.0, 1.0) * 100.0).round() as u32
+}
+
+/// Ok when the model can transcribe now; otherwise the error to show.
+pub fn ensure_ready(app: &AppHandle, id: &str) -> AppResult<()> {
+    // The download state is read before the disk is checked, so a download
+    // that ends between the two answers "ready" (or "downloading" once
+    // more), not "missing".
+    let installing = INSTALLING.load(Ordering::SeqCst);
+    let progress = LAST.lock().1;
+    gate(is_installed(app, id), installing, progress)
+}
+
+/// Toast text when a download ends well.
+fn ready_toast() -> &'static str {
+    "El modelo local ya está listo."
+}
+
+/// Toast text when a download fails: what it is about, then the cause as
+/// the download reported it, which is already a full sentence with its own
+/// advice. Nothing else is added: a toast shows two lines at most.
+fn failed_toast(cause: &str) -> String {
+    let cause = cause.trim();
+    let stop = if cause.ends_with(['.', '!', '?', '…']) { "" } else { "." };
+    format!("Modelo local: {cause}{stop}")
 }
 
 /// Files deleted when dropped.
@@ -507,6 +560,66 @@ pub async fn transcribe_timed(app: &AppHandle, samples16k: &[f32], language: &st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_installed_model_is_ready_whatever_the_download_state() {
+        assert!(gate(true, false, None).is_ok());
+        assert!(gate(true, true, Some(0.4)).is_ok());
+        assert!(gate(true, true, None).is_ok());
+    }
+
+    #[test]
+    fn a_running_download_says_so_with_the_percentage_settings_shows() {
+        let e = gate(false, true, Some(0.426)).unwrap_err();
+        assert_eq!(e.code, "local_model_downloading");
+        assert_eq!(e.message, "El modelo local todavía se está descargando (43 %). Probá de nuevo en un momento.");
+        let e = gate(false, true, Some(0.0)).unwrap_err();
+        assert!(e.message.contains("(0 %)"), "{}", e.message);
+        let e = gate(false, true, Some(1.0)).unwrap_err();
+        assert!(e.message.contains("(100 %)"), "{}", e.message);
+    }
+
+    #[test]
+    fn a_download_without_a_known_progress_makes_up_no_number() {
+        let e = gate(false, true, None).unwrap_err();
+        assert_eq!(e.code, "local_model_downloading");
+        assert_eq!(e.message, "El modelo local todavía se está descargando. Probá de nuevo en un momento.");
+        assert!(!e.message.chars().any(|c| c.is_ascii_digit()), "{}", e.message);
+    }
+
+    #[test]
+    fn with_no_model_and_no_download_the_answer_is_the_old_one() {
+        let e = gate(false, false, None).unwrap_err();
+        let old = missing();
+        assert_eq!(e.code, "local_model_missing");
+        assert_eq!(e.code, old.code);
+        assert_eq!(e.message, old.message);
+        assert_eq!(e.message, "Instalá el modelo local en Configuración > Transcripción.");
+        // A stale progress value from a finished download changes nothing.
+        let e = gate(false, false, Some(0.7)).unwrap_err();
+        assert_eq!(e.code, "local_model_missing");
+    }
+
+    #[test]
+    fn the_toasts_say_what_happened() {
+        assert_eq!(ready_toast(), "El modelo local ya está listo.");
+        assert_eq!(
+            failed_toast("No se pudo descargar el modelo. Revisá internet y reintentá."),
+            "Modelo local: No se pudo descargar el modelo. Revisá internet y reintentá."
+        );
+        // A cause that comes without a final stop gets one.
+        assert_eq!(failed_toast("Algo salió mal"), "Modelo local: Algo salió mal.");
+        assert_eq!(failed_toast("  Algo salió mal  "), "Modelo local: Algo salió mal.");
+    }
+
+    #[test]
+    fn the_failure_toast_fits_the_two_lines_a_toast_shows() {
+        // toast.css clamps a toast to two lines. Measured with the app's
+        // font, 91 characters of this kind of text fit and 93 do not; the
+        // longest cause a download reports today is the one below.
+        let longest = "El paquete descargado no trae whisper-cli. Reintentá más tarde.";
+        assert!(failed_toast(longest).chars().count() <= 90, "{}", failed_toast(longest));
+    }
 
     #[test]
     fn removing_a_model_keeps_the_engine_and_other_models() {
