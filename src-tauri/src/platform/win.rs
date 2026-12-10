@@ -1321,6 +1321,14 @@ fn is_render_exit(kind: i32) -> bool {
     kind == webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED.0
 }
 
+/// The calling thread gives way to everything else: for long background
+/// work nobody is waiting for.
+pub fn lower_thread_priority() {
+    unsafe {
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+    }
+}
+
 /// Call `on_exit` when this window's WebView2 renderer process exits. Tauri and
 /// wry expose no such hook on Windows, so it is `ProcessFailed` on the
 /// WebView2 itself. The handler runs on the UI thread: `on_exit` must only hand

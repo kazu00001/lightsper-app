@@ -83,6 +83,8 @@ pub fn show_and_focus<R: Runtime>(w: &WebviewWindow<R>) {
 pub fn exclude_from_capture<R: Runtime>(w: &WebviewWindow<R>, on: bool) {
     let _ = w.set_content_protected(on);
 }
+/// Thread priorities are left alone off Windows.
+pub fn lower_thread_priority() {}
 /// No renderer hook off Windows.
 pub fn on_renderer_exit<R: Runtime>(_w: &WebviewWindow<R>, _on_exit: impl Fn() + Send + 'static) {}
 pub fn set_window_rect<R: Runtime>(w: &WebviewWindow<R>, r: Rect) {

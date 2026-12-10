@@ -100,6 +100,9 @@ export function ExtrasSection() {
             <Select label="Espera" value={String(c.delaySecs)} options={delayOptions(c.delaySecs)} onChange={(v) => sv.save({ capture: { delaySecs: Number(v) } })} />
           </Field>
         )}
+        <Field label="Buscar dentro de las capturas" hint="Lee el texto de tus capturas para encontrarlas en Historial. Un video se encuentra solo por lo que se dijo, si tiene transcripción. Todo queda en esta PC.">
+          <Toggle label="Buscar dentro de las capturas" checked={c.searchText} onChange={(searchText) => sv.save({ capture: { searchText } })} />
+        </Field>
       </Group>
 
       <Group title="Portapapeles">

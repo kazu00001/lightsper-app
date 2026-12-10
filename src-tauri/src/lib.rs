@@ -202,6 +202,9 @@ fn watch_settings(app: &AppHandle) {
                     }
                 }
             }
+            if next.capture.search_text && !prev.capture.search_text {
+                capture::search_text_turned_on(&app);
+            }
             prev = next;
         }
     });

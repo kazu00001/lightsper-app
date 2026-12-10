@@ -2,7 +2,7 @@
 
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Check, CircleAlert, CircleCheck, Copy, ExternalLink, Film, FolderOpen, ImageIcon, Info, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
+import { Check, CircleAlert, CircleCheck, Copy, ExternalLink, Film, FolderOpen, ImageIcon, Info, RefreshCw, Search, Trash2, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { app, dictation, media } from "../shared/api";
 import { on } from "../shared/rpc";
@@ -418,22 +418,29 @@ export function ColorField({
 
 // ------------------------------------------------------------- media ----
 
-export function MediaGrid({ pageSize = 12, pageable = false }: { pageSize?: number; pageable?: boolean }) {
+/** `query`: only the items whose text holds it ("Buscar dentro de las capturas"). */
+export function MediaGrid({ pageSize = 12, pageable = false, query = "", onClearQuery }: { pageSize?: number; pageable?: boolean; query?: string; onClearQuery?: () => void }) {
   const [items, setItems] = useState<MediaItem[] | null>(null);
   const [limit, setLimit] = useState(pageSize);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
-  const load = useCallback(async (n: number) => {
-    try {
-      const list = await media.list(n, 0);
-      setItems(list);
-      setDone(list.length < n);
-      setError(null);
-    } catch (e) {
-      setError(errorText(e, "No se pudo leer el historial de capturas."));
-    }
-  }, []);
+  const reqId = useRef(0);
+  const load = useCallback(
+    async (n: number) => {
+      const id = ++reqId.current;
+      try {
+        const list = await media.list(n, 0, query);
+        if (id !== reqId.current) return; // a newer search won
+        setItems(list);
+        setDone(list.length < n);
+        setError(null);
+      } catch (e) {
+        if (id === reqId.current) setError(errorText(e, "No se pudo leer el historial de capturas."));
+      }
+    },
+    [query],
+  );
   useEffect(() => {
     void load(limit);
   }, [load, limit]);
@@ -449,6 +456,20 @@ export function MediaGrid({ pageSize = 12, pageable = false }: { pageSize?: numb
           <div key={i} className="media-card is-skeleton" />
         ))}
       </div>
+    );
+  if (!items.length && query)
+    return (
+      <EmptyState
+        icon={<Search size={22} />}
+        title={`Nada coincide con «${query}»`}
+        action={
+          onClearQuery && (
+            <Button size="s" onClick={onClearQuery}>
+              Limpiar búsqueda
+            </Button>
+          )
+        }
+      />
     );
   if (!items.length)
     return <EmptyState icon={<ImageIcon size={22} />} title="Todavía no hay capturas ni videos" hint="Las últimas aparecen acá para volver a copiarlas o abrir el archivo." />;

@@ -33,11 +33,12 @@ afterEach(() => {
 });
 
 type Dictation = { autoStopSecs?: number; aiPolish?: boolean; aiPolishStyle?: string };
+const SEARCH = "Buscar dentro de las capturas";
 
-async function show(t: Dictation = {}, hasKey: boolean | "unknown" = true): Promise<void> {
+async function show(t: Dictation = {}, hasKey: boolean | "unknown" = true, searchText = false): Promise<void> {
   const settings = {
     transcription: { autoStopSecs: 0, aiPolish: false, aiPolishStyle: "clean", ...t },
-    capture: { delayedCapture: false, delaySecs: 3 },
+    capture: { delayedCapture: false, delaySecs: 3, searchText },
     clipboard: { quickPasteNumbers: false },
     app: { pauseHotkeysMenu: false },
   };
@@ -133,6 +134,26 @@ describe("ExtrasSection", () => {
     expect(host.textContent ?? "").toContain(NO_KEY_HINT);
     await act(async () => polishSwitch().click());
     expect(save).toHaveBeenCalledWith({ transcription: { aiPolish: false } });
+  });
+
+  it("offers the search inside captures turned off, saying that the text stays on this PC", async () => {
+    await show();
+    const sw = host.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${SEARCH}"]`)!;
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    const text = host.textContent ?? "";
+    expect(text).toContain("Lee el texto de tus capturas para encontrarlas en Historial. Un video se encuentra solo por lo que se dijo, si tiene transcripción. Todo queda en esta PC.");
+    expect(text.indexOf("Capturas")).toBeLessThan(text.indexOf(SEARCH));
+    expect(text.indexOf(SEARCH)).toBeLessThan(text.indexOf("Portapapeles"));
+    await act(async () => sw.click());
+    expect(save).toHaveBeenCalledWith({ capture: { searchText: true } });
+  });
+
+  it("shows the search inside captures turned on, and turns it off", async () => {
+    await show({}, true, true);
+    const sw = host.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${SEARCH}"]`)!;
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    await act(async () => sw.click());
+    expect(save).toHaveBeenCalledWith({ capture: { searchText: false } });
   });
 
   it("leaves the AI polish usable when the key cannot be checked", async () => {

@@ -81,9 +81,9 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS media_history (
         CREATE INDEX IF NOT EXISTS media_history_path ON media_history(path);";
 
 pub fn init(app: &AppHandle) -> anyhow::Result<()> {
-    crate::db::conn(app).execute_batch(
-        SCHEMA,
-    )?;
+    let conn = crate::db::conn(app);
+    conn.execute_batch(SCHEMA)?;
+    ensure_text_column(&conn)?;
     Ok(())
 }
 
@@ -105,6 +105,9 @@ pub fn add(app: &AppHandle, item: &MediaItem) -> AppResult<()> {
         ],
     )?;
     let _ = app.emit(EVENT_CHANGED, ());
+    if item.kind == MediaKind::Image {
+        crate::capture::read_new_captures(app);
+    }
     Ok(())
 }
 
@@ -320,12 +323,107 @@ pub fn enforce_retention(app: &AppHandle) -> (usize, usize) {
     (removed, swept)
 }
 
+// ------------------------------------------- text inside captures (S11) ----
+//
+// Optional ("Buscar dentro de las capturas", `capture.searchText`, off by
+// default). `ocr_text` holds what the offline OCR read in a capture: NULL =
+// not read yet, "" = read with nothing found, or not readable. Neither is
+// read again. The text never leaves this PC and never travels to the page.
+
+/// Add the text column to a table made before it existed. Additive: every
+/// row stays as it was, with no text yet.
+fn ensure_text_column(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
+    let there = conn.prepare("SELECT 1 FROM pragma_table_info('media_history') WHERE name = 'ocr_text'")?.exists([])?;
+    if !there {
+        conn.execute("ALTER TABLE media_history ADD COLUMN ocr_text TEXT", [])?;
+    }
+    Ok(())
+}
+
+/// A text as it is compared in a search: lowercased, with every run of
+/// spaces and line breaks as one space (the OCR gives one line per row of
+/// text, and the words searched may sit on two of them).
+fn search_form(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+/// Items whose text holds `query`, newest first: a capture by the text read
+/// in it, a video by what was said. Case is ignored, and `%` and `_` are
+/// plain characters.
+fn search_rows(conn: &rusqlite::Connection, query: &str, limit: u32, offset: u32) -> rusqlite::Result<Vec<MediaItem>> {
+    let needle = search_form(query);
+    if needle.is_empty() || limit == 0 {
+        return Ok(Vec::new());
+    }
+    // The match is done here, not with LIKE: SQLite ignores case only for
+    // ASCII, and here no character of the query is a wildcard.
+    let mut st = conn.prepare(
+        "SELECT id, kind, path, thumb, created_at, width, height, duration_ms, transcript, has_audio, ocr_text
+         FROM media_history
+         WHERE (kind = 'image' AND ocr_text IS NOT NULL AND ocr_text != '') OR (kind = 'video' AND transcript IS NOT NULL AND transcript != '')
+         ORDER BY created_at DESC",
+    )?;
+    let mut rows = st.query([])?;
+    let mut out = Vec::new();
+    let mut skipped = 0;
+    while let Some(r) = rows.next()? {
+        // The text first: an item is built only for a match.
+        let kind: String = r.get(1)?;
+        let text: Option<String> = r.get(if kind == "video" { 8 } else { 10 })?;
+        if !text.is_some_and(|t| search_form(&t).contains(&needle)) {
+            continue;
+        }
+        if skipped < offset {
+            skipped += 1;
+            continue;
+        }
+        out.push(row(r)?);
+        if out.len() as u32 >= limit {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+/// `search_rows` on the app's database, with the missing files marked.
+pub fn search(app: &AppHandle, query: &str, limit: u32, offset: u32) -> AppResult<Vec<MediaItem>> {
+    let mut items = search_rows(&crate::db::conn(app), query, limit, offset)?;
+    fill_missing(&mut items);
+    Ok(items)
+}
+
+/// The captures not read yet, newest first: (id, path).
+fn unread_images(conn: &rusqlite::Connection, limit: u32) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut st = conn.prepare("SELECT id, path FROM media_history WHERE kind = 'image' AND ocr_text IS NULL ORDER BY created_at DESC LIMIT ?1")?;
+    let rows = st.query_map([limit], |r| Ok((r.get(0)?, r.get(1)?)))?.collect();
+    rows
+}
+
+/// `unread_images` on the app's database.
+pub(crate) fn next_unread(app: &AppHandle, limit: u32) -> AppResult<Vec<(String, String)>> {
+    Ok(unread_images(&crate::db::conn(app), limit)?)
+}
+
+/// Keep what was read in a capture ("" when nothing, or when it cannot be read).
+fn store_text(conn: &rusqlite::Connection, id: &str, text: &str) -> rusqlite::Result<usize> {
+    conn.execute("UPDATE media_history SET ocr_text = ?2 WHERE id = ?1", rusqlite::params![id, text])
+}
+
+/// `store_text` on the app's database.
+pub(crate) fn set_text(app: &AppHandle, id: &str, text: &str) -> AppResult<()> {
+    store_text(&crate::db::conn(app), id, text)?;
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct ListArgs {
     #[serde(default = "default_limit")]
     limit: u32,
     #[serde(default)]
     offset: u32,
+    /// "Buscar dentro de las capturas": only the items whose text holds it.
+    #[serde(default)]
+    query: String,
 }
 
 fn default_limit() -> u32 {
@@ -343,7 +441,8 @@ pub async fn rpc(app: &AppHandle, method: &str, a: Value) -> AppResult<Value> {
             let a: ListArgs = args(a)?;
             // The disk checks must not run on the async runtime (N4).
             let app = app.clone();
-            let items = tauri::async_runtime::spawn_blocking(move || list(&app, a.limit.min(500), a.offset))
+            let searching = !a.query.trim().is_empty() && crate::settings::get(&app).capture.search_text;
+            let items = tauri::async_runtime::spawn_blocking(move || if searching { search(&app, &a.query, a.limit.min(500), a.offset) } else { list(&app, a.limit.min(500), a.offset) })
                 .await
                 .map_err(AppError::internal)??;
             ok(items)
@@ -393,6 +492,161 @@ mod schema_tests {
             .query_row("EXPLAIN QUERY PLAN SELECT id FROM media_history WHERE path = ?1", ["x"], |r| r.get(3))
             .unwrap();
         assert!(plan.contains("media_history_path"), "{plan}");
+    }
+}
+
+#[cfg(test)]
+mod text_tests {
+    use super::*;
+    use rusqlite::Connection;
+
+    fn db() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        ensure_text_column(&c).unwrap();
+        c
+    }
+
+    fn put(c: &Connection, id: &str, kind: &str, created_at: i64, ocr: Option<&str>, transcript: Option<&str>) {
+        c.execute(
+            "INSERT INTO media_history (id, kind, path, created_at, transcript) VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![id, kind, format!("C:/x/{id}.png"), created_at, transcript],
+        )
+        .unwrap();
+        if let Some(t) = ocr {
+            store_text(c, id, t).unwrap();
+        }
+    }
+
+    fn found(c: &Connection, q: &str) -> Vec<String> {
+        search_rows(c, q, 100, 0).unwrap().into_iter().map(|m| m.id).collect()
+    }
+
+    #[test]
+    fn a_table_made_before_the_text_column_gets_it_and_keeps_its_rows() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        c.execute(
+            "INSERT INTO media_history (id, kind, path, thumb, created_at, width, height, duration_ms, transcript, has_audio)
+             VALUES ('old', 'video', 'C:/v.mp4', 'C:/t.png', 77, 1920, 1080, 5000, 'hola', 1)",
+            [],
+        )
+        .unwrap();
+        ensure_text_column(&c).unwrap();
+        // A second start finds the column and changes nothing.
+        ensure_text_column(&c).unwrap();
+        let (path, created, w, transcript, audio, text): (String, i64, u32, Option<String>, i32, Option<String>) = c
+            .query_row("SELECT path, created_at, width, transcript, has_audio, ocr_text FROM media_history WHERE id = 'old'", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
+            })
+            .unwrap();
+        assert_eq!((path.as_str(), created, w, transcript.as_deref(), audio, text), ("C:/v.mp4", 77, 1920, Some("hola"), 1, None));
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM media_history", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    }
+
+    #[test]
+    fn a_capture_is_found_by_its_text_and_a_video_by_what_was_said_ignoring_case() {
+        let c = db();
+        put(&c, "bill", "image", 4, Some("Factura N° 123\r\nÉL pagó"), None);
+        put(&c, "blank", "image", 3, Some(""), None);
+        put(&c, "unread", "image", 2, None, None);
+        put(&c, "talk", "video", 1, None, Some("Hola, Ñandú"));
+        assert_eq!(found(&c, "factura"), ["bill"]);
+        assert_eq!(found(&c, "él PAGÓ"), ["bill"]);
+        assert_eq!(found(&c, "ñandú"), ["talk"]);
+        assert_eq!(found(&c, "  hola  "), ["talk"]);
+        assert!(found(&c, "nada de esto").is_empty());
+        // Not by its path, its kind or its id.
+        assert!(found(&c, "png").is_empty());
+        assert!(found(&c, "image").is_empty());
+    }
+
+    #[test]
+    fn a_search_of_several_words_finds_them_across_a_line_break() {
+        let c = db();
+        put(&c, "a", "image", 1, Some("Total\r\nfactura   de  luz"), None);
+        assert_eq!(found(&c, "total factura"), ["a"]);
+        assert_eq!(found(&c, "factura de luz"), ["a"]);
+        assert_eq!(found(&c, "total   factura"), ["a"]);
+        assert!(found(&c, "totalfactura").is_empty());
+    }
+
+    #[test]
+    fn adding_an_item_again_drops_its_text_so_it_is_read_again() {
+        let c = db();
+        put(&c, "a", "image", 1, Some("recibo"), None);
+        c.execute(
+            "INSERT OR REPLACE INTO media_history (id, kind, path, thumb, created_at, width, height, duration_ms, transcript, has_audio)
+             VALUES ('a', 'image', 'C:/x/a.png', '', 1, 0, 0, 0, NULL, 0)",
+            [],
+        )
+        .unwrap();
+        assert_eq!(unread_images(&c, 5).unwrap().len(), 1);
+        assert!(found(&c, "recibo").is_empty());
+    }
+
+    #[test]
+    fn percent_and_underscore_are_plain_characters() {
+        let c = db();
+        put(&c, "pct", "image", 2, Some("100% listo"), None);
+        put(&c, "und", "image", 1, Some("mi_archivo"), None);
+        assert_eq!(found(&c, "%"), ["pct"]);
+        assert_eq!(found(&c, "_"), ["und"]);
+        assert_eq!(found(&c, "0% l"), ["pct"]);
+    }
+
+    #[test]
+    fn matches_come_newest_first_and_in_pages() {
+        let c = db();
+        for (id, at) in [("a", 10), ("b", 30), ("c", 20), ("d", 40)] {
+            put(&c, id, "image", at, Some("recibo"), None);
+        }
+        assert_eq!(found(&c, "recibo"), ["d", "b", "c", "a"]);
+        let page = |limit, offset| search_rows(&c, "recibo", limit, offset).unwrap().into_iter().map(|m| m.id).collect::<Vec<_>>();
+        assert_eq!(page(2, 0), ["d", "b"]);
+        assert_eq!(page(2, 2), ["c", "a"]);
+        assert!(page(2, 4).is_empty());
+    }
+
+    #[test]
+    fn an_empty_search_finds_nothing() {
+        let c = db();
+        put(&c, "a", "image", 1, Some("recibo"), None);
+        assert!(found(&c, "").is_empty());
+        assert!(found(&c, "   ").is_empty());
+    }
+
+    #[test]
+    fn the_captures_still_to_read_are_the_images_without_text_newest_first() {
+        let c = db();
+        put(&c, "new", "image", 30, None, None);
+        put(&c, "old", "image", 10, None, None);
+        put(&c, "blank", "image", 40, Some(""), None);
+        put(&c, "read", "image", 50, Some("algo"), None);
+        put(&c, "clip", "video", 60, None, None);
+        let ids = |n| unread_images(&c, n).unwrap().into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+        assert_eq!(ids(10), ["new", "old"]);
+        assert_eq!(ids(1), ["new"]);
+        assert_eq!(unread_images(&c, 1).unwrap()[0].1, "C:/x/new.png");
+    }
+
+    #[test]
+    fn a_capture_read_once_is_not_read_again_even_with_nothing_in_it() {
+        let c = db();
+        put(&c, "a", "image", 1, None, None);
+        assert_eq!(store_text(&c, "a", "").unwrap(), 1);
+        assert!(unread_images(&c, 10).unwrap().is_empty());
+        // A capture that left the history meanwhile is nobody's text.
+        assert_eq!(store_text(&c, "gone", "x").unwrap(), 0);
+    }
+
+    #[test]
+    fn removing_an_item_removes_its_text() {
+        let c = db();
+        put(&c, "a", "image", 1, Some("recibo"), None);
+        c.execute("DELETE FROM media_history WHERE id = ?1", ["a"]).unwrap();
+        assert!(found(&c, "recibo").is_empty());
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM media_history WHERE ocr_text IS NOT NULL", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
     }
 }
 

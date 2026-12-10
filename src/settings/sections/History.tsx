@@ -32,15 +32,55 @@ export function HistorySection() {
       {tab === "transcripts" ? (
         <Transcripts track={sv.track} retention={sv.settings.transcription.transcriptRetention} />
       ) : (
-        <>
-          <PendingVideos />
-          <Group>
-            <div className="group-pad">
-              <MediaGrid pageSize={24} pageable />
-            </div>
-          </Group>
-        </>
+        <MediaTab searchable={sv.settings.capture.searchText} />
       )}
+    </>
+  );
+}
+
+/** Capturas y videos. With "Buscar dentro de las capturas" on, a box filters
+ *  them by the text read in a capture and by what was said in a video. */
+function MediaTab({ searchable }: { searchable: boolean }) {
+  const [text, setText] = useState("");
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    const t = window.setTimeout(() => setQuery(text.trim()), 220);
+    return () => window.clearTimeout(t);
+  }, [text]);
+  // Clearing does not wait like typing does.
+  const clear = () => {
+    setText("");
+    setQuery("");
+  };
+  return (
+    <>
+      <PendingVideos />
+      <Group
+        title={searchable ? "Capturas y videos" : undefined}
+        aside={
+          searchable ? (
+            <TextField
+              lead={<Search size={14} />}
+              placeholder="Buscar en capturas y videos"
+              aria-label="Buscar en capturas y videos"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              suffix={
+                text ? (
+                  <button type="button" className="field-eye" aria-label="Limpiar búsqueda" onClick={clear}>
+                    <X size={14} />
+                  </button>
+                ) : undefined
+              }
+              style={{ width: 300 }}
+            />
+          ) : undefined
+        }
+      >
+        <div className="group-pad">
+          <MediaGrid pageSize={24} pageable query={searchable ? query : ""} onClearQuery={clear} />
+        </div>
+      </Group>
     </>
   );
 }

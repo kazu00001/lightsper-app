@@ -69,6 +69,8 @@ export interface Settings {
     copiedCapturesMax: number;
     windowDetect: boolean;
     ocr: boolean;
+    /** Optional: read the text of the captures in the history (offline) so they can be searched. */
+    searchText: boolean;
     stepTool: boolean;
     delayedCapture: boolean;
     delaySecs: number;
