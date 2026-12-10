@@ -527,15 +527,22 @@ fn webview_hidden<R: Runtime>(w: &WebviewWindow<R>) {
         e.0
     };
     let w = w.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(LOW_MEMORY_AFTER);
-        let mut m = MEM_STATE.lock();
-        if let Some(e) = m.get_or_insert_with(Default::default).get_mut(&label) {
-            if e.0 == gen && !e.1 {
-                e.1 = true;
-                drop(m);
-                set_memory_level(&w, true);
+    // A timer on the async runtime, not an OS thread parked for 20 s on every
+    // hide (toasts and popups hide often).
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(LOW_MEMORY_AFTER).await;
+        let go_low = {
+            let mut m = MEM_STATE.lock();
+            match m.get_or_insert_with(Default::default).get_mut(&label) {
+                Some(e) if e.0 == gen && !e.1 => {
+                    e.1 = true;
+                    true
+                }
+                _ => false,
             }
+        };
+        if go_low {
+            set_memory_level(&w, true);
         }
     });
 }

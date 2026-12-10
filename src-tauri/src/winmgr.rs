@@ -134,29 +134,102 @@ pub fn build(app: &AppHandle, o: &WinOpts) -> tauri::Result<WebviewWindow> {
 
 // ------------------------------------------------------- show-when-ready ----
 
-static PENDING_SHOW: Mutex<Option<HashSet<String>>> = Mutex::new(None);
-static READY: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+/// How long a window waits for its page to report ready before it is shown
+/// anyway: a page that failed to load must not leave the click doing nothing.
+const READY_FALLBACK: Duration = Duration::from_secs(5);
+
+/// What `show_when_ready` should do with a window.
+#[derive(Debug, PartialEq, Eq)]
+enum ShowNow {
+    /// The page rendered before: show it now.
+    Now,
+    /// Wait for the page; the id names this wait for its fallback timer.
+    Queued(u64),
+    /// A wait for this window is already running.
+    AlreadyQueued,
+}
+
+/// Pages that rendered and windows waiting for theirs, under one lock: a page
+/// reporting ready between the check and the wait must not leave its window
+/// hidden for good.
+#[derive(Default)]
+struct ShowState {
+    ready: HashSet<String>,
+    pending: HashMap<String, u64>,
+    next_id: u64,
+}
+
+impl ShowState {
+    fn request(&mut self, label: &str) -> ShowNow {
+        if self.ready.contains(label) {
+            return ShowNow::Now;
+        }
+        if self.pending.contains_key(label) {
+            return ShowNow::AlreadyQueued;
+        }
+        self.next_id += 1;
+        self.pending.insert(label.to_string(), self.next_id);
+        ShowNow::Queued(self.next_id)
+    }
+
+    /// The page reported ready. True when its window was waiting to show.
+    fn mark_ready(&mut self, label: &str) -> bool {
+        self.ready.insert(label.to_string());
+        self.pending.remove(label).is_some()
+    }
+
+    /// The fallback timer of wait `id` fired. True when that same wait is
+    /// still open (the page never reported ready): the caller shows it.
+    fn expire(&mut self, label: &str, id: u64) -> bool {
+        if self.pending.get(label) == Some(&id) {
+            self.pending.remove(label);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+static SHOW: Mutex<Option<ShowState>> = Mutex::new(None);
+
+fn with_show<T>(f: impl FnOnce(&mut ShowState) -> T) -> T {
+    f(SHOW.lock().get_or_insert_with(ShowState::default))
+}
 
 /// Show the window as soon as its page reports ready (first open), or now if
-/// it already rendered once.
+/// it already rendered once. A page that never reports ready is shown after
+/// `READY_FALLBACK` instead of leaving the window hidden.
 pub fn show_when_ready(w: &WebviewWindow) {
     let label = w.label().to_string();
-    let ready = READY.lock().get_or_insert_with(HashSet::new).contains(&label);
-    if ready {
-        let _ = w.unminimize();
-        platform::show_and_focus(w);
-    } else {
-        PENDING_SHOW.lock().get_or_insert_with(HashSet::new).insert(label);
+    match with_show(|s| s.request(&label)) {
+        ShowNow::Now => {
+            let _ = w.unminimize();
+            platform::show_and_focus(w);
+        }
+        ShowNow::Queued(id) => {
+            let app = w.app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(READY_FALLBACK).await;
+                if with_show(|s| s.expire(&label, id)) {
+                    log::warn!("window '{label}': page not ready after {} s, showing it anyway", READY_FALLBACK.as_secs());
+                    if let Some(w) = app.get_webview_window(&label) {
+                        platform::show_and_focus(&w);
+                    }
+                }
+            });
+        }
+        ShowNow::AlreadyQueued => {}
     }
 }
 
 /// Called by every page once React rendered (`app.windowReady`).
 pub fn mark_ready(app: &AppHandle, label: &str) {
-    READY.lock().get_or_insert_with(HashSet::new).insert(label.to_string());
+    // The show lock is released before the toast queue is touched: `toast::show`
+    // takes its queue lock first and `is_ready` second.
+    let pending = with_show(|s| s.mark_ready(label));
     if label == crate::toast::LABEL {
         crate::toast::on_ready(app);
     }
-    let pending = PENDING_SHOW.lock().get_or_insert_with(HashSet::new).remove(label);
     if pending {
         if let Some(w) = app.get_webview_window(label) {
             platform::show_and_focus(&w);
@@ -165,12 +238,12 @@ pub fn mark_ready(app: &AppHandle, label: &str) {
 }
 
 pub fn is_ready(label: &str) -> bool {
-    READY.lock().get_or_insert_with(HashSet::new).contains(label)
+    with_show(|s| s.ready.contains(label))
 }
 
 /// A reloaded/recreated page must report ready again.
 pub fn forget_ready(label: &str) {
-    READY.lock().get_or_insert_with(HashSet::new).remove(label);
+    with_show(|s| s.ready.remove(label));
 }
 
 // ---------------------------------------------------------------- popups ----
@@ -334,5 +407,39 @@ mod tests {
         assert_eq!(initial_position(Some((300, 200)), |_, _| true), Some((300, 200)));
         assert_eq!(initial_position(Some((9000, 200)), |x, _| x < 2000), None);
         assert_eq!(initial_position(None, |_, _| true), None);
+    }
+
+    #[test]
+    fn a_window_waits_for_its_page_then_shows_once() {
+        let mut s = ShowState::default();
+        let ShowNow::Queued(id) = s.request("settings") else { panic!("first open waits") };
+        assert_eq!(s.request("settings"), ShowNow::AlreadyQueued, "a second click does not start a second wait");
+        assert!(s.mark_ready("settings"), "the waiting window is shown when the page is ready");
+        assert!(!s.expire("settings", id), "its fallback timer then does nothing");
+        assert_eq!(s.request("settings"), ShowNow::Now, "later opens show at once");
+    }
+
+    #[test]
+    fn a_page_that_never_reports_ready_is_shown_by_its_own_fallback() {
+        let mut s = ShowState::default();
+        let ShowNow::Queued(old) = s.request("trimmer-1") else { panic!() };
+        assert!(s.expire("trimmer-1", old));
+        assert!(!s.mark_ready("trimmer-1"), "already shown by the fallback");
+        // A stale timer from an earlier wait never cuts a newer one short.
+        let mut s = ShowState::default();
+        let ShowNow::Queued(first) = s.request("x") else { panic!() };
+        s.mark_ready("x");
+        s.ready.remove("x");
+        let ShowNow::Queued(second) = s.request("x") else { panic!() };
+        assert!(!s.expire("x", first));
+        assert!(s.expire("x", second));
+    }
+
+    #[test]
+    fn ready_before_the_request_shows_now_and_queues_nothing() {
+        let mut s = ShowState::default();
+        assert!(!s.mark_ready("recorder"), "nobody was waiting");
+        assert_eq!(s.request("recorder"), ShowNow::Now);
+        assert!(s.pending.is_empty());
     }
 }
