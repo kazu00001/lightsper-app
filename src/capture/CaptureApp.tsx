@@ -817,7 +817,12 @@ export function CaptureApp() {
     if (!el) return;
     const r = el.getBoundingClientRect();
     drag.current = { kind: "bar", which, offset: { x: e.clientX - r.left, y: e.clientY - r.top }, size: { w: r.width, h: r.height } };
-    rootRef.current?.setPointerCapture(e.pointerId);
+    const root = rootRef.current;
+    if (!root) return;
+    root.setPointerCapture(e.pointerId);
+    // The root captures the drag, so its cursor is the one shown: a closed
+    // hand while the bar is carried (pointerup puts the usual one back).
+    root.style.cursor = "grabbing";
   }, []);
   const gripTools = useCallback((e: ReactPointerEvent) => barGrip("tools", e), [barGrip]);
   const gripActions = useCallback((e: ReactPointerEvent) => barGrip("actions", e), [barGrip]);
@@ -962,7 +967,7 @@ export function CaptureApp() {
   return (
     <div
       ref={rootRef}
-      className={`cap-root ${visible ? "is-visible" : ""} cap-mode-${mode}`}
+      className={`cap-root ${visible ? "is-visible" : ""} ${reading ? "is-reading" : ""} cap-mode-${mode}`}
       style={{ ["--cap-sel" as string]: selectionColor, ["--cap-dim" as string]: scrim }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -1101,6 +1106,8 @@ export function CaptureApp() {
           <div
             ref={toolsRef}
             className={`cap-dock ${toolsPos ? "is-placed" : ""}`}
+            // Which side of the selection the bar sits on: it enters from there.
+            data-dock={free.tools ? undefined : dock?.tools.side}
             style={toolsPos ? { transform: `translate(${toolsPos.x}px, ${toolsPos.y}px)` } : undefined}
             onPointerDown={(e) => e.stopPropagation()}
           >
@@ -1138,6 +1145,7 @@ export function CaptureApp() {
           <div
             ref={actionsRef}
             className={`cap-dock ${actionsPos ? "is-placed" : ""}`}
+            data-dock={free.actions ? undefined : dock?.actions.side}
             style={actionsPos ? { transform: `translate(${actionsPos.x}px, ${actionsPos.y}px)` } : undefined}
             onPointerDown={(e) => e.stopPropagation()}
           >
