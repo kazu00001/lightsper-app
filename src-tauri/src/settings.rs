@@ -132,6 +132,9 @@ pub struct Appearance {
     pub controls_position: String,
     /// "wave" | "stairs"
     pub papers_motion: String,
+    /// Optional colour mode: "dark" (default, the original look) | "light"
+    /// | "system" (follows Windows).
+    pub mode: String,
 }
 
 impl Default for Appearance {
@@ -144,6 +147,7 @@ impl Default for Appearance {
             folder_scale: 1.0,
             controls_position: "right".into(),
             papers_motion: "wave".into(),
+            mode: "dark".into(),
         }
     }
 }
@@ -430,6 +434,7 @@ impl Settings {
 
         let a = &mut self.appearance;
         one_of(&mut a.theme, &["plum", "sand", "night", "forest", "graphite", "slate"], "plum");
+        one_of(&mut a.mode, &["dark", "light", "system"], "dark");
         one_of(&mut a.folder_model, &["animated", "metallic", "realistic", "pill"], "animated");
         one_of(&mut a.controls_position, &["right", "left", "top", "bottom"], "right");
         one_of(&mut a.papers_motion, &["wave", "stairs"], "wave");
@@ -751,6 +756,13 @@ mod tests {
         assert!(!s.capture.video_gif_export);
         assert!(!s.clipboard.quick_paste_numbers);
         assert!(!s.app.pause_hotkeys_menu);
+    }
+
+    #[test]
+    fn the_colour_mode_is_dark_unless_chosen_and_normalized() {
+        assert_eq!(parse("{}").unwrap().appearance.mode, "dark");
+        assert_eq!(parse(r#"{"appearance":{"mode":"system"}}"#).unwrap().appearance.mode, "system");
+        assert_eq!(parse(r#"{"appearance":{"mode":"neon"}}"#).unwrap().appearance.mode, "dark");
     }
 
     #[test]
