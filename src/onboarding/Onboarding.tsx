@@ -5,8 +5,9 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowLeft, ArrowRight, Check, ClipboardPaste, Cloud, Cpu, ExternalLink, Keyboard, Mic, MonitorUp, Power, ShieldCheck, UserX, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { app, hotkeys as hotkeysApi } from "../shared/api";
+import { app, HOTKEYS_STATUS_EVENT, hotkeys as hotkeysApi } from "../shared/api";
 import { useSettings } from "../shared/bootstrap";
+import { on } from "../shared/rpc";
 import type { DeepPartial, HotkeyStatus, Settings } from "../shared/types";
 import { Button, Field, Keycaps, Logo, Segmented, Select, Toggle } from "../shared/ui";
 import { useBackgroundAccess } from "../settings/background";
@@ -357,11 +358,14 @@ function StepView({
   }
 }
 
-function HotkeyStep({ t, lang, settings }: { t: Strings; lang: "es" | "en"; settings: Settings }) {
+export function HotkeyStep({ t, lang, settings }: { t: Strings; lang: "es" | "en"; settings: Settings }) {
   const status = useAppStatus();
   const defaults = useDefaultHotkeys();
   const hk = settings.hotkeys;
   const [failed, setFailed] = useState<HotkeyStatus["failed"]>([]);
+  // A hotkey the backend registered on a later try changes the failed list.
+  const [retried, setRetried] = useState(0);
+  useEffect(() => on(HOTKEYS_STATUS_EVENT, () => setRetried((n) => n + 1)), []);
   useEffect(() => {
     let live = true;
     void hotkeysApi
@@ -371,7 +375,7 @@ function HotkeyStep({ t, lang, settings }: { t: Strings; lang: "es" | "en"; sett
     return () => {
       live = false;
     };
-  }, [hk.dictation]);
+  }, [hk.dictation, retried]);
   const dictationFailure = hk.dictation.trim() ? failed?.find((f) => f.action === "dictation") : undefined;
   return (
     <>

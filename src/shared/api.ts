@@ -98,6 +98,9 @@ export const secrets = {
   clearGroqKey: () => call<boolean>("secrets", "clearGroqKey"),
 };
 
+/** Sent by the backend, with no payload, after a retry registered a hotkey that start-up could not. */
+export const HOTKEYS_STATUS_EVENT = "hotkeys:status";
+
 export const hotkeys = {
   validate: (action: HotkeyAction, accel: string) => call<HotkeyCheck>("hotkeys", "validate", { action, accel }),
   set: (action: HotkeyAction, accel: string) => call<HotkeyCheck>("hotkeys", "set", { action, accel }),

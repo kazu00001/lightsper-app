@@ -120,7 +120,12 @@ fn setup(app: &AppHandle) {
     for (action, err) in &hotkey_errors {
         log::warn!("hotkey {action:?}: {}", err.message);
     }
-    if let Some(msg) = hotkeys::startup_notice(&hotkey_errors) {
+    if hotkeys::retries_startup_failures(&hotkey_errors) {
+        // Another app holds a combination, maybe only for a moment (the
+        // previous instance during an update): try again, and let the notice
+        // wait for the first retry so it names only what still fails.
+        hotkeys::retry_startup_failures(app);
+    } else if let Some(msg) = hotkeys::startup_notice(&hotkey_errors) {
         let app = app.clone();
         // Let the shell settle so the toast is seen, not lost behind startup.
         std::thread::spawn(move || {
