@@ -307,6 +307,11 @@ fn class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
 
+/// The class name of a window ("" when it cannot be read).
+pub fn window_class(hwnd: isize) -> String {
+    class_name(h(hwnd))
+}
+
 /// What we need to judge a window as a paste target.
 pub fn window_info(hwnd: isize) -> Option<super::WindowInfo> {
     if !window_exists(hwnd) {
@@ -943,6 +948,26 @@ pub fn send_paste() {
     }
 }
 
+/// Send exactly one Ctrl+C to the focused control ("Editar con la voz"
+/// copies the selection). Like the paste, modifiers still down from the
+/// hotkey are waited for, then lifted.
+pub fn send_copy() {
+    if !wait_modifiers_released(Duration::from_millis(1200)) {
+        let ups: Vec<INPUT> = MODIFIERS.iter().map(|vk| key_input(*vk, true)).collect();
+        send(&ups);
+    }
+    let keys = [
+        key_input(VK_CONTROL, false),
+        key_input(VK_C, false),
+        key_input(VK_C, true),
+        key_input(VK_CONTROL, true),
+    ];
+    let sent = unsafe { SendInput(&keys, std::mem::size_of::<INPUT>() as i32) };
+    if sent as usize != keys.len() {
+        log::warn!("copy: SendInput sent {sent} of {} keys ({:?})", keys.len(), windows::core::Error::from_thread());
+    }
+}
+
 /// Virtual key for a KeyboardEvent.code name (the same table global-hotkey uses).
 pub fn vk_for_code(code: &str) -> Option<u16> {
     let c = code;
@@ -1264,6 +1289,30 @@ pub fn clipboard_restore(snap: &ClipSnapshot) -> Result<()> {
 
 pub fn clipboard_sequence() -> u32 {
     unsafe { GetClipboardSequenceNumber() }
+}
+
+/// The most text `clipboard_text` reads: far more than any caller keeps.
+const MAX_TEXT_BYTES: usize = 1024 * 1024;
+
+/// The text on the clipboard, if it holds any (cut at `MAX_TEXT_BYTES`).
+pub fn clipboard_text() -> Option<String> {
+    open_clipboard().ok()?;
+    let _g = ClipboardGuard;
+    let bytes = unsafe {
+        let handle = GetClipboardData(CF_UNICODETEXT.0 as u32).ok()?;
+        let mem = HGLOBAL(handle.0);
+        let size = GlobalSize(mem).min(MAX_TEXT_BYTES);
+        let ptr = GlobalLock(mem) as *const u8;
+        if ptr.is_null() {
+            return None;
+        }
+        let bytes = std::slice::from_raw_parts(ptr, size).to_vec();
+        let _ = GlobalUnlock(mem);
+        bytes
+    };
+    let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let end = units.iter().position(|&c| c == 0).unwrap_or(units.len());
+    Some(String::from_utf16_lossy(&units[..end]))
 }
 
 // ---------------------------------------------------------------- shell ----

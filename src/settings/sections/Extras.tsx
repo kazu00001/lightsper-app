@@ -89,6 +89,16 @@ export function ExtrasSection() {
             <Select label="Estilo" value={polishStyleValue(t.aiPolishStyle)} options={polishStyleOptions()} onChange={(v) => sv.save({ transcription: { aiPolishStyle: v as typeof t.aiPolishStyle } })} />
           </Field>
         )}
+        <Field
+          label="Editar con la voz"
+          hint={
+            noKey
+              ? "Necesita una clave de Groq. Guardala en Transcripción."
+              : "Seleccioná un texto, apretá el atajo y decí el cambio, como «hacelo más corto». Manda el texto seleccionado y lo que dictás a Groq. El atajo se elige en Atajos."
+          }
+        >
+          <Toggle label="Editar con la voz" checked={t.voiceEdit} disabled={noKey && !t.voiceEdit} onChange={(voiceEdit) => sv.save({ transcription: { voiceEdit } })} />
+        </Field>
       </Group>
 
       <Group title="Capturas">

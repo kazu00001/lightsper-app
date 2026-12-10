@@ -96,6 +96,9 @@ pub struct Transcription {
     pub ai_polish: bool,
     /// "clean" (default) | "message" | "mail".
     pub ai_polish_style: String,
+    /// Optional ("Editar con la voz"): a hotkey rewrites the selected text
+    /// as a spoken instruction says. Sends the selection to Groq.
+    pub voice_edit: bool,
     /// How long transcripts are kept: "48h" (default) | "7d" | "30d" | "never".
     /// Audio is always deleted after 48 h.
     pub transcript_retention: String,
@@ -120,6 +123,7 @@ impl Default for Transcription {
             auto_stop_secs: 0.0,
             ai_polish: false,
             ai_polish_style: "clean".into(),
+            voice_edit: false,
             transcript_retention: "48h".into(),
         }
     }
@@ -176,6 +180,9 @@ pub struct Hotkeys {
     /// Dictate-and-send hotkey; registered only when
     /// `transcription.dictate_and_send` is on.
     pub dictate_send: String,
+    /// Voice-edit hotkey; registered only when `transcription.voice_edit`
+    /// is on.
+    pub voice_edit: String,
     /// Plain PrintScreen opens CaptionTool capture (Windows snip stays on Win+Shift+S).
     pub print_screen_takeover: bool,
 }
@@ -189,6 +196,7 @@ impl Default for Hotkeys {
             clipboard: "Alt+Shift+KeyV".into(),
             replay: "Alt+Shift+KeyB".into(),
             dictate_send: "Alt+Shift+KeyE".into(),
+            voice_edit: "Alt+Shift+KeyM".into(),
             print_screen_takeover: false,
         }
     }
@@ -956,6 +964,17 @@ mod tests {
     }
 
     #[test]
+    fn the_voice_edit_is_off_with_its_own_hotkey_until_the_user_says_otherwise() {
+        let s = parse(r#"{"transcription":{"aiPolish":true}}"#).unwrap();
+        assert!(!s.transcription.voice_edit);
+        assert_eq!(s.hotkeys.voice_edit, "Alt+Shift+KeyM");
+        assert!(!Transcription::default().voice_edit);
+        let s = parse(r#"{"transcription":{"voiceEdit":true},"hotkeys":{"voiceEdit":"F8"}}"#).unwrap();
+        assert!(s.transcription.voice_edit);
+        assert_eq!(s.hotkeys.voice_edit, "F8");
+    }
+
+    #[test]
     fn the_ai_polish_is_off_and_plain_until_the_user_says_otherwise() {
         let s = parse(r#"{"transcription":{"holdToTalk":true}}"#).unwrap();
         assert!(!s.transcription.ai_polish);
@@ -989,6 +1008,7 @@ mod tests {
         assert!(!s.transcription.hold_to_talk);
         assert!(!s.transcription.voice_commands);
         assert!(!s.transcription.dictate_and_send);
+        assert!(!s.transcription.voice_edit);
         assert_eq!(s.transcription.auto_stop_secs, 0.0);
         assert_eq!(s.transcription.transcript_retention, "48h");
         assert!(!s.capture.window_detect);

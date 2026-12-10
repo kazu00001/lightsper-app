@@ -285,6 +285,34 @@ pub fn deliver(text: &str, target: Option<&Target>, auto_copy: bool, auto_paste:
     Outcome::None.into()
 }
 
+/// Paste `text` over the selection of `target` ("Editar con la voz") and put
+/// the clipboard back as it was. Unlike `deliver`, the text is never left on
+/// the clipboard: when the paste cannot be sent, nothing changes and the
+/// answer is false. One Ctrl+V and no second try, so one Ctrl+Z undoes it.
+/// Blocking (sleeps): call from a worker thread.
+pub fn replace(text: &str, target: &Target) -> bool {
+    if text.is_empty() || platform::input_blocked(target.hwnd) {
+        return false;
+    }
+    let Some(snapshot) = platform::clipboard_snapshot() else { return false };
+    if platform::clipboard_set_text(text, true).is_err() {
+        // The write may have emptied the clipboard before it failed.
+        let _ = platform::clipboard_restore(&snapshot);
+        return false;
+    }
+    let ours = platform::clipboard_sequence();
+    let focused = focus_target(target);
+    if focused {
+        platform::send_paste();
+        // The target reads the clipboard a moment after Ctrl+V.
+        std::thread::sleep(Duration::from_millis(450));
+    }
+    if should_restore(ours, platform::clipboard_sequence()) {
+        let _ = platform::clipboard_restore(&snapshot);
+    }
+    focused
+}
+
 /// Press Enter once in the focused control, after a paste ("Dictar y
 /// enviar"). Modifiers still down from the hotkey would turn it into
 /// Alt+Shift+Enter: wait for them like the paste does, then lift any left.

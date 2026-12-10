@@ -73,6 +73,11 @@ export function HotkeysSection() {
             <HotkeyField action="dictateSend" label="Dictar y enviar" value={hk.dictateSend} defaultAccel={defaults?.dictateSend} locked={locked} track={sv.track} />
           </Field>
         )}
+        {sv.settings.transcription.voiceEdit && (
+          <Field label="Editar con la voz" hint="Reemplaza el texto seleccionado según lo que le dictes. Se activa en Funciones opcionales.">
+            <HotkeyField action="voiceEdit" label="Editar con la voz" value={hk.voiceEdit} defaultAccel={defaults?.voiceEdit} locked={locked} track={sv.track} />
+          </Field>
+        )}
       </Group>
 
       <Group title="Tecla Imprimir Pantalla">

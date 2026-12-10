@@ -32,12 +32,14 @@ afterEach(() => {
   host.remove();
 });
 
-type Dictation = { autoStopSecs?: number; aiPolish?: boolean; aiPolishStyle?: string };
+type Dictation = { autoStopSecs?: number; aiPolish?: boolean; aiPolishStyle?: string; voiceEdit?: boolean };
+const EDIT = "Editar con la voz";
+const EDIT_HINT = "Seleccioná un texto, apretá el atajo y decí el cambio, como «hacelo más corto». Manda el texto seleccionado y lo que dictás a Groq. El atajo se elige en Atajos.";
 const SEARCH = "Buscar dentro de las capturas";
 
 async function show(t: Dictation = {}, hasKey: boolean | "unknown" = true, searchText = false): Promise<void> {
   const settings = {
-    transcription: { autoStopSecs: 0, aiPolish: false, aiPolishStyle: "clean", ...t },
+    transcription: { autoStopSecs: 0, aiPolish: false, aiPolishStyle: "clean", voiceEdit: false, ...t },
     capture: { delayedCapture: false, delaySecs: 3, searchText },
     clipboard: { quickPasteNumbers: false },
     app: { pauseHotkeysMenu: false },
@@ -55,6 +57,7 @@ async function render(autoStopSecs: number): Promise<HTMLSelectElement> {
 }
 
 const polishSwitch = () => host.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${POLISH}"]`)!;
+const editSwitch = () => host.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${EDIT}"]`)!;
 const styleSelect = () => host.querySelector<HTMLSelectElement>('select[aria-label="Estilo"]');
 
 describe("ExtrasSection", () => {
@@ -134,6 +137,34 @@ describe("ExtrasSection", () => {
     expect(host.textContent ?? "").toContain(NO_KEY_HINT);
     await act(async () => polishSwitch().click());
     expect(save).toHaveBeenCalledWith({ transcription: { aiPolish: false } });
+  });
+
+  it("offers the voice edit turned off, saying that the selected text goes to Groq", async () => {
+    await show();
+    expect(editSwitch().getAttribute("aria-checked")).toBe("false");
+    expect(editSwitch().disabled).toBe(false);
+    expect(host.textContent ?? "").toContain(EDIT_HINT);
+  });
+
+  it("turns the voice edit on", async () => {
+    await show();
+    await act(async () => editSwitch().click());
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith({ transcription: { voiceEdit: true } });
+  });
+
+  it("cannot turn the voice edit on without a Groq key, and says why", async () => {
+    await show({}, false);
+    expect(editSwitch().disabled).toBe(true);
+    expect(host.textContent ?? "").not.toContain(EDIT_HINT);
+    expect((host.textContent ?? "").split(NO_KEY_HINT).length - 1).toBe(2);
+  });
+
+  it("can still turn the voice edit off when the key is gone", async () => {
+    await show({ voiceEdit: true }, false);
+    expect(editSwitch().disabled).toBe(false);
+    await act(async () => editSwitch().click());
+    expect(save).toHaveBeenCalledWith({ transcription: { voiceEdit: false } });
   });
 
   it("offers the search inside captures turned off, saying that the text stays on this PC", async () => {
