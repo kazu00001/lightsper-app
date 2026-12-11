@@ -28,7 +28,7 @@ vi.mock("../shared/rpc", () => ({
 vi.mock("../shared/bootstrap", () => ({
   useSettings: () => [{ sounds: { enabled: false, pair: "a", volume: 0 } }, vi.fn()],
 }));
-vi.mock("../shared/sounds", () => ({ warmUpSounds: () => {}, playSound: () => {} }));
+vi.mock("../shared/sounds", () => ({ warmUpSounds: () => {}, playSound: () => {}, keepSoundsAwake: () => {} }));
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({
     onDragDropEvent: (cb: (e: { payload: unknown }) => void) => {

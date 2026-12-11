@@ -10,7 +10,7 @@ import { app, dictation } from "../shared/api";
 import { orTell } from "../shared/tell";
 import { useSettings } from "../shared/bootstrap";
 import { on } from "../shared/rpc";
-import { playSound, warmUpSounds } from "../shared/sounds";
+import { keepSoundsAwake, playSound, warmUpSounds } from "../shared/sounds";
 import type { AppError, DictationPhase, DictationState, FolderModel } from "../shared/types";
 import { dictInternal, EV, type DeliveryEvent } from "./api";
 import { Bubble, type BubblePhase } from "./Bubble";
@@ -122,6 +122,7 @@ export function App() {
       const sound = soundFor(prev.current, s.phase);
       const snd = soundsRef.current;
       if (sound && snd.enabled) playSound(snd.pair, sound === "start", snd.volume);
+      keepSoundsAwake(s.phase === "recording" || s.phase === "paused");
       if (s.phase === "recording" && prev.current !== "paused") {
         setDelivery(null);
         setDeliveryReason(null);

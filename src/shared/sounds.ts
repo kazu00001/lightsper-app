@@ -22,9 +22,36 @@ export const SOUND_PAIRS: SoundPair[] = [
 
 let ctx: AudioContext | null = null;
 
+// A running AudioContext keeps an audio stream open and renders silence all
+// day, even with nothing to play. It sleeps after a quiet spell and wakes on
+// the next sound; it stays awake while a sound must be instant (a recording
+// is running and its stop sound will follow).
+const SLEEP_AFTER_MS = 20_000;
+let sleepTimer: ReturnType<typeof setTimeout> | undefined;
+let keptAwake = false;
+/** The engine has run once, so the browser lets it wake again: only then is
+ *  it put to sleep (a blocked engine must not be left asleep and mute). */
+let canWake = false;
+
+function scheduleSleep() {
+  clearTimeout(sleepTimer);
+  if (keptAwake) return;
+  sleepTimer = setTimeout(() => {
+    if (ctx && canWake && !keptAwake && ctx.state === "running") void ctx.suspend().catch(() => {});
+  }, SLEEP_AFTER_MS);
+}
+
 function audio(): AudioContext {
-  if (!ctx) ctx = new AudioContext({ latencyHint: "interactive" });
-  if (ctx.state === "suspended") void ctx.resume();
+  if (!ctx) {
+    const c = new AudioContext({ latencyHint: "interactive" });
+    c.onstatechange = () => {
+      if (c.state === "running") canWake = true;
+    };
+    ctx = c;
+  }
+  if (ctx.state === "running") canWake = true;
+  else void ctx.resume().catch(() => {});
+  scheduleSleep();
   return ctx;
 }
 
@@ -35,6 +62,14 @@ export function warmUpSounds(): void {
   } catch {
     /* no audio device */
   }
+}
+
+/** Keep the engine awake (a recording runs: its stop sound must be instant);
+ *  released, it sleeps after a quiet spell. */
+export function keepSoundsAwake(on: boolean): void {
+  keptAwake = on;
+  if (on) warmUpSounds();
+  else scheduleSleep();
 }
 
 interface Tone {

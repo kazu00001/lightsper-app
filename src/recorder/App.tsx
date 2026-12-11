@@ -11,7 +11,7 @@ import { app, dictation } from "../shared/api";
 import { orTell } from "../shared/tell";
 import { useSettings } from "../shared/bootstrap";
 import { on, RpcError } from "../shared/rpc";
-import { playSound, warmUpSounds } from "../shared/sounds";
+import { keepSoundsAwake, playSound, warmUpSounds } from "../shared/sounds";
 import type { DictationPhase, DictationState, PendingAudio } from "../shared/types";
 import { Button, ConfirmButton, formatDuration, formatWhen, IconButton, SaveIndicator, Spinner, type SaveState } from "../shared/ui";
 import { dictInternal, EV, type RecorderTab } from "../dictation/api";
@@ -467,6 +467,7 @@ export function App() {
       const sound = soundFor(prev.current, s.phase);
       const snd = soundsRef.current;
       if (sound && snd.enabled) playSound(snd.pair, sound === "start", snd.volume);
+      keepSoundsAwake(s.phase === "recording" || s.phase === "paused");
       prev.current = s.phase;
       setSt(s);
       setReceivedAt(Date.now());
