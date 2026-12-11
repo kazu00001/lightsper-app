@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const nav = vi.hoisted(() => ({ goToSection: vi.fn() }));
 vi.mock("./nav", () => nav);
 
-import { SectionLink, ShortcutChip } from "./ShortcutChip";
+import { SectionLink } from "./ShortcutChip";
 
 let root: Root;
 let host: HTMLDivElement;
@@ -22,23 +22,6 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-});
-
-describe("ShortcutChip", () => {
-  it("shows what the shortcut does with the user's keys and leads to Atajos to change it", async () => {
-    await act(async () => root.render(<ShortcutChip label="Dictar" accel="Alt+Shift+Space" />));
-    const chip = host.querySelector("button")!;
-    expect(chip.textContent).toContain("Dictar");
-    expect(chip.querySelector("[aria-label='Alt + Shift + Espacio']")).not.toBeNull();
-    expect(chip.getAttribute("aria-label")).toBe("Dictar: Alt + Shift + Espacio. Cambialo en Atajos");
-    await act(async () => chip.click());
-    expect(nav.goToSection).toHaveBeenCalledWith("hotkeys");
-  });
-
-  it("says so when the shortcut is empty", async () => {
-    await act(async () => root.render(<ShortcutChip label="Capturar" accel="" />));
-    expect(host.querySelector("button")!.getAttribute("aria-label")).toBe("Capturar: sin atajo. Cambialo en Atajos");
-  });
 });
 
 describe("SectionLink", () => {

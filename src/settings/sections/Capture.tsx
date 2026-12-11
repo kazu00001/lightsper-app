@@ -6,7 +6,6 @@ import type { AudioSource, DeepPartial, Settings, ToolStatus } from "../../share
 import { Button, Keycaps, Segmented, Toggle } from "../../shared/ui";
 import { CostNote, GROQ_COST } from "../CostNote";
 import { ColorField, DeviceSelect, Notice, ProgressBar, SectionHeader, useEvent } from "../parts";
-import { ShortcutChip } from "../ShortcutChip";
 import { errorText, useSectionSave, type SectionSave } from "../useSectionSave";
 
 type C = Settings["capture"];
@@ -88,16 +87,7 @@ export function CaptureSection() {
 
   return (
     <>
-      <SectionHeader
-        id="capture"
-        save={sv}
-        aside={
-          <>
-            <ShortcutChip label="Capturar" accel={hk.capture} />
-            <ShortcutChip label="Grabar" accel={hk.record} />
-          </>
-        }
-      />
+      <SectionHeader id="capture" save={sv} />
 
       <div className="cv-tools" role="tablist" aria-label="Herramientas">
         {tab("capture", "Captura", "Marcás un área y queda copiada.", hk.capture, <Camera size={18} />)}
