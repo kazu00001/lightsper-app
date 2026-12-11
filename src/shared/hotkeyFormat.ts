@@ -34,6 +34,20 @@ export function accelFromEvent(e: KeyboardEvent): AccelFromEvent {
 let layoutMap: Map<string, string> | null = null;
 
 /** Load the keyboard layout so keys show the user's real labels (ñ, ´, º…). */
+const TEXT_KEYS = new Set([
+  "Space", "Enter", "Tab", "Backspace", "Backquote", "Minus", "Equal", "BracketLeft", "BracketRight",
+  "Backslash", "Semicolon", "Quote", "Comma", "Period", "Slash", "IntlBackslash",
+]);
+
+/** A shortcut that takes a key used for typing (no Ctrl, Alt or Win): while
+ *  it is set, that key no longer types in any app. Shift alone still types. */
+export function blocksTyping(accel: string): boolean {
+  const parts = accel.split("+");
+  const key = parts[parts.length - 1];
+  if (parts.some((p) => p === "Ctrl" || p === "Alt" || p === "Super")) return false;
+  return /^(Key|Digit|Numpad\d)/.test(key) || TEXT_KEYS.has(key);
+}
+
 export async function loadLayout(): Promise<void> {
   try {
     const kb = (navigator as unknown as { keyboard?: { getLayoutMap(): Promise<Map<string, string>> } }).keyboard;

@@ -117,20 +117,6 @@ fn invalid(code: &'static str, message: impl Into<String>) -> Invalid {
     Invalid { code, message: message.into() }
 }
 
-/// Keys that type text: they need Ctrl, Alt or Win so the hotkey never
-/// swallows normal typing.
-fn types_text(code: Code) -> bool {
-    use Code::*;
-    let s = format!("{code:?}");
-    s.starts_with("Key")
-        || s.starts_with("Digit")
-        || matches!(
-            code,
-            Space | Enter | Tab | Backspace | Backquote | Minus | Equal | BracketLeft | BracketRight | Backslash
-                | Semicolon | Quote | Comma | Period | Slash | IntlBackslash
-        )
-}
-
 /// Canonical text form: `Ctrl+Alt+Shift+Super+Code`.
 pub fn canonical(s: &Shortcut) -> String {
     let mut parts: Vec<String> = Vec::new();
@@ -156,7 +142,8 @@ pub fn parse(accel: &str) -> Result<Shortcut, Invalid> {
         .map_err(|_| invalid("invalid", "Esa combinación no es válida."))
 }
 
-/// Pure checks (no OS registration): format, Escape, modifiers, duplicates.
+/// Pure checks (no OS registration): format, Escape, duplicates. A single key
+/// is fine, even one that types: the settings warn before saving it.
 pub fn check(action: Action, accel: &str, current: &Hotkeys) -> Result<Shortcut, Invalid> {
     check_among(action, accel, current, &Action::ALL)
 }
@@ -166,10 +153,6 @@ pub fn check_among(action: Action, accel: &str, current: &Hotkeys, actions: &[Ac
     let sc = parse(accel)?;
     if sc.key == Code::Escape {
         return Err(invalid("reserved_escape", "Escape queda reservado para salir."));
-    }
-    let strong = Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER;
-    if types_text(sc.key) && !sc.mods.intersects(strong) {
-        return Err(invalid("needs_modifier", "Agregá Ctrl, Alt o Win para no bloquear la escritura."));
     }
     let wanted = canonical(&sc);
     for &other in actions {
@@ -1003,10 +986,12 @@ mod tests {
     }
 
     #[test]
-    fn text_keys_need_a_strong_modifier() {
+    fn a_single_key_is_a_valid_hotkey_even_one_that_types() {
+        // The settings warn before saving a key that types; the core allows it.
         let hk = Hotkeys::default();
-        assert_eq!(check(Action::Dictation, "KeyA", &hk).unwrap_err().code, "needs_modifier");
-        assert_eq!(check(Action::Dictation, "Shift+Space", &hk).unwrap_err().code, "needs_modifier");
+        assert_eq!(canonical(&check(Action::Dictation, "KeyA", &hk).unwrap()), "KeyA");
+        assert!(check(Action::Dictation, "Shift+Space", &hk).is_ok());
+        assert!(check(Action::Dictation, "Digit5", &hk).is_ok());
         assert!(check(Action::Dictation, "F9", &hk).is_ok());
         assert!(check(Action::Dictation, "Ctrl+Space", &hk).is_ok());
     }
