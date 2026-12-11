@@ -162,6 +162,12 @@ pub async fn trim(app: &AppHandle, path: PathBuf, start: f64, end: f64) -> AppRe
     .map_err(AppError::internal)?
 }
 
+/// How far (logical px) the `n`th open trimmer sits from the centre, down
+/// and right, so a new one never hides the last; it wraps after six.
+fn cascade_step(n: usize) -> i32 {
+    (n % 6) as i32 * 28
+}
+
 /// Open a trimmer window for `path` (label `trimmer-<id>`).
 pub fn open(app: &AppHandle, path: PathBuf) {
     if !path.is_file() {
@@ -184,8 +190,32 @@ pub fn open(app: &AppHandle, path: PathBuf) {
     let _ = app.run_on_main_thread(move || match winmgr::build(&app2, &o) {
         Ok(w) => {
             let _ = w.center();
+            winmgr::fit_to_screen(&w, o.size, o.min_size.unwrap_or(o.size));
+            let others = app2.webview_windows().keys().filter(|l| l.starts_with("trimmer-")).count().saturating_sub(1);
+            let step = cascade_step(others);
+            if step > 0 {
+                if let (Ok(p), Ok(scale)) = (w.outer_position(), w.scale_factor()) {
+                    let d = (step as f64 * scale).round() as i32;
+                    let _ = w.set_position(tauri::PhysicalPosition::new(p.x + d, p.y + d));
+                }
+            }
             winmgr::show_when_ready(&w);
         }
         Err(e) => log::error!("trimmer window: {e}"),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_new_trimmer_steps_down_and_right_from_the_last() {
+        assert_eq!(cascade_step(0), 0);
+        assert_eq!(cascade_step(1), 28);
+        assert_eq!(cascade_step(3), 84);
+        // After six it starts again at the centre instead of walking off screen.
+        assert_eq!(cascade_step(6), 0);
+        assert_eq!(cascade_step(7), 28);
+    }
 }

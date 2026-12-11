@@ -432,11 +432,17 @@ fn fit_window(size: (f64, f64), min: (f64, f64), avail: (f64, f64)) -> ((f64, f6
 /// the window fits the work area and is centred on it.
 fn fit_settings(w: &WebviewWindow) {
     let o = settings_opts();
+    fit_to_screen(w, o.size, o.min_size.unwrap_or(o.size));
+}
+
+/// A window built at `size` (logical px) that does not fit the work area of
+/// its monitor shrinks to it and is centred on it; otherwise nothing moves.
+pub fn fit_to_screen(w: &WebviewWindow, size: (f64, f64), min_size: (f64, f64)) {
     let (Ok(pos), Ok(now)) = (w.outer_position(), w.outer_size()) else { return };
     let Some(m) = platform::monitor_at(pos.x + now.width as i32 / 2, pos.y + now.height as i32 / 2) else { return };
     let avail = (m.work.w as f64 / m.scale, m.work.h as f64 / m.scale);
-    let (fit, min) = fit_window(o.size, o.min_size.unwrap_or(o.size), avail);
-    if fit == o.size {
+    let (fit, min) = fit_window(size, min_size, avail);
+    if fit == size {
         return;
     }
     let _ = w.set_min_size(Some(tauri::LogicalSize::new(min.0, min.1)));
