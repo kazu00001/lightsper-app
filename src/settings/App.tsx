@@ -1,5 +1,5 @@
-// Settings window (S4, L1 section 2): custom titlebar, liquid sidebar,
-// sections in Preferencias / Aplicación plus the Tu espacio dock, autosave.
+// Settings window (S4, L1 section 2): custom titlebar, the "Riel de luz"
+// sidebar, sections in Preferencias / Tu espacio / Aplicación, autosave.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -10,6 +10,7 @@ import { useBackgroundAccess } from "./background";
 import { SECTIONS, resolveSection, type SectionId } from "./sections";
 import { readKeyState, settingsKeyAction } from "./keys";
 import { markerToggleFrames } from "./marker";
+import { onGoToSection } from "./nav";
 import { Sidebar } from "./Sidebar";
 import { Titlebar } from "./Titlebar";
 import { AppSection } from "./sections/AppSection";
@@ -80,6 +81,8 @@ export function SettingsApp() {
       /* private storage unavailable */
     }
   }, []);
+
+  useEffect(() => onGoToSection(go), [go]);
 
   useEffect(() => on<string>("settings:navigate", (id) => {
     const s = resolveSection(id);

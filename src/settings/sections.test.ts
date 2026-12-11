@@ -10,9 +10,8 @@ describe("settings sections model", () => {
     expect(byGroup("app")).toEqual(["app", "updates", "diagnostics"]);
   });
 
-  it("keeps Tu espacio out of the main list, docked at the bottom of the sidebar", () => {
-    expect(LIST_GROUPS.map((g) => g.id)).toEqual(["prefs", "app"]);
-    expect(GROUPS.find((g) => g.id === "space")?.dock).toBe(true);
+  it("lists every group on the sidebar rail, Tu espacio included", () => {
+    expect(LIST_GROUPS.map((g) => g.id)).toEqual(["prefs", "space", "app"]);
   });
 
   it("uses the spec subtitles", () => {

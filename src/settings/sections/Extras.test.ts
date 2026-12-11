@@ -4,13 +4,12 @@ import { describe, expect, it } from "vitest";
 import { autoStopOptions, autoStopValue, delayOptions } from "./Extras";
 
 describe("autoStopOptions", () => {
-  it("offers No, then 1,5, 2, 3 and 5 seconds, with the stored number as the value", () => {
+  it("offers 1,5, 2, 3 and 5 seconds, with the stored number as the value", () => {
     expect(autoStopOptions()).toEqual([
-      { value: "0", label: "No" },
-      { value: "1.5", label: "1,5 segundos" },
-      { value: "2", label: "2 segundos" },
-      { value: "3", label: "3 segundos" },
-      { value: "5", label: "5 segundos" },
+      { value: "1.5", label: "1,5 s" },
+      { value: "2", label: "2 s" },
+      { value: "3", label: "3 s" },
+      { value: "5", label: "5 s" },
     ]);
   });
 
@@ -24,16 +23,16 @@ describe("autoStopOptions", () => {
 describe("delayOptions", () => {
   it("offers 3, 5 and 10 seconds for a standard delay", () => {
     expect(delayOptions(5).map((o) => o.value)).toEqual(["3", "5", "10"]);
-    expect(delayOptions(5)[0].label).toBe("3 segundos");
+    expect(delayOptions(5)[0].label).toBe("3 s");
   });
 
   it("adds a stored delay outside the standard ones, in order", () => {
     expect(delayOptions(7)).toEqual([
-      { value: "3", label: "3 segundos" },
-      { value: "5", label: "5 segundos" },
-      { value: "7", label: "7 segundos" },
-      { value: "10", label: "10 segundos" },
+      { value: "3", label: "3 s" },
+      { value: "5", label: "5 s" },
+      { value: "7", label: "7 s" },
+      { value: "10", label: "10 s" },
     ]);
-    expect(delayOptions(1)[0]).toEqual({ value: "1", label: "1 segundo" });
+    expect(delayOptions(1)[0]).toEqual({ value: "1", label: "1 s" });
   });
 });
