@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.5.4",
+      "date": "2026-12-11",
+      "items": [
+        { "title": "Mové la barra de grabación", "body": "Arrastrala desde cualquier parte que no sea un botón, en cualquier monitor y también grabando la pantalla completa.", "art": "record" },
+        { "title": "Herramientas sin saltos", "body": "El lápiz abre las herramientas hacia la derecha, sin que la barra se corra ni se vea doble por un momento.", "art": "draw" },
+        { "title": "Reloj prolijo", "body": "Los números del reloj de grabación ya no se pegan ni se pisan.", "art": "record" },
+        { "title": "Resaltar los clics, de vuelta", "body": "Volvió a Funciones opcionales, en Grabación. Arriba de la lista hay un índice para saltar a cada grupo.", "art": "settings" }
+      ]
+    },
+    {
       "version": "0.5.3",
       "date": "2026-12-11",
       "items": [
