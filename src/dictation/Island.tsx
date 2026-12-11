@@ -187,9 +187,19 @@ export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPau
       }
       if (!still) raf = requestAnimationFrame(frame);
     };
-    if (still) frame(performance.now());
-    else raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
+    // Drawn once per state when still, but the width follows the state with
+    // a transition: draw again once it ends, or the rim keeps the old size.
+    const resized = (e: Event) => {
+      if (e.target === box) frame(performance.now());
+    };
+    if (still) {
+      frame(performance.now());
+      box.addEventListener("transitionend", resized);
+    } else raf = requestAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(raf);
+      box.removeEventListener("transitionend", resized);
+    };
   }, [shown, stillKey]);
 
   const capturing = state === "listening" || state === "paused";

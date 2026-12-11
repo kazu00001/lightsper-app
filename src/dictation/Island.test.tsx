@@ -65,6 +65,24 @@ describe("Island light in Liviano", () => {
     expect(strokes()).toBeGreaterThan(first);
     expect(raf).not.toHaveBeenCalled();
   });
+
+  it("redraws the rim at the new width once the island has resized", async () => {
+    stubCanvas();
+    vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation(() => 1);
+    document.documentElement.dataset.lite = "on";
+    let width = 272;
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(() => width);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => 48);
+    await show({ state: "listening" });
+    const rim = host.querySelector<HTMLCanvasElement>(".isl__rim")!;
+    const before = rim.style.width;
+    // The state changes first; the width follows with a short transition.
+    await show({ state: "transcribing" });
+    width = 196;
+    await act(async () => island().dispatchEvent(new Event("transitionend", { bubbles: true })));
+    expect(rim.style.width).not.toBe(before);
+    expect(parseFloat(rim.style.width) - parseFloat(before)).toBe(196 - 272);
+  });
 });
 
 describe("Island size", () => {
