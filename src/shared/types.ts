@@ -1,7 +1,7 @@
 // Mirrors src-tauri/src/settings.rs (camelCase). Keep in sync.
 
 export type ThemeId = "plum" | "sand" | "night" | "forest" | "graphite" | "slate";
-export type FolderModel = "animated" | "metallic" | "realistic" | "pill";
+export type FolderModel = "island" | "animated" | "metallic" | "realistic" | "pill";
 export type ControlsPosition = "right" | "left" | "top" | "bottom";
 export type PapersMotion = "wave" | "stairs";
 export type AudioSource = "none" | "mic" | "system" | "both";

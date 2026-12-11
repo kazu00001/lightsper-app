@@ -14,7 +14,7 @@ use tokio::sync::watch;
 
 use crate::error::{AppError, AppResult};
 
-pub const SETTINGS_VERSION: u32 = 2;
+pub const SETTINGS_VERSION: u32 = 3;
 pub const EVENT_CHANGED: &str = "settings:changed";
 
 // ---------------------------------------------------------------- schema ----
@@ -137,7 +137,8 @@ pub struct Appearance {
     pub theme: String,
     /// Absolute path of a custom background image.
     pub custom_background: Option<String>,
-    /// "animated" | "metallic" | "realistic" | "pill"
+    /// "island" (default: the island at the top of the screen) | "animated"
+    /// | "metallic" | "realistic" | "pill" (the dictation folder models)
     pub folder_model: String,
     /// HEX tint, `None` = model original color.
     pub folder_color: Option<String>,
@@ -157,7 +158,7 @@ impl Default for Appearance {
         Self {
             theme: "plum".into(),
             custom_background: None,
-            folder_model: "animated".into(),
+            folder_model: "island".into(),
             folder_color: None,
             folder_scale: 1.0,
             controls_position: "right".into(),
@@ -470,7 +471,7 @@ impl Settings {
         let a = &mut self.appearance;
         one_of(&mut a.theme, &["plum", "sand", "night", "forest", "graphite", "slate"], "plum");
         one_of(&mut a.mode, &["dark", "light", "system"], "dark");
-        one_of(&mut a.folder_model, &["animated", "metallic", "realistic", "pill"], "animated");
+        one_of(&mut a.folder_model, &["island", "animated", "metallic", "realistic", "pill"], "island");
         one_of(&mut a.controls_position, &["right", "left", "top", "bottom"], "right");
         one_of(&mut a.papers_motion, &["wave", "stairs"], "wave");
         hex_or_none(&mut a.folder_color);
@@ -560,12 +561,19 @@ pub fn parse(body: &str) -> anyhow::Result<Settings> {
 /// - v0 (no version) → v1: structural identity.
 /// - v1 → v2: the video transcript (.md attached to recordings) becomes on by
 ///   default, so turn it on once for files saved before it existed.
+/// - v2 → v3: the island replaces the dictation folder, so move every file
+///   saved before it to the island once (the folder models stay selectable).
 fn migrate(mut raw: Value) -> Value {
     let version = raw.get("version").and_then(Value::as_u64).unwrap_or(0);
     if version < 2 {
         if let Some(c) = raw.get_mut("clipboard").and_then(Value::as_object_mut) {
             c.insert("transcribeVideoVoice".into(), Value::Bool(true));
             c.insert("includeTranscriptOnCopy".into(), Value::Bool(true));
+        }
+    }
+    if version < 3 {
+        if let Some(a) = raw.get_mut("appearance").and_then(Value::as_object_mut) {
+            a.insert("folderModel".into(), Value::String("island".into()));
         }
     }
     raw
@@ -925,6 +933,22 @@ mod tests {
     }
 
     #[test]
+    fn the_island_is_the_default_dictation_indicator() {
+        assert_eq!(Settings::default().appearance.folder_model, "island");
+        let s = parse(r#"{"version":3,"appearance":{"folderModel":"island"}}"#).unwrap();
+        assert_eq!(s.appearance.folder_model, "island");
+    }
+
+    #[test]
+    fn v2_files_move_to_the_island_once() {
+        let s = parse(r#"{"version":2,"appearance":{"folderModel":"metallic","folderScale":1.1}}"#).unwrap();
+        assert_eq!(s.appearance.folder_model, "island");
+        assert_eq!(s.appearance.folder_scale, 1.1);
+        let s = parse(r#"{"version":3,"appearance":{"folderModel":"metallic"}}"#).unwrap();
+        assert_eq!(s.appearance.folder_model, "metallic");
+    }
+
+    #[test]
     fn password_managers_are_excluded_by_default() {
         let s = parse(r#"{"clipboard":{"retention":"7d"}}"#).unwrap();
         assert!(s.clipboard.excluded_apps.iter().any(|a| a == "1password.exe"));
@@ -1069,7 +1093,7 @@ mod tests {
         let next = apply_patch(&base, &json!({"appearance":{"folderColor":null,"theme":"night"}})).unwrap();
         assert_eq!(next.appearance.folder_color, None);
         assert_eq!(next.appearance.theme, "night");
-        assert_eq!(next.appearance.folder_model, "animated");
+        assert_eq!(next.appearance.folder_model, base.appearance.folder_model);
         assert_eq!(next.transcription, base.transcription);
     }
 

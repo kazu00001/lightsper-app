@@ -2,6 +2,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { ImagePlus, Play, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Folder, type FolderVisualState } from "../../dictation/Folder";
+import { Island } from "../../dictation/Island";
 import { app } from "../../shared/api";
 import type { DeepPartial, FolderModel, Settings } from "../../shared/types";
 import { Button, Field, Group, Segmented, Slider } from "../../shared/ui";
@@ -11,6 +12,7 @@ import { errorText, useSectionSave } from "../useSectionSave";
 type A = Settings["appearance"];
 
 const MODELS: { id: FolderModel; name: string; hint: string; original: string }[] = [
+  { id: "island", name: "Isla", hint: "Una píldora negra arriba de la pantalla. La luz turquesa del borde sigue tu voz.", original: "#54e0d0" },
   { id: "animated", name: "Animada original", hint: "La clásica, en violeta.", original: "#8e55f0" },
   { id: "metallic", name: "Metálica", hint: "Se tiñe de cualquier color y conserva los brillos.", original: "#9aa3b5" },
   { id: "realistic", name: "Realista 3D", hint: "Obsidiana y oro.", original: "#c9a24a" },
@@ -50,6 +52,7 @@ export function AppearanceSection() {
   useEffect(() => setLiveScale(a.folderScale), [a.folderScale]);
 
   const model = MODELS.find((m) => m.id === a.folderModel) ?? MODELS[0];
+  const island = a.folderModel === "island";
 
   const pickBackground = async () => {
     setBgError(null);
@@ -97,19 +100,25 @@ export function AppearanceSection() {
       <Group
         title={
           <span className="secret-title" onClick={onSecretTitle}>
-            Carpeta de dictado
+            Indicador de dictado
           </span>
         }
       >
         <div className="folder-editor">
           <div className="folder-editor__preview">
-            <div className="folder-stage" data-controls={a.controlsPosition}>
-              <Folder model={a.folderModel} color={liveColor} scale={liveScale} motion={a.papersMotion} state={previewState} level={0.55} />
-              <ControlsDots position={a.controlsPosition} />
+            <div className="folder-stage" data-controls={island ? undefined : a.controlsPosition} data-island={island || undefined}>
+              {island ? (
+                <IslandPreview state={previewState} />
+              ) : (
+                <>
+                  <Folder model={a.folderModel} color={liveColor} scale={liveScale} motion={a.papersMotion} state={previewState} level={0.55} />
+                  <ControlsDots position={a.controlsPosition} />
+                </>
+              )}
             </div>
             <Segmented label="Estado de la vista previa" value={previewState} onChange={setPreviewState} options={PREVIEW_STATES} />
           </div>
-          <div className="folder-editor__models" role="radiogroup" aria-label="Modelo de carpeta">
+          <div className="folder-editor__models" role="radiogroup" aria-label="Indicador de dictado">
             {MODELS.map((m) => (
               <button
                 key={m.id}
@@ -125,6 +134,8 @@ export function AppearanceSection() {
             ))}
           </div>
         </div>
+        {!island && (
+          <>
         <Field stacked label="Color" hint="Tocá un color rápido, arrastrá en el cuadro o escribí su código. «Volver al original» recupera el color del modelo.">
           <ColorField value={a.folderColor} original={model.original} palette={PALETTE} onPreview={setLiveColor} onCommit={(folderColor) => (setLiveColor(folderColor), set({ folderColor }))} />
         </Field>
@@ -164,6 +175,8 @@ export function AppearanceSection() {
             ]}
           />
         </Field>
+          </>
+        )}
       </Group>
 
       {sv.settings.dev.prototypes && <Prototypes settings={sv.settings} liveColor={liveColor} onHide={() => sv.save({ dev: { prototypes: false } })} />}
@@ -235,8 +248,18 @@ function Prototypes({ settings, liveColor, onHide }: { settings: Settings; liveC
         </Button>
       </Field>
       <div className={`proto-stage proto-stage--${surface}`}>
-        <Folder model={a.folderModel} color={liveColor} scale={a.folderScale} motion={a.papersMotion} state={state} level={0.6} surface={surface} />
+        {a.folderModel === "island" ? (
+          <IslandPreview state={state} />
+        ) : (
+          <Folder model={a.folderModel} color={liveColor} scale={a.folderScale} motion={a.papersMotion} state={state} level={0.6} surface={surface} />
+        )}
       </div>
     </Group>
   );
+}
+
+/** The island as it looks while dictating, with a steady sample voice. */
+function IslandPreview({ state }: { state: FolderVisualState }) {
+  const noop = () => {};
+  return <Island state={state} elapsedMs={5000} muted={false} level={0.55} delivery="pasted" onStop={noop} onPause={noop} onResume={noop} onMute={noop} />;
 }
