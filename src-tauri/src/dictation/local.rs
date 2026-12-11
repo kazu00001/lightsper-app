@@ -89,6 +89,13 @@ pub fn cli_args(model: &Path, wav: &Path, out_base: &Path, language: &str, promp
         lang.into(),
         "-t".into(),
         threads.clamp(1, 16).to_string(),
+        // One decoding path (greedy) instead of the default 5-wide beam
+        // search, and flash attention: the same text, a fraction of the work.
+        "-bs".into(),
+        "1".into(),
+        "-bo".into(),
+        "1".into(),
+        "-fa".into(),
         "-nt".into(),
         "-np".into(),
         "-sns".into(),
@@ -646,6 +653,20 @@ mod tests {
         assert!(model_spec("tiny").is_none());
         assert!(MODELS.iter().all(|m| m.asset.sha256.len() == 64 && m.asset.url.ends_with(m.file)));
         assert_eq!(BIN.sha256.len(), 64);
+    }
+
+    #[test]
+    fn decoding_takes_one_path_with_flash_attention() {
+        // whisper-cli defaults to a 5-wide beam search: several times the
+        // decoding work of greedy, for no gain a dictation can hear.
+        for a in [
+            cli_args(Path::new("m"), Path::new("a"), Path::new("o"), "es", None, 4),
+            cli_args_timed(Path::new("m"), Path::new("a"), Path::new("o"), "es", None, 4),
+        ] {
+            let s = a.join(" ");
+            assert!(s.contains("-bs 1 -bo 1"), "{s}");
+            assert!(a.iter().any(|x| x == "-fa"), "{s}");
+        }
     }
 
     #[test]
