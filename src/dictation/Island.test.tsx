@@ -29,6 +29,44 @@ async function show(p: Partial<IslandProps>) {
 }
 const island = () => host.querySelector<HTMLElement>(".isl")!;
 
+// The light is drawn on a canvas; jsdom has none, so a stub context counts
+// the frames it draws (each one starts by clearing the canvas).
+function stubCanvas() {
+  let strokes = 0;
+  const ctx = new Proxy({}, { get: (_, k) => (k === "clearRect" ? () => void strokes++ : () => {}), set: () => true });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => ctx as unknown as CanvasRenderingContext2D);
+  return () => strokes;
+}
+
+describe("Island light in Bajo consumo", () => {
+  afterEach(() => {
+    delete document.documentElement.dataset.lite;
+    vi.restoreAllMocks();
+  });
+
+  it("runs a frame loop normally", async () => {
+    stubCanvas();
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation(() => 1);
+    await show({ state: "listening" });
+    expect(raf).toHaveBeenCalled();
+  });
+
+  it("draws the rim once per state, with no frame loop", async () => {
+    const strokes = stubCanvas();
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation(() => 1);
+    document.documentElement.dataset.lite = "on";
+    await show({ state: "listening" });
+    expect(raf).not.toHaveBeenCalled();
+    const first = strokes();
+    expect(first).toBeGreaterThan(0);
+    await show({ state: "listening", level: 0.8 });
+    expect(strokes()).toBe(first);
+    await show({ state: "transcribing" });
+    expect(strokes()).toBeGreaterThan(first);
+    expect(raf).not.toHaveBeenCalled();
+  });
+});
+
 describe("Island size", () => {
   const zoom = () => island().style.getPropertyValue("--isl-zoom");
 

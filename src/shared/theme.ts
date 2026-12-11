@@ -125,10 +125,17 @@ export interface AppliedTheme {
   decoded: Promise<void>;
 }
 
-/** Apply the colour mode and the custom background (the look itself is Estudio). */
+/** "Bajo consumo": the pages' CSS and motion helpers read this root mark. */
+function applyLowPower(on: boolean | undefined): void {
+  if (on) document.documentElement.dataset.lite = "on";
+  else delete document.documentElement.dataset.lite;
+}
+
+/** Apply the colour mode, low power and the custom background (the look itself is Estudio). */
 export async function applyTheme(s: Settings, opts: ThemeOptions = {}): Promise<AppliedTheme> {
   const gen = ++generation;
   applyMode(s.appearance.mode);
+  applyLowPower(s.appearance.lowPower);
   const bg = opts.allowBackground ? s.appearance.customBackground : null;
   if (!bg) {
     clearBackground();

@@ -9,6 +9,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { recording } from "../shared/api";
+import { isLowPower, lessMotion } from "../shared/motion";
 import { on } from "../shared/rpc";
 import { formatDuration } from "../shared/ui";
 import type { Tool } from "../recframe/draw";
@@ -419,7 +420,9 @@ const SETTLED = 0.004;
 
 /** Your voice while recording: polls the mic level and eases each bar
  *  (up in ~90 ms, down in ~500 ms) so it moves smoothly, never flickers. */
-function Meter({ active }: { active: boolean }) {
+function Meter({ active: running }: { active: boolean }) {
+  // "Bajo consumo": the bars stay at rest; no level reads, no frames.
+  const active = running && !isLowPower();
   const wrap = useRef<HTMLSpanElement>(null);
   const target = useRef(0);
   const level = useRef(SHAPE.map(() => REST));
@@ -451,7 +454,7 @@ function Meter({ active }: { active: boolean }) {
     if (!active || raf.current || typeof requestAnimationFrame !== "function") return;
     const bars = wrap.current ? [...wrap.current.querySelectorAll<HTMLElement>("i")] : [];
     if (!bars.length) return;
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const still = lessMotion();
     const cur = level.current;
     let last = 0;
     const step = (now: number) => {

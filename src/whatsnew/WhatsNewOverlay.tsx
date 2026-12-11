@@ -1,6 +1,7 @@
 // A "what's new" card centered over Settings. Used by the Novedades list
 // ("Ver") and by WhatsNewHost (the card the app opens by itself).
 
+import { lessMotion } from "../shared/motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cardFor } from "./changelog";
@@ -9,9 +10,9 @@ import { WhatsNewCard } from "./WhatsNewCard";
 /** The exit lasts --dur-exit (theme.css). */
 export const EXIT_MS = 130;
 
-/** Whether closing plays the exit. Reduced motion (or no matchMedia) closes at once. */
+/** Whether closing plays the exit. Less motion (or no matchMedia) closes at once. */
 function animatesExit(): boolean {
-  return typeof window.matchMedia === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return typeof window.matchMedia === "function" && !lessMotion();
 }
 
 /** `target`: a version ("0.1.9") or "welcome". Unknown versions show nothing. */

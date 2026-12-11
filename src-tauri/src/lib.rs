@@ -189,8 +189,12 @@ fn watch_settings(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let mut prev = rx.borrow().clone();
+        platform::set_low_power(prev.appearance.low_power);
         while rx.changed().await.is_ok() {
             let next = rx.borrow().clone();
+            if next.appearance.low_power != prev.appearance.low_power {
+                platform::set_low_power(next.appearance.low_power);
+            }
             if next.hotkeys != prev.hotkeys {
                 hotkeys::register_all(&app);
             }

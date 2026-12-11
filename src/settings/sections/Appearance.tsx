@@ -5,7 +5,7 @@ import { Folder, type FolderVisualState } from "../../dictation/Folder";
 import { ISLAND_SCALE, Island } from "../../dictation/Island";
 import { app } from "../../shared/api";
 import type { DeepPartial, FolderModel, Settings } from "../../shared/types";
-import { Button, Field, Group, Segmented, Slider } from "../../shared/ui";
+import { Button, Field, Group, Segmented, Slider, Toggle } from "../../shared/ui";
 import { ColorField, Notice, SectionHeader, dirOf, fileSrc } from "../parts";
 import { errorText, useSectionSave } from "../useSectionSave";
 
@@ -213,6 +213,17 @@ export function AppearanceSection() {
               <b>{m.label}</b>
             </button>
           ))}
+        </div>
+      </section>
+
+      <section className="ap-block">
+        <h2>Bajo consumo</h2>
+        <div className="ap-power">
+          <p className="ap-lead">
+            Apaga las animaciones, las luces en movimiento y el medidor de voz en vivo, y libera antes las ventanas que no usás. Los colores y el diseño no
+            cambian.
+          </p>
+          <Toggle label="Bajo consumo" checked={a.lowPower === true} onChange={(lowPower) => set({ lowPower })} />
         </div>
       </section>
 

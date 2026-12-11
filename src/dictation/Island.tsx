@@ -5,10 +5,12 @@
 // It is gone when nothing is happening.
 //
 // The light runs on a canvas in one requestAnimationFrame loop, only while
-// the island is shown; the voice is smoothed so nothing flickers.
+// the island is shown; the voice is smoothed so nothing flickers. In "Bajo
+// consumo" there is no loop: the rim is drawn once for each state.
 
 import { Check, Mic, MicOff, Pause, Play, Square, X } from "lucide-react";
 import { useEffect, useRef, type CSSProperties } from "react";
+import { isLowPower, lessMotion } from "../shared/motion";
 import { formatDuration } from "../shared/ui";
 import { Envelope, Flow, VoiceTrigger, rimPoint } from "./flow";
 import type { FolderVisualState } from "./Folder";
@@ -74,6 +76,8 @@ export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPau
   // The loop reads the latest props without restarting.
   const live = useRef({ state, level, muted });
   live.current = { state, level, muted };
+  // Low power redraws on these changes only (the level is not one of them).
+  const stillKey = isLowPower() ? `${state}|${muted}` : "";
 
   useEffect(() => {
     if (!shown) return;
@@ -81,7 +85,8 @@ export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPau
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext?.("2d") ?? null;
     if (!box || !canvas || !ctx) return;
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const still = isLowPower();
+    const reduced = lessMotion();
     const flow = new Flow(160);
     const env = new Envelope();
     const trigger = new VoiceTrigger();
@@ -180,11 +185,12 @@ export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPau
           p0 = p1;
         }
       }
-      raf = requestAnimationFrame(frame);
+      if (!still) raf = requestAnimationFrame(frame);
     };
-    raf = requestAnimationFrame(frame);
+    if (still) frame(performance.now());
+    else raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [shown]);
+  }, [shown, stillKey]);
 
   const capturing = state === "listening" || state === "paused";
   return (

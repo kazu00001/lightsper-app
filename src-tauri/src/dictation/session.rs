@@ -539,6 +539,8 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
     let mut auto_stopped = false;
     let mut last_plan = Instant::now();
     let mut last_level = -1.0f32;
+    // "Bajo consumo": the indicator draws no live level, so none is sent.
+    let quiet = kind == Kind::Folder && crate::settings::get(&app).appearance.low_power;
     let mut auto_stop = auto_stop_after(kind, cfg.hold_to_talk, cfg.auto_stop_secs).map(AutoStop::new);
     let mut last_reading = Instant::now();
     let mut disk = DiskCopy::new(&app, &sid);
@@ -613,7 +615,7 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
         let lvl = dsp::level_from_peak(capture::take_peak());
         let since_reading = last_reading.elapsed().as_secs_f64();
         last_reading = Instant::now();
-        if (lvl - last_level).abs() > 0.015 || (lvl == 0.0 && last_level != 0.0) {
+        if !quiet && ((lvl - last_level).abs() > 0.015 || (lvl == 0.0 && last_level != 0.0)) {
             let _ = app.emit_to(label, event, lvl);
             last_level = lvl;
         }
