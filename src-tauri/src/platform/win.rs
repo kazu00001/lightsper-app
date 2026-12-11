@@ -618,74 +618,107 @@ pub fn show_no_activate<R: Runtime>(w: &WebviewWindow<R>) {
     }
 }
 
-// ---------------------------------------------- hidden webview memory ----
+// ------------------------------------------------ hidden webview rest ----
 
-/// A webview hidden this long is asked to trim its memory (WebView2
-/// MemoryUsageTargetLevel=Low). Short hides (popups, toasts) never pay the
-/// cost of paging back in.
-const LOW_MEMORY_AFTER: Duration = Duration::from_secs(20);
+/// A webview hidden this long is put to rest: its engine is told the page is
+/// not on screen (no frames, no animations, slow timers) and to trim its
+/// memory (WebView2 MemoryUsageTargetLevel=Low). Short hides (popups, toasts,
+/// dictations in a row) never pay the cost of waking up.
+const REST_AFTER: Duration = Duration::from_secs(20);
 
-static MEM_STATE: parking_lot::Mutex<Option<std::collections::HashMap<String, (u64, bool)>>> = parking_lot::Mutex::new(None);
+/// How long a show waits for the engine to hear the wake of a resting page.
+/// Immediate on the UI thread; bounded everywhere else.
+const WAKE_WAIT: Duration = Duration::from_millis(40);
 
-fn set_memory_level<R: Runtime>(w: &WebviewWindow<R>, low: bool) {
+static REST: parking_lot::Mutex<Option<super::rest::RestBook>> = parking_lot::Mutex::new(None);
+
+fn rest_book<T>(f: impl FnOnce(&mut super::rest::RestBook) -> T) -> T {
+    f(REST.lock().get_or_insert_with(Default::default))
+}
+
+/// `LIGHTSPER_KEEP_PAGES_AWAKE` (any value) keeps hidden pages visible to
+/// their engine, as before 0.5.9: only their memory is trimmed. A switch for
+/// telling this behaviour apart from another cause in the field.
+fn pages_may_sleep() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LIGHTSPER_KEEP_PAGES_AWAKE").is_none())
+}
+
+fn set_memory_low(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2, low: bool) {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
     };
     use windows::core::Interface;
-    let _ = w.with_webview(move |pw| unsafe {
-        let Ok(core) = pw.controller().CoreWebView2() else { return };
-        let Ok(core19) = core.cast::<ICoreWebView2_19>() else { return };
-        let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+    let Ok(core19) = core.cast::<ICoreWebView2_19>() else { return };
+    let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+    unsafe {
         let _ = core19.SetMemoryUsageTargetLevel(level);
-    });
+    }
 }
 
-/// The window was hidden: lower its webview's memory target if it stays hidden.
-fn webview_hidden<R: Runtime>(w: &WebviewWindow<R>) {
+/// Apply the rest decided by the timer of hide `ticket`, on the UI thread.
+fn put_to_rest<R: Runtime>(w: &WebviewWindow<R>, ticket: u64) {
     let label = w.label().to_string();
-    let gen = {
-        let mut m = MEM_STATE.lock();
-        let e = m.get_or_insert_with(Default::default).entry(label.clone()).or_insert((0, false));
-        e.0 += 1;
-        e.0
-    };
-    let w = w.clone();
-    // A timer on the async runtime, not an OS thread parked for 20 s on every
-    // hide (toasts and popups hide often).
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(LOW_MEMORY_AFTER).await;
-        let go_low = {
-            let mut m = MEM_STATE.lock();
-            match m.get_or_insert_with(Default::default).get_mut(&label) {
-                Some(e) if e.0 == gen && !e.1 => {
-                    e.1 = true;
-                    true
-                }
-                _ => false,
-            }
-        };
-        if go_low {
-            set_memory_level(&w, true);
+    let hwnd = hwnd_of(w);
+    let _ = w.with_webview(move |pw| unsafe {
+        // Decided on a timer: a show since then wins, and a window that is on
+        // screen is never put to rest, whoever showed it.
+        if !rest_book(|b| b.still_due(&label, ticket)) || (hwnd != 0 && IsWindowVisible(h(hwnd)).as_bool()) {
+            return;
+        }
+        let controller = pw.controller();
+        if pages_may_sleep() {
+            let _ = controller.SetIsVisible(false);
+        }
+        if let Ok(core) = controller.CoreWebView2() {
+            set_memory_low(&core, true);
         }
     });
 }
 
-/// A window built hidden (prewarmed) trims its webview memory like one that
-/// was hidden after use, unless it is shown within the grace period.
+/// The window was hidden: its page goes to rest if it stays hidden.
+fn webview_hidden<R: Runtime>(w: &WebviewWindow<R>) {
+    let label = w.label().to_string();
+    let ticket = rest_book(|b| b.hidden(&label));
+    let w = w.clone();
+    // A timer on the async runtime, not an OS thread parked for 20 s on every
+    // hide (toasts and popups hide often).
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(REST_AFTER).await;
+        if rest_book(|b| b.due(&label, ticket)) {
+            put_to_rest(&w, ticket);
+        }
+    });
+}
+
+/// A window built hidden (prewarmed) rests like one that was hidden after
+/// use, unless it is shown within the grace period.
 pub fn trim_when_idle<R: Runtime>(w: &WebviewWindow<R>) {
     webview_hidden(w);
 }
 
-/// The window is shown again: back to the normal memory target.
+/// The window is about to show: its page is visible to the engine again and
+/// back to the normal memory target. Every show goes through here first, so
+/// a window on screen is never left resting.
 fn webview_shown<R: Runtime>(w: &WebviewWindow<R>) {
-    let was_low = {
-        let mut m = MEM_STATE.lock();
-        let e = m.get_or_insert_with(Default::default).entry(w.label().to_string()).or_insert((0, false));
-        e.0 += 1;
-        std::mem::replace(&mut e.1, false)
-    };
-    if was_low {
-        set_memory_level(w, false);
+    let was_resting = rest_book(|b| b.shown(w.label()));
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let _ = w.with_webview(move |pw| unsafe {
+        let controller = pw.controller();
+        // Always, not only after a rest: cheap, and it cannot leave a page
+        // asleep on screen if the bookkeeping were ever wrong.
+        let _ = controller.SetIsVisible(true);
+        if was_resting {
+            if let Ok(core) = controller.CoreWebView2() {
+                set_memory_low(&core, false);
+            }
+        }
+        let _ = tx.send(());
+    });
+    if was_resting {
+        // Off the UI thread the wake is queued: let it land before the window
+        // appears, so the window never shows without its page.
+        let _ = rx.recv_timeout(WAKE_WAIT);
     }
 }
 

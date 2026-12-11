@@ -1,0 +1,125 @@
+//! Rest state of hidden webviews.
+//!
+//! A page keeps running while its window is hidden unless its engine is told
+//! the page is not on screen: animation frames, CSS animations and timers go
+//! on. Measured on 0.5.8 with every window hidden: the recording bar's meter
+//! loop cost 5 to 7% of a core and the dictation page 1.7%.
+//!
+//! So a webview hidden for a while is put to rest (not visible to its engine,
+//! low memory target) and woken right before its window shows again. This
+//! file is the bookkeeping only, free of windows so it can be tested.
+
+use std::collections::HashMap;
+
+#[derive(Clone, Copy, Default)]
+struct Page {
+    /// Counts hides and shows: a timer only acts for the hide that armed it.
+    turn: u64,
+    resting: bool,
+}
+
+#[derive(Default)]
+pub struct RestBook(HashMap<String, Page>);
+
+impl RestBook {
+    /// The window was hidden. Returns the ticket its rest timer must present.
+    pub fn hidden(&mut self, label: &str) -> u64 {
+        let p = self.0.entry(label.to_string()).or_default();
+        p.turn += 1;
+        p.turn
+    }
+
+    /// The timer armed by hide `ticket` fired. True, once, when the page was
+    /// neither shown nor hidden again since: it goes to rest now.
+    pub fn due(&mut self, label: &str, ticket: u64) -> bool {
+        match self.0.get_mut(label) {
+            Some(p) if p.turn == ticket && !p.resting => {
+                p.resting = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Asked on the UI thread right before the rest is applied: a show that
+    /// came after `due` wins, so the rest is dropped.
+    pub fn still_due(&self, label: &str, ticket: u64) -> bool {
+        self.0.get(label).is_some_and(|p| p.turn == ticket && p.resting)
+    }
+
+    /// The window is about to show. True when its page was resting and must
+    /// be woken first.
+    pub fn shown(&mut self, label: &str) -> bool {
+        let p = self.0.entry(label.to_string()).or_default();
+        p.turn += 1;
+        std::mem::replace(&mut p.resting, false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_hidden_long_enough_rests_once() {
+        let mut b = RestBook::default();
+        let t = b.hidden("toast");
+        assert!(b.due("toast", t));
+        assert!(b.still_due("toast", t));
+        assert!(!b.due("toast", t), "the same hide must not rest the page twice");
+    }
+
+    #[test]
+    fn a_show_before_the_timer_keeps_the_page_awake() {
+        let mut b = RestBook::default();
+        let t = b.hidden("dictation");
+        assert!(!b.shown("dictation"), "an awake page needs no wake");
+        assert!(!b.due("dictation", t));
+    }
+
+    #[test]
+    fn only_the_latest_hide_can_rest_the_page() {
+        let mut b = RestBook::default();
+        let first = b.hidden("tray");
+        b.shown("tray");
+        let second = b.hidden("tray");
+        assert!(!b.due("tray", first));
+        assert!(b.due("tray", second));
+    }
+
+    #[test]
+    fn a_show_after_the_rest_asks_for_a_wake_once() {
+        let mut b = RestBook::default();
+        let t = b.hidden("clipboard");
+        b.due("clipboard", t);
+        assert!(b.shown("clipboard"));
+        assert!(!b.shown("clipboard"));
+    }
+
+    #[test]
+    fn a_rest_decided_before_a_show_is_dropped() {
+        let mut b = RestBook::default();
+        let t = b.hidden("capture-0");
+        assert!(b.due("capture-0", t));
+        // The window shows between the timer and the UI thread applying it.
+        assert!(b.shown("capture-0"));
+        assert!(!b.still_due("capture-0", t));
+    }
+
+    #[test]
+    fn pages_rest_independently() {
+        let mut b = RestBook::default();
+        let a = b.hidden("toast");
+        let c = b.hidden("tray");
+        b.shown("tray");
+        assert!(b.due("toast", a));
+        assert!(!b.due("tray", c));
+    }
+
+    #[test]
+    fn a_timer_for_an_unknown_page_does_nothing() {
+        let mut b = RestBook::default();
+        assert!(!b.due("ghost", 1));
+        assert!(!b.still_due("ghost", 1));
+    }
+}

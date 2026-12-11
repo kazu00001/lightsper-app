@@ -302,8 +302,13 @@ pub fn on_focus_changed(w: &tauri::Window, focused: bool) {
                 return;
             }
             log::debug!("popup {label}: blur after {:?} → hide", since);
-            // Popups are shown through Tauri, so its own hide is in sync.
-            let _ = w.hide();
+            // Through the platform layer, so the closed page goes to rest.
+            match w.app_handle().get_webview_window(&label) {
+                Some(ww) => platform::hide_window(&ww),
+                None => {
+                    let _ = w.hide();
+                }
+            }
             BLUR_HIDDEN_AT.lock().get_or_insert_with(HashMap::new).insert(label, Instant::now());
         }
     }

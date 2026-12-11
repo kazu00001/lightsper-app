@@ -251,7 +251,13 @@ pub fn run() {
                 let busy = window.label() == "recorder" && dictation::is_busy(window.app_handle());
                 if hide_on_close(window.label(), busy) {
                     api.prevent_close();
-                    let _ = window.hide();
+                    // Through the platform layer, so the closed page goes to rest.
+                    match window.app_handle().get_webview_window(window.label()) {
+                        Some(w) => platform::hide_window(&w),
+                        None => {
+                            let _ = window.hide();
+                        }
+                    }
                 } else if window.label() == "settings" {
                     winmgr::remember_position(window);
                 }
