@@ -1,7 +1,7 @@
 /* Capture overlay, Estudio look. The scrims and the selection chrome stay
    neutral on purpose (they sit on top of any screenshot; the scrim only
-   carries a faint warm tint), and --cap-sel is the user's selection color
-   from settings. Toolbars, hints and cards are walnut console panels with
+   carries a faint tint), and --cap-sel is the user's selection color
+   from settings. Toolbars, hints and cards are matte black console panels with
    keys. Latency: no backdrop-filter, no filters, no blurs on full-screen
    layers; only transform/opacity animate and nothing runs while idle.
    Every entrance finishes within 160 ms and the frozen frame itself never
@@ -217,13 +217,13 @@
   align-self: end;
   width: 100%;
   max-height: 84px;
-  border: 3px solid #1c1714;
+  border: 3px solid var(--bg);
   border-radius: 6px;
-  background: linear-gradient(160deg, #3a302a 0%, #241d19 100%);
-  box-shadow: inset 0 0 0 1px rgba(255, 236, 214, 0.06), 0 2px 6px rgba(0, 0, 0, 0.4);
+  background: linear-gradient(160deg, #26262b 0%, #16161a 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05), 0 2px 6px rgba(0, 0, 0, 0.4);
   transition: box-shadow 160ms var(--ease-out);
 }
-/* Hover lights the screen through an amber wash: a gradient cannot
+/* Hover lights the screen through an turquoise wash: a gradient cannot
    transition, the wash's opacity can (like the toolbar keys). Radius: the
    6px outer radius minus the 3px bezel. */
 .cap-monitor__screen::before {
@@ -254,7 +254,7 @@
   height: 7px;
   margin-top: -1px;
   border-radius: 0 0 4px 4px;
-  background: #1c1714;
+  background: var(--bg);
 }
 .cap-monitor__name {
   display: grid;
@@ -314,7 +314,7 @@
   visibility: visible;
 }
 
-/* Walnut console panel. The bottom padding is 2px deeper to hold the keys'
+/* Matte black console panel. The bottom padding is 2px deeper to hold the keys'
    hard drop shadow. Radius: the keys' radius plus the 6px padding, so the
    corners stay concentric. A docked bar enters from the selection it
    belongs to (CaptureApp sets data-dock to its side); a moved one rises. */
@@ -415,7 +415,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: rgba(255, 236, 214, 0.07);
+  background: rgba(255, 255, 255, 0.06);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--dur-fast) var(--ease-out);
@@ -423,7 +423,7 @@
 .cap-bar .cap-btn:hover:not(:disabled):not(.is-active)::before {
   opacity: 1;
 }
-/* Keyboard focus: the amber ring, offset past the key's drop shadow. */
+/* Keyboard focus: the turquoise ring, offset past the key's drop shadow. */
 .cap-bar .cap-btn:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -438,7 +438,7 @@
   box-shadow: var(--key-shadow-pressed);
   transition-duration: var(--dur-fast), var(--dur-press), var(--dur-press), var(--dur);
 }
-/* Selected tool: the key stays pressed into a well, with an amber icon. */
+/* Selected tool: the key stays pressed into a well, with an turquoise icon. */
 .cap-bar .cap-btn.is-active,
 .cap-bar .cap-btn.is-active:hover:not(:disabled) {
   border-color: var(--key-drop);
@@ -453,10 +453,10 @@
 /* Disabled: dimmer and flat (no drop), still legible. */
 .cap-bar .cap-btn:disabled {
   opacity: 0.4;
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.05);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   cursor: default;
 }
-/* Copy and close: the lit amber key. */
+/* Copy and close: the lit turquoise key. */
 .cap-bar .cap-btn--primary {
   border-color: var(--lit-border);
   background: var(--lit);
@@ -474,7 +474,7 @@
   box-shadow: var(--lit-shadow-pressed);
 }
 /* While the text is read, the bar shows it is working: the reading key
-   stays seated in its well with an amber spinner, the other keys go inert
+   stays seated in its well with an turquoise spinner, the other keys go inert
    and dim (their clicks would be ignored), and only Cerrar still works. */
 .cap-actions[aria-busy="true"] {
   cursor: progress;
@@ -525,7 +525,7 @@
 [aria-busy="true"] .cap-spin {
   animation: cap-spin 700ms linear infinite;
 }
-/* On the lit key the ring would melt into the amber: a dark gap separates it. */
+/* On the lit key the ring would melt into the turquoise: a dark gap separates it. */
 .cap-bar .cap-btn--primary:focus-visible {
   box-shadow: var(--lit-edge), 0 2px 0 var(--lit-drop), 0 0 0 2px var(--key-drop);
 }

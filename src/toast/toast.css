@@ -24,7 +24,7 @@
   font-weight: 600;
   line-height: 1.3;
   /* Fits the margin of the 84 px window, even with two lines. */
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.07), 0 4px 10px rgba(12, 7, 3, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 4px 10px rgba(0, 0, 0, 0.45);
   /* Latency: compositor-only entrance, done within 160 ms. The exit is
      quicker than the entrance and ends well before toast.rs hides the window. */
   animation: toast-in 150ms var(--ease-out) backwards;

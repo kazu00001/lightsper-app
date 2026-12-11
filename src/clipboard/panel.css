@@ -1,12 +1,12 @@
 /* Clipboard panel (400×560, opaque window with the OS shadow).
-   Estudio: a walnut console with a recessed search well, a filter strip
+   Estudio: a matte black console with a recessed search well, a filter strip
    whose active filter is a raised key, and list rows that light up
    like the tray menu rows. Theme tokens only; a custom panel color swaps
    the ink and the hardware tokens via .ink-light / .ink-dark so it stays
    readable. Row height is fixed by ROW_H (Row.tsx): keep .cb-row in sync. */
 
 .cb-panel {
-  /* Amber used as ink (icons, link tiles); darkened on light panel colors. */
+  /* Turquoise used as ink (icons, link tiles); darkened on light panel colors. */
   --cb-accent-ink: var(--accent-text);
   /* Red used as ink (errors, hovered delete); darkened on light panel colors. */
   --cb-danger-ink: var(--danger);
@@ -19,7 +19,7 @@
   background-position: center;
   color: var(--text);
   border: 1px solid var(--panel-border);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.07);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   overflow: hidden;
 }
 [data-custom-bg="true"] .cb-panel:not(.ink-light):not(.ink-dark) {
@@ -29,11 +29,11 @@
 /* A light custom background (dark ink) needs the same darker inks as the
    light panel colors below. */
 [data-custom-bg="true"][data-ink="dark"] .cb-panel:not(.ink-light) {
-  --cb-accent-ink: #9a5800;
+  --cb-accent-ink: #0b7a6e;
   --cb-danger-ink: #b3261e;
 }
 .cb-panel.ink-dark {
-  --cb-accent-ink: #9a5800;
+  --cb-accent-ink: #0b7a6e;
   --cb-danger-ink: #b3261e;
   --text: rgba(12, 10, 16, 0.92);
   --text-2: rgba(12, 10, 16, 0.7);
@@ -83,10 +83,10 @@
   /* Redeclared so they use this panel's drop (see .ink-dark). */
   --key-edge: inset 0 1px 0 var(--key-hl), inset 0 -1px 0 var(--key-shade);
   --key-rest: var(--key-edge), 0 2px 0 var(--key-drop);
-  --key-rest-hover: inset 0 1px 0 rgba(255, 236, 214, 0.14), inset 0 -1px 0 var(--key-shade), 0 3px 0 var(--key-drop);
-  --key-shadow: var(--key-rest), 0 4px 10px rgba(12, 7, 3, 0.3);
-  --key-shadow-hover: var(--key-rest-hover), 0 6px 14px rgba(12, 7, 3, 0.32);
-  --key-shadow-pressed: inset 0 1px 0 rgba(255, 236, 214, 0.04), inset 0 1px 2px rgba(0, 0, 0, 0.18), 0 0 0 var(--key-drop);
+  --key-rest-hover: inset 0 1px 0 rgba(255, 255, 255, 0.11), inset 0 -1px 0 var(--key-shade), 0 3px 0 var(--key-drop);
+  --key-shadow: var(--key-rest), 0 4px 10px rgba(0, 0, 0, 0.3);
+  --key-shadow-hover: var(--key-rest-hover), 0 6px 14px rgba(0, 0, 0, 0.32);
+  --key-shadow-pressed: inset 0 1px 0 rgba(255, 255, 255, 0.03), inset 0 1px 2px rgba(0, 0, 0, 0.18), 0 0 0 var(--key-drop);
   --panel-border: rgba(255, 255, 255, 0.14);
 }
 
@@ -320,13 +320,13 @@
 .cb-filters button.is-on {
   background: var(--key);
   color: var(--text);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.09), 0 1px 0 var(--key-drop);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 0 var(--key-drop);
 }
 .cb-filters button.is-on:active {
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.05);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
-/* Incognito banner: a recessed strip with an amber rim. */
+/* Incognito banner: a recessed strip with an turquoise rim. */
 .cb-banner {
   flex: none;
   display: flex;
@@ -453,8 +453,8 @@
   height: 20px;
   border-radius: 50%;
   background: rgba(29, 24, 20, 0.72);
-  border: 1px solid rgba(255, 236, 214, 0.25);
-  color: #f1e6d6;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: var(--text);
 }
 .cb-tile__badge svg {
   /* Optical center for the triangle. */
@@ -470,7 +470,7 @@
   border-radius: 999px;
   background: var(--accent);
   color: var(--accent-ink);
-  box-shadow: 0 0 8px rgba(255, 181, 71, 0.45);
+  box-shadow: 0 0 8px rgba(84, 224, 208, 0.45);
   font-size: 10px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -529,10 +529,10 @@
   width: 26px;
   height: 26px;
   color: var(--cb-accent-ink);
-  filter: drop-shadow(0 0 4px rgba(255, 181, 71, 0.45));
+  filter: drop-shadow(0 0 4px rgba(84, 224, 208, 0.45));
   animation: cb-fade-in var(--dur) var(--ease-out);
 }
-/* On light panel colors the dark amber ink reads on its own; an amber halo
+/* On light panel colors the dark turquoise ink reads on its own; an turquoise halo
    around it would look like a smudge. */
 .cb-panel.ink-dark .cb-row__pin,
 [data-mode="light"]:not([data-ink="light"]) .cb-panel:not(.ink-light) .cb-row__pin,
@@ -703,7 +703,7 @@
   border-radius: 50%;
   border: 1px solid var(--key-border);
   background: radial-gradient(circle, var(--raised) 0 5px, transparent 5.5px), var(--well);
-  box-shadow: var(--well-shadow), 0 1px 0 rgba(255, 236, 214, 0.05);
+  box-shadow: var(--well-shadow), 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 .cb-empty strong {
   max-width: 100%;

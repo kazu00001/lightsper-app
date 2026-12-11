@@ -63,7 +63,7 @@ export function reportClientError(message: string): void {
 const errText = (e: unknown): string => (e instanceof Error ? `${e.name}: ${e.message}
 ${e.stack ?? ""}` : String(e));
 
-// A walnut panel: transparent windows (tray, overlays) must not show loose
+// A matte black panel: transparent windows (tray, overlays) must not show loose
 // text over the desktop. base.css is loaded before mount, so the tokens exist.
 const noticeStyle = {
   margin: 8,
