@@ -379,6 +379,7 @@ pub async fn rpc(
         }
         // ---- module-internal (src/recbar, src/recframe) ----
         "frameInfo" => ok(ui::frame_info()),
+        "micLevel" => ok(audio::mic_level()),
         "frameInteract" => {
             #[derive(Deserialize)]
             struct A {

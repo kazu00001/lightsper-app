@@ -92,3 +92,19 @@ describe("Frame size readout", () => {
     expect(dragEast().classList.contains("rf-size--below")).toBe(true);
   });
 });
+
+describe("Frame look", () => {
+  it("marks the area with four corners and a tab to move it that shows its size", () => {
+    frame({});
+    expect(host.querySelectorAll(".rf-corner")).toHaveLength(4);
+    const tab = host.querySelector<HTMLButtonElement>(".rf-move")!;
+    expect(tab.getAttribute("aria-label")).toBe("Mover el área");
+    expect(tab.textContent).toContain("Mover");
+    expect(tab.querySelector(".rf-move__size")!.textContent).toMatch(/^\d+ × \d+$/);
+  });
+
+  it("lights the edge while drawing", () => {
+    frame({ drawMode: true });
+    expect(host.querySelector(".rf-frame")!.classList.contains("is-drawing")).toBe(true);
+  });
+});

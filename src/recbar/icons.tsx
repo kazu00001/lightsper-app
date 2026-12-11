@@ -91,3 +91,9 @@ export const IconScissors = () => (
     <path d="M7.5 7.3 16 14M7.5 12.7 16 6" />
   </svg>
 );
+
+export const IconBin = () => (
+  <svg {...base} aria-hidden>
+    <path d="M3.5 5.5h13M8 5.5V4h4v1.5M5.5 5.5l.8 10.5h7.4l.8-10.5M8.5 9v4M11.5 9v4" />
+  </svg>
+);

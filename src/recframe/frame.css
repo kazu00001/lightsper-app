@@ -31,20 +31,63 @@ body {
   }
 }
 
-/* 2 px ring starting 1 px outside the area. */
+/* A white hairline 1 px outside the area and four lit corners; nothing red.
+   Everything stays outside the recorded area and inside the clickable band
+   (Rust BAND_OUT, 16 px). */
 .rf-border {
   position: absolute;
-  inset: -3px;
-  border: 2px solid var(--st-recording);
+  inset: -2px;
+  border: 1px solid rgba(255, 255, 255, 0.34);
   border-radius: 3px;
-  /* Outer glow only: an outer shadow never paints inside its box, so it
-     stays out of the recorded area. */
-  box-shadow: 0 0 8px rgba(255, 77, 61, 0.55);
+  /* Outer shade only, so the line reads on light screens too. */
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.18);
   pointer-events: none;
+  transition:
+    border-color 0.3s ease,
+    box-shadow 0.3s ease;
 }
-
 .rf-frame.is-dragging .rf-border {
   border-style: dashed;
+}
+.rf-frame.is-drawing .rf-border {
+  border-color: rgba(84, 224, 208, 0.6);
+  box-shadow: 0 0 14px rgba(84, 224, 208, 0.22);
+}
+.rf-corner {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border: 2.5px solid #fff;
+  filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.55));
+  pointer-events: none;
+}
+.rf-corner--tl {
+  top: -5px;
+  left: -5px;
+  border-right: 0;
+  border-bottom: 0;
+  border-top-left-radius: 8px;
+}
+.rf-corner--tr {
+  top: -5px;
+  right: -5px;
+  border-bottom: 0;
+  border-left: 0;
+  border-top-right-radius: 8px;
+}
+.rf-corner--bl {
+  bottom: -5px;
+  left: -5px;
+  border-top: 0;
+  border-right: 0;
+  border-bottom-left-radius: 8px;
+}
+.rf-corner--br {
+  right: -5px;
+  bottom: -5px;
+  border-top: 0;
+  border-left: 0;
+  border-bottom-right-radius: 8px;
 }
 
 .rf-grip {
@@ -137,39 +180,42 @@ body {
   cursor: nesw-resize;
 }
 
-/* Move grip: a pill centered on the top edge, outside the area. */
+/* Move grip: a dark tab hanging from the top edge, outside the area. It is
+   15 px tall so it fits the 16 px clickable band. */
 .rf-move {
   position: absolute;
-  top: -14px;
+  top: -16px;
   left: 50%;
-  width: 52px;
-  height: 12px;
-  margin-left: -26px;
-  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 15px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 6px;
-  background: linear-gradient(180deg, #ff6a5a, #e5392a);
-  box-shadow: 0 0 0 1px var(--bg);
+  border-radius: 8px 8px 0 0;
+  background: rgba(11, 11, 12, 0.94);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  color: #f3f4f5;
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transform: translateX(-50%);
   pointer-events: auto;
   cursor: move;
-  display: grid;
-  place-items: center;
-  /* Small pill: a brightness filter is cheap here. */
-  transition: filter 120ms var(--ease-out), transform 120ms var(--ease-out);
+  transition: background-color 120ms var(--ease-out);
+}
+.rf-move svg {
+  width: 11px;
+  height: 11px;
+}
+.rf-move__size {
+  color: rgba(243, 244, 245, 0.55);
+  font-variant-numeric: tabular-nums;
 }
 .rf-move:hover {
-  filter: brightness(1.12);
-}
-.rf-move:active {
-  transform: translateY(1px);
-  transition-duration: 60ms;
-}
-.rf-move span {
-  width: 22px;
-  height: 2px;
-  border-radius: 1px;
-  background: #2a0d08;
-  opacity: 0.7;
+  background: rgb(24, 24, 27);
 }
 
 /* Size readout while resizing: above the area, clear of the move pill
@@ -238,7 +284,6 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rf-move:active,
   .rf-grip::after {
     transform: none !important;
   }

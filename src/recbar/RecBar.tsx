@@ -1,14 +1,20 @@
 // Recording controls: time, pause, photo, draw, stop, cancel. Never takes
 // focus and is excluded from the video (Rust side).
+//
+// Look (approved "barra de grabación" v3): a matte black capsule. Pause, photo
+// and draw sit in one sunken track; Detener is a round shutter with a light
+// turning round its ring while it records; the X is a small circle that turns
+// into a bin with a draining ring while it asks to discard.
 
 import { emit } from "@tauri-apps/api/event";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { recording } from "../shared/api";
 import { on } from "../shared/rpc";
-import { formatDuration, IconButton } from "../shared/ui";
+import { formatDuration } from "../shared/ui";
 import type { Tool } from "../recframe/draw";
 import {
   IconArrow,
+  IconBin,
   IconClose,
   IconEllipse,
   IconEraser,
@@ -18,11 +24,9 @@ import {
   IconPhoto,
   IconPlay,
   IconRect,
-  IconStop,
   IconUndo,
 } from "./icons";
 import { Digits } from "./Digits";
-import { useKeyThumb } from "./thumb";
 import { elapsedNow, EVENT_PEN, EVENT_STATE, recInternal, type PenEvent, type RecState } from "./recApi";
 
 const TOOLBOX: { tool: Tool; label: string; Icon: () => ReactElement }[] = [
@@ -33,11 +37,14 @@ const TOOLBOX: { tool: Tool; label: string; Icon: () => ReactElement }[] = [
   { tool: "ellipse", label: "Círculo", Icon: IconEllipse },
 ];
 
-
-
 /** Pen colors come from theme tokens (resolved to real colors for the canvas). */
 // Four clearly different inks (turquoise and paused yellow are too close to pair).
 const PEN_VARS = ["--st-recording", "--accent", "--st-ready", "--st-transcribing"] as const;
+
+/** How long the discard ask waits for the second tap; the ring empties in this time. */
+export const DISCARD_MS = 3000;
+/** How long the tools take to fold back (recbar.css .rb__drawer) before they leave the page. */
+const FOLD_MS = 340;
 
 function cssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "currentColor";
@@ -53,10 +60,17 @@ export function RecBar() {
   const [pen, setPen] = useState(0);
   const [tool, setTool] = useState<Tool>("pen");
   const [busy, setBusy] = useState<string | null>(null);
+  // The drawing tools unfold inside the track: mounted folded, opened once the
+  // window fits them, folded back, then unmounted.
+  const [toolsMounted, setToolsMounted] = useState(false);
+  const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const toolWell = useRef<HTMLDivElement>(null);
-  // The well mounts with draw mode, so the thumb re-measures on both.
-  const toolThumb = useKeyThumb(toolWell, ".rb__tool.is-on", `${s.drawMode}:${tool}`);
+  const drawer = useRef<HTMLDivElement>(null);
+  const drawerRow = useRef<HTMLDivElement>(null);
+  const label = useRef<HTMLSpanElement>(null);
+  const labelRow = useRef<HTMLSpanElement>(null);
+  const wantOpen = useRef(false);
+  const reportRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     void recording
@@ -74,7 +88,7 @@ export function RecBar() {
     });
   }, []);
 
-  // The clock text updates 4×/s only while the clock runs; no animation loop.
+  // The clock text updates 4×/s only while the clock runs.
   const running = s.phase === "recording" && s.ticking !== false;
   useEffect(() => {
     if (!running) return;
@@ -82,14 +96,29 @@ export function RecBar() {
     return () => window.clearInterval(id);
   }, [running]);
 
-  // Fit the window to the bar.
+  // Fit the window to the bar. While the tools unfold or fold, the window
+  // takes the larger of the two sizes at once (the bar stays centered in it),
+  // so it is resized once per change instead of on every frame.
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
+    let last = 0;
+    let lastH = 0;
     const report = () => {
       const r = el.getBoundingClientRect();
-      void recInternal.barSize(Math.ceil(r.width) + 2, Math.ceil(r.height) + 2).catch(() => {});
+      const want = wantOpen.current;
+      const delta = (box: HTMLElement | null, row: HTMLElement | null) => (box ? (want && row ? row.offsetWidth : 0) - box.offsetWidth : 0);
+      const now = Math.ceil(r.width) + 2;
+      const target = Math.ceil(r.width + delta(drawer.current, drawerRow.current) + delta(label.current, labelRow.current)) + 2;
+      // Growing: the final size right away. Shrinking: keep it until the bar has folded.
+      const w = target < last && now > target ? last : target;
+      const h = Math.ceil(r.height) + 2;
+      if (Math.abs(w - last) <= 1 && h === lastH) return;
+      last = w;
+      lastH = h;
+      void recInternal.barSize(w, h).catch(() => {});
     };
+    reportRef.current = report;
     const ro = new ResizeObserver(report);
     ro.observe(el);
     report();
@@ -97,8 +126,38 @@ export function RecBar() {
   }, []);
 
   useEffect(() => {
+    if (s.drawMode) {
+      setToolsMounted(true);
+      return;
+    }
+    setOpen(false);
+    const t = window.setTimeout(() => setToolsMounted(false), FOLD_MS);
+    return () => window.clearTimeout(t);
+  }, [s.drawMode]);
+
+  // With the tools in the page (still folded), size the window for them, then
+  // unfold them once it has grown, so the bar never opens past its window.
+  useLayoutEffect(() => {
+    wantOpen.current = s.drawMode;
+    reportRef.current();
+    if (!s.drawMode || !toolsMounted) return;
+    let done = false;
+    const go = () => {
+      if (done) return;
+      done = true;
+      setOpen(true);
+    };
+    window.addEventListener("resize", go, { once: true });
+    const t = window.setTimeout(go, 120);
+    return () => {
+      window.removeEventListener("resize", go);
+      window.clearTimeout(t);
+    };
+  }, [s.drawMode, toolsMounted]);
+
+  useEffect(() => {
     if (!confirmCancel) return;
-    const t = window.setTimeout(() => setConfirmCancel(false), 2600);
+    const t = window.setTimeout(() => setConfirmCancel(false), DISCARD_MS);
     return () => window.clearTimeout(t);
   }, [confirmCancel]);
 
@@ -140,112 +199,241 @@ export function RecBar() {
             ? "En pausa"
             : "Grabando";
   const armed = s.escArmed || confirmCancel;
+  const look = confirmCancel ? "confirm" : running ? "rec" : "still";
 
   return (
-    <div className="rb" ref={root} data-phase={s.phase}>
-      {/* Only the lamp is live: the ticking clock would bury its state changes. */}
+    <div className="rb" ref={root} data-phase={s.phase} data-look={look}>
       <div className="rb__time">
-        <span
-          aria-live="polite"
-          className={`rb__onair ${s.phase === "recording" && !starting && !armed ? "is-on" : ""} ${armed ? "is-esc" : ""}`}
-          title={confirmCancel ? "Tocá la X otra vez para descartar" : s.escArmed ? "Apretá Escape otra vez para terminar" : undefined}
-        >
-          {LAMP.map((l) => (
-            <span key={l} className={`rb__lamp ${l === lamp ? "is-shown" : ""}`} aria-hidden={l !== lamp}>
-              {l}
+        <Meter active={running} />
+        <span className="rb__read">
+          {/* Only the lamp is live: the ticking clock would bury its state changes. */}
+          <span
+            aria-live="polite"
+            className={`rb__onair ${running && !armed ? "is-on" : ""} ${armed ? "is-esc" : ""}`}
+            title={confirmCancel ? "Tocá la X otra vez para descartar" : s.escArmed ? "Apretá Escape otra vez para terminar" : undefined}
+          >
+            {LAMP.map((l) => (
+              <span key={l} className={`rb__lamp ${l === lamp ? "is-shown" : ""}`} aria-hidden={l !== lamp}>
+                {l}
+              </span>
+            ))}
+          </span>
+          {/* The hint takes the clock's place without changing the bar's width. */}
+          <span className="rb__cell">
+            <span role="timer" className={`rb__clock ${paused ? "is-paused" : ""} ${confirmCancel ? "is-hidden" : ""}`}>
+              <Digits text={formatDuration(elapsed)} />
             </span>
-          ))}
-        </span>
-        <span role="timer" className={`rb__clock ${paused ? "is-paused" : ""}`}>
-          <Digits text={formatDuration(elapsed)} />
+            <span className={`rb__hint ${confirmCancel ? "is-shown" : ""}`} aria-hidden>
+              Tocá otra vez
+            </span>
+          </span>
         </span>
       </div>
 
       {/* Controls stay while saving (disabled), so the bar keeps its width. */}
-        <>
-          <span className="rb__sep" />
-          <IconButton
-            label={paused ? "Reanudar" : "Pausar"}
-            disabled={!live || starting}
-            onClick={() => act("pause", paused ? recording.resume : recording.pause)}
-          >
-            {paused ? <IconPlay /> : <IconPause />}
-          </IconButton>
-          <IconButton label="Sacar una foto del área" disabled={!live || busy === "photo"} onClick={() => act("photo", recording.snapshot)}>
-            <IconPhoto />
-          </IconButton>
-          <IconButton label={s.drawMode ? "Dejar de dibujar" : "Dibujar encima"} active={s.drawMode} disabled={!live} onClick={() => act("draw", () => recording.setDrawMode(!s.drawMode))}>
-            <IconPen />
-          </IconButton>
-          {s.drawMode && (
-            <div ref={toolWell} className={`rb__tools${toolThumb ? " has-thumb" : ""}`} role="radiogroup" aria-label="Herramienta de dibujo">
-              {toolThumb && (
-                <span
-                  className="rb__tools-thumb"
-                  aria-hidden
-                  style={{ width: toolThumb.w, height: toolThumb.h, transform: `translate(${toolThumb.x}px, ${toolThumb.y}px)` }}
-                />
-              )}
-              {TOOLBOX.map(({ tool: t, label, Icon }) => (
+      <div className="rb__track">
+        <button
+          type="button"
+          className={`rb__seg rb__seg--pause ${paused ? "is-on" : ""}`}
+          aria-label={paused ? "Reanudar" : "Pausar"}
+          title={paused ? "Reanudar" : "Pausar"}
+          disabled={!live || starting}
+          onClick={() => act("pause", paused ? recording.resume : recording.pause)}
+        >
+          <span className="rb__swap">
+            <span className={paused ? "" : "is-on"}>
+              <IconPause />
+            </span>
+            <span className={paused ? "is-on" : ""}>
+              <IconPlay />
+            </span>
+          </span>
+        </button>
+        <button
+          type="button"
+          className="rb__seg"
+          aria-label="Sacar una foto del área"
+          title="Sacar una foto del área"
+          disabled={!live || busy === "photo"}
+          onClick={() => act("photo", recording.snapshot)}
+        >
+          <IconPhoto />
+        </button>
+        <button
+          type="button"
+          className={`rb__seg rb__seg--draw ${s.drawMode ? "is-on" : ""} ${open ? "is-open" : ""}`}
+          aria-label={s.drawMode ? "Dejar de dibujar" : "Dibujar encima"}
+          aria-pressed={s.drawMode}
+          title={s.drawMode ? "Dejar de dibujar" : "Dibujar encima"}
+          disabled={!live}
+          onClick={() => act("draw", () => recording.setDrawMode(!s.drawMode))}
+        >
+          <IconPen />
+          {/* The label grows with the tools, so the pill and the drawer open as one. */}
+          <span className="rb__grow" ref={label}>
+            <span className="rb__grow-clip">
+              <span className="rb__grow-row" ref={labelRow}>
+                Dibujando
+              </span>
+            </span>
+          </span>
+        </button>
+        <div className={`rb__drawer ${open ? "is-open" : ""}`} ref={drawer}>
+          <div className="rb__drawer-clip">
+            {toolsMounted && (
+              <div className="rb__drawer-row" ref={drawerRow}>
+                <span className="rb__tick rb__in" style={{ "--i": 0 } as React.CSSProperties} aria-hidden />
+                <div className="rb__tools" role="radiogroup" aria-label="Herramienta de dibujo">
+                  {TOOLBOX.map(({ tool: t, label: name, Icon }, k) => (
+                    <button
+                      key={t}
+                      type="button"
+                      role="radio"
+                      aria-checked={tool === t}
+                      aria-label={name}
+                      title={name}
+                      className={`rb__seg rb__tool rb__in ${tool === t ? "is-on" : ""}`}
+                      style={{ "--i": k + 1 } as React.CSSProperties}
+                      onClick={() => {
+                        setTool(t);
+                        sendPen({ tool: t });
+                      }}
+                    >
+                      <Icon />
+                    </button>
+                  ))}
+                </div>
+                <div className="rb__pens rb__in" role="radiogroup" aria-label="Color" style={{ "--i": 6 } as React.CSSProperties}>
+                  {PEN_VARS.map((v, i) => (
+                    <button
+                      key={v}
+                      type="button"
+                      role="radio"
+                      aria-checked={pen === i}
+                      aria-label={`Color ${i + 1}`}
+                      className={`rb__pen ${pen === i ? "is-on" : ""}`}
+                      style={{ "--c": `var(${v})` } as React.CSSProperties}
+                      onClick={() => {
+                        setPen(i);
+                        sendPen({ index: i });
+                      }}
+                    />
+                  ))}
+                </div>
                 <button
-                  key={t}
                   type="button"
-                  role="radio"
-                  aria-checked={tool === t}
-                  aria-label={label}
-                  title={label}
-                  className={`rb__tool ${tool === t ? "is-on" : ""}`}
-                  onClick={() => {
-                    setTool(t);
-                    sendPen({ tool: t });
-                  }}
+                  className="rb__seg rb__tool rb__in"
+                  style={{ "--i": 7 } as React.CSSProperties}
+                  aria-label="Deshacer"
+                  title="Deshacer"
+                  onClick={() => sendPen({ action: "undo" })}
                 >
-                  <Icon />
+                  <IconUndo />
                 </button>
-              ))}
-            </div>
-          )}
-          {s.drawMode && (
-            <div className="rb__pens" role="radiogroup" aria-label="Color">
-              {PEN_VARS.map((v, i) => (
                 <button
-                  key={v}
                   type="button"
-                  role="radio"
-                  aria-checked={pen === i}
-                  aria-label={`Color ${i + 1}`}
-                  className={`rb__pen ${pen === i ? "is-on" : ""}`}
-                  style={{ background: `var(${v})` }}
-                  onClick={() => {
-                    setPen(i);
-                    sendPen({ index: i });
-                  }}
-                />
-              ))}
-              <IconButton label="Deshacer" size="s" onClick={() => sendPen({ action: "undo" })}>
-                <IconUndo />
-              </IconButton>
-              <IconButton label="Borrar dibujos" size="s" onClick={() => sendPen({ action: "clear" })}>
-                <IconEraser />
-              </IconButton>
-            </div>
-          )}
-          <span className="rb__sep" />
-          <button type="button" className="rb__stop" title="Detener y guardar" aria-label="Detener y guardar" disabled={!live} onClick={() => act("stop", recording.stop)}>
-            <IconStop />
-            <span>Detener</span>
-          </button>
-          {/* A second tap on the same key discards; the lamp asks. */}
-          <IconButton
-            label={confirmCancel ? "Tocá otra vez para descartar" : "Cancelar y descartar"}
-            tone="danger"
-            className={confirmCancel ? "is-armed" : undefined}
-            disabled={!live}
-            onClick={() => (confirmCancel ? act("cancel", recording.cancel) : setConfirmCancel(true))}
-          >
-            <IconClose />
-          </IconButton>
-        </>
+                  className="rb__seg rb__tool rb__in"
+                  style={{ "--i": 8 } as React.CSSProperties}
+                  aria-label="Borrar dibujos"
+                  title="Borrar dibujos"
+                  onClick={() => sendPen({ action: "clear" })}
+                >
+                  <IconEraser />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <button type="button" className="rb__shutter" title="Detener y guardar" aria-label="Detener y guardar" disabled={!live} onClick={() => act("stop", recording.stop)}>
+        <span className="rb__ring" aria-hidden />
+        <span className="rb__sq" aria-hidden />
+      </button>
+
+      {/* A second tap on the same key discards; the lamp asks and the ring counts down. */}
+      <button
+        type="button"
+        className={`rb__close ${confirmCancel ? "is-armed" : ""}`}
+        aria-label={confirmCancel ? "Tocá otra vez para descartar" : "Cancelar y descartar"}
+        title={confirmCancel ? "Tocá otra vez para descartar" : "Cancelar y descartar"}
+        disabled={!live}
+        style={{ "--wait": `${DISCARD_MS}ms` } as React.CSSProperties}
+        onClick={() => (confirmCancel ? act("cancel", recording.cancel) : setConfirmCancel(true))}
+      >
+        {confirmCancel && (
+          <svg className="rb__wait" viewBox="0 0 42 42" aria-hidden>
+            <circle cx="21" cy="21" r="19.5" pathLength={100} />
+          </svg>
+        )}
+        <span className="rb__x">
+          <IconClose />
+        </span>
+        <span className="rb__bin">
+          <IconBin />
+        </span>
+      </button>
     </div>
+  );
+}
+
+/** Bars per meter and their share of the level: a voice-like hump. */
+const SHAPE = [0.55, 0.8, 1, 0.92, 0.72, 0.5];
+const REST = 0.12;
+
+/** Your voice while recording: polls the mic level and eases each bar
+ *  (up in ~90 ms, down in ~500 ms) so it moves smoothly, never flickers. */
+function Meter({ active }: { active: boolean }) {
+  const wrap = useRef<HTMLSpanElement>(null);
+  const target = useRef(0);
+
+  useEffect(() => {
+    if (!active) {
+      target.current = 0;
+      return;
+    }
+    const poll = () =>
+      void recInternal
+        .micLevel()
+        .then((v) => (target.current = typeof v === "number" ? v : 0))
+        .catch(() => {});
+    poll();
+    const id = window.setInterval(poll, 80);
+    return () => {
+      window.clearInterval(id);
+      target.current = 0;
+    };
+  }, [active]);
+
+  useEffect(() => {
+    const bars = wrap.current ? [...wrap.current.querySelectorAll<HTMLElement>("i")] : [];
+    if (!bars.length || typeof requestAnimationFrame !== "function") return;
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const cur = SHAPE.map(() => REST);
+    let last = performance.now();
+    let raf = 0;
+    const step = (now: number) => {
+      const dt = Math.min(64, now - last);
+      last = now;
+      const t = now / 1000;
+      bars.forEach((el, k) => {
+        const sway = still ? 1 : 0.78 + 0.22 * Math.sin(t * 6 + k * 1.3);
+        const want = Math.max(REST, Math.min(1, target.current * SHAPE[k] * sway));
+        const tau = want > cur[k] ? 90 : 500;
+        cur[k] += (want - cur[k]) * (1 - Math.exp(-dt / tau));
+        el.style.transform = `scaleY(${cur[k].toFixed(3)})`;
+      });
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  return (
+    <span className={`rb__meter ${active ? "is-on" : ""}`} ref={wrap} aria-hidden>
+      {SHAPE.map((_, k) => (
+        <i key={k} />
+      ))}
+    </span>
   );
 }
