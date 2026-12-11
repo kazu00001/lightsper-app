@@ -844,7 +844,7 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
     if let Ok(Some(text)) = result {
         let cfg = crate::settings::get(app).transcription;
         let t0 = Instant::now();
-        // The folder closes as soon as Ctrl+V is sent; checking that the
+        // The folder closes shortly after Ctrl+V is sent; checking that the
         // paste landed (and resending it) goes on, on the worker. "Dictar y
         // enviar" stays up until its Enter is pressed.
         let sent = Arc::new(AtomicBool::new(false));
@@ -855,7 +855,8 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
                 if early {
                     sent.store(true, Ordering::SeqCst);
                     emit_delivery(&app, paste::Outcome::Pasted, None);
-                    to_idle(&app, gen);
+                    // Let "Pegado" play, then leave (a new dictation cancels it).
+                    schedule_hide(&app, gen, PASTED_HOLD_MS);
                 }
             }
         };
@@ -871,7 +872,7 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
         let outcome = delivered.outcome;
         log::info!("dictation: delivery {:?} in {} ms", outcome, t0.elapsed().as_millis());
         if sent.load(Ordering::SeqCst) {
-            return; // already closed (state and status) when the paste was sent
+            return; // already closing (state and status) since the paste was sent
         }
         emit_delivery(app, outcome, delivery_note(outcome, delivered.admin_blocked));
         hide_after = done_hide_after(outcome);
@@ -959,12 +960,16 @@ fn closes_silently(e: &AppError) -> bool {
     e.code == "no_speech"
 }
 
+/// How long "Pegado" (the green lap and check) stays on screen once the
+/// paste went out, before the island or folder leaves.
+const PASTED_HOLD_MS: u64 = 1_100;
+
 /// How long the folder stays up after a successful dictation. Pasted text
-/// needs no bubble: the folder closes at once. Otherwise the bubble stays so
-/// the user can paste with Ctrl+V or copy the transcription.
+/// needs no bubble: only its short "Pegado" moment. Otherwise the bubble
+/// stays so the user can paste with Ctrl+V or copy the transcription.
 fn done_hide_after(outcome: paste::Outcome) -> u64 {
     if outcome == paste::Outcome::Pasted {
-        0
+        PASTED_HOLD_MS
     } else {
         9_000
     }
@@ -1645,9 +1650,13 @@ mod tests {
         assert!(!closes_silently(&AppError::new("offline", "x")));
     }
 
+    // Closing the moment Ctrl+V went out left the "Pegado" moment (green
+    // lap and check) on screen for 0 ms: it never showed.
     #[test]
-    fn pasted_text_closes_the_folder_right_away() {
-        assert_eq!(done_hide_after(paste::Outcome::Pasted), 0);
+    fn pasted_text_shows_its_done_moment_then_closes() {
+        let hold = done_hide_after(paste::Outcome::Pasted);
+        assert_eq!(hold, PASTED_HOLD_MS);
+        assert!((900..=1500).contains(&hold), "long enough to see, short enough not to linger");
     }
 
     #[test]
