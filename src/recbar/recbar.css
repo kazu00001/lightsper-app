@@ -496,7 +496,8 @@
     opacity 0.18s ease,
     transform 0.34s var(--out);
 }
-.rb__close svg {
+/* The icons only: the countdown ring is an svg too and covers the button. */
+.rb__close > span svg {
   width: 16px;
   height: 16px;
 }
