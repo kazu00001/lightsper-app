@@ -14,7 +14,7 @@ import type { AppError, DictationPhase, DictationState, FolderModel } from "../s
 import { dictInternal, EV, type DeliveryEvent } from "./api";
 import { Bubble, type BubblePhase } from "./Bubble";
 import { Folder, type FolderVisualState } from "./Folder";
-import { Island } from "./Island";
+import { Island, islandZoom } from "./Island";
 import { Timer } from "./Timer";
 import { timerFace, elapsedNow, exitPose, folderVisual, keepsBubble, showDoneBubble, showErrorBubble, soundFor, type DeliveryOutcome, type DeliveryReason } from "./logic";
 import "./dictation.css";
@@ -254,13 +254,19 @@ export function App() {
   // The island hangs from the top of the screen; its bubbles open below it.
   if (model === "island") {
     return (
-      <div ref={rootRef} className={`dw dw--island ${phase === "idle" && !exiting ? "ct-hidden" : ""}`} data-phase={phase}>
+      <div
+        ref={rootRef}
+        className={`dw dw--island ${phase === "idle" && !exiting ? "ct-hidden" : ""}`}
+        data-phase={phase}
+        style={{ "--isl-zoom": islandZoom(ap.islandScale) } as CSSProperties}
+      >
         <Island
           state={exiting ? "idle" : pose}
           elapsedMs={elapsed}
           muted={st.muted}
           level={level}
           delivery={delivery}
+          scale={ap.islandScale}
           onStop={() => void dictation.stop()}
           onPause={() => void dictation.pause()}
           onResume={() => void dictation.resume()}

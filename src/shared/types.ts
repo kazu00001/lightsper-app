@@ -45,6 +45,8 @@ export interface Settings {
     folderModel: FolderModel;
     folderColor: string | null;
     folderScale: number;
+    /** Dictation island size, 0.85..1.3 (its own range, apart from the folders). */
+    islandScale: number;
     controlsPosition: ControlsPosition;
     papersMotion: PapersMotion;
   };

@@ -28,6 +28,17 @@ export interface IslandProps {
   onMute: (muted: boolean) => void;
   /** A press on the body (not a key): the window starts moving with the cursor. */
   onDragStart?: () => void;
+  /** Size chosen in Apariencia (`islandScale`), 1 = full size. */
+  scale?: number;
+}
+
+/** Island size range. Below 85 % its text and keys stop being legible; above
+ * 130 % it stops reading as a small pill at the top of the screen. */
+export const ISLAND_SCALE = { min: 0.85, max: 1.3 } as const;
+
+export function islandZoom(scale: number | undefined): number {
+  if (scale === undefined || !Number.isFinite(scale)) return 1;
+  return Math.min(ISLAND_SCALE.max, Math.max(ISLAND_SCALE.min, scale));
 }
 
 const BARS = 12;
@@ -55,7 +66,7 @@ function doneText(d: DeliveryOutcome | null): string {
   return "Listo";
 }
 
-export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPause, onResume, onMute, onDragStart }: IslandProps) {
+export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPause, onResume, onMute, onDragStart, scale }: IslandProps) {
   const shown = state !== "idle";
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -83,13 +94,21 @@ export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPau
     let w = 0;
     let h = 0;
     const dpr = window.devicePixelRatio || 1;
+    let k = 1;
     const resize = () => {
-      const r = box.getBoundingClientRect();
-      if (Math.abs(r.width - w) < 0.5 && Math.abs(r.height - h) < 0.5) return;
-      w = r.width;
-      h = r.height;
-      canvas.width = Math.round((w + 2 * PAD) * dpr);
-      canvas.height = Math.round((h + 2 * PAD) * dpr);
+      // The island is drawn with CSS `zoom` (its size): the canvas lives in
+      // the island's own, unzoomed px, and its pixels follow the zoom so the
+      // light stays sharp.
+      const lw = box.offsetWidth;
+      const lh = box.offsetHeight;
+      const vw = box.getBoundingClientRect().width;
+      const nk = lw > 0 && vw > 0 ? vw / lw : 1;
+      if (Math.abs(lw - w) < 0.5 && Math.abs(lh - h) < 0.5 && Math.abs(nk - k) < 0.01) return;
+      w = lw;
+      h = lh;
+      k = nk;
+      canvas.width = Math.round((w + 2 * PAD) * dpr * k);
+      canvas.height = Math.round((h + 2 * PAD) * dpr * k);
       canvas.style.width = `${w + 2 * PAD}px`;
       canvas.style.height = `${h + 2 * PAD}px`;
     };
@@ -136,7 +155,7 @@ export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPau
       }
 
       resize();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0);
       ctx.clearRect(0, 0, w + 2 * PAD, h + 2 * PAD);
       if (w > 0 && h > 0) {
         const light = flow.levels();
@@ -172,6 +191,7 @@ export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPau
     <div
       ref={boxRef}
       className="isl"
+      style={{ "--isl-zoom": islandZoom(scale) } as CSSProperties}
       data-state={state}
       data-shown={shown}
       aria-hidden={!shown}

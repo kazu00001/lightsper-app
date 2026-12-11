@@ -144,6 +144,9 @@ pub struct Appearance {
     pub folder_color: Option<String>,
     /// 0.6 ..= 1.25
     pub folder_scale: f64,
+    /// Size of the dictation island, 0.85 ..= 1.3. Its own range: below
+    /// 85 % its text and keys stop being legible.
+    pub island_scale: f64,
     /// "right" | "left" | "top" | "bottom"
     pub controls_position: String,
     /// "wave" | "stairs"
@@ -161,6 +164,7 @@ impl Default for Appearance {
             folder_model: "island".into(),
             folder_color: None,
             folder_scale: 1.0,
+            island_scale: 1.0,
             controls_position: "right".into(),
             papers_motion: "wave".into(),
             mode: "dark".into(),
@@ -485,6 +489,10 @@ impl Settings {
             a.folder_scale = 1.0;
         }
         a.folder_scale = a.folder_scale.clamp(0.6, 1.25);
+        if !a.island_scale.is_finite() {
+            a.island_scale = 1.0;
+        }
+        a.island_scale = a.island_scale.clamp(0.85, 1.3);
 
         let c = &mut self.capture;
         if !is_hex_color(&c.selection_color) {
@@ -1096,6 +1104,21 @@ mod tests {
     fn unknown_fields_are_ignored() {
         let s = parse(r#"{"someFutureThing":true,"appearance":{"theme":"forest","x":1}}"#).unwrap();
         assert_eq!(s.appearance.theme, "forest");
+    }
+
+    /// The island has its own size: smaller still reads as an island (text
+    /// and keys legible), larger stays a pill at the top of the screen.
+    #[test]
+    fn the_island_size_defaults_to_full_and_stays_legible() {
+        assert_eq!(Settings::default().appearance.island_scale, 1.0);
+        assert_eq!(parse("{}").unwrap().appearance.island_scale, 1.0);
+        let at = |v: &str| parse(&format!(r#"{{"appearance":{{"islandScale":{v}}}}}"#)).unwrap().appearance.island_scale;
+        assert_eq!(at("1.15"), 1.15);
+        assert_eq!(at("0.3"), 0.85);
+        assert_eq!(at("4"), 1.3);
+        // The folders keep their own size.
+        let s = parse(r#"{"appearance":{"islandScale":0.9,"folderScale":0.6}}"#).unwrap();
+        assert_eq!((s.appearance.island_scale, s.appearance.folder_scale), (0.9, 0.6));
     }
 
     #[test]
