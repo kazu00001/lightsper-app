@@ -376,7 +376,7 @@ pub fn remove(app: &AppHandle) -> AppResult<bool> {
 // ---------------------------------------------------------------- run ----
 
 pub fn missing() -> AppError {
-    AppError::new("local_model_missing", "Instalá el modelo local en Configuración > Transcripción.")
+    AppError::new("local_model_missing", "Instalá el modelo local en Configuración › Transcripción.")
 }
 
 /// What a transcription finds when it asks for the local model (the
@@ -594,7 +594,7 @@ mod tests {
         assert_eq!(e.code, "local_model_missing");
         assert_eq!(e.code, old.code);
         assert_eq!(e.message, old.message);
-        assert_eq!(e.message, "Instalá el modelo local en Configuración > Transcripción.");
+        assert_eq!(e.message, "Instalá el modelo local en Configuración › Transcripción.");
         // A stale progress value from a finished download changes nothing.
         let e = gate(false, false, Some(0.7)).unwrap_err();
         assert_eq!(e.code, "local_model_missing");

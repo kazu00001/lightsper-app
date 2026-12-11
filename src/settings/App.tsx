@@ -4,13 +4,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { flushSync } from "react-dom";
-import { useSettings } from "../shared/bootstrap";
+import { reportClientError, useSettings } from "../shared/bootstrap";
 import { on } from "../shared/rpc";
 import { useBackgroundAccess } from "./background";
 import { SECTIONS, resolveSection, type SectionId } from "./sections";
 import { readKeyState, settingsKeyAction } from "./keys";
 import { markerToggleFrames } from "./marker";
 import { onGoToSection } from "./nav";
+import { SectionBoundary } from "./SectionBoundary";
 import { Sidebar } from "./Sidebar";
 import { Titlebar } from "./Titlebar";
 import { AppSection } from "./sections/AppSection";
@@ -177,7 +178,9 @@ export function SettingsApp() {
         <main ref={mainRef} className="settings__main">
           <div ref={scrollRef} className="settings__scroll">
             <div className={`settings__content${moved ? "" : " is-initial"}`} key={section}>
-              <View />
+              <SectionBoundary onError={reportClientError}>
+                <View />
+              </SectionBoundary>
             </div>
           </div>
         </main>

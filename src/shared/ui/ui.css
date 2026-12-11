@@ -408,6 +408,11 @@
   clip-path: inset(0 0 0 0 round 999px);
   transition: clip-path 0.3s var(--spring);
 }
+/* The tube is 18 px tall: this layer gives it a 36 px target. */
+.ct-toggle__hit {
+  position: absolute;
+  inset: -9px -4px;
+}
 .ct-toggle:active:not(:disabled) {
   transform: scale(var(--press-key));
   transition-duration: var(--dur-press);
@@ -637,8 +642,15 @@
   appearance: none;
   width: 180px;
   height: 6px;
-  border-radius: 6px;
+  /* A 24 px target around the 6 px track, without moving anything. */
+  box-sizing: content-box;
+  border: solid transparent;
+  border-width: 9px 0;
+  margin: -9px 0;
+  /* 3 px on the track once the border is taken off: 12 - 9. */
+  border-radius: 3px / 12px;
   background: linear-gradient(to right, var(--accent) var(--pct), var(--well) var(--pct));
+  background-clip: padding-box;
   box-shadow: var(--well-shadow);
   cursor: pointer;
 }

@@ -3,6 +3,7 @@
 import { ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
 import { app, type AppInfo } from "../../shared/api";
+import { orTell } from "../../shared/tell";
 import { Button, Field, Group } from "../../shared/ui";
 import { openExternal } from "../parts";
 
@@ -26,7 +27,7 @@ export function AboutGroup() {
     <>
       <Group title="Acerca de">
         <Field label="Lightsper" hint={`Versión ${version}`}>
-          <Button size="s" icon={<ExternalLink size={14} />} onClick={() => void openExternal(REPO_URL).catch(() => {})}>
+          <Button size="s" icon={<ExternalLink size={14} />} onClick={() => orTell(openExternal(REPO_URL), "No se pudo abrir el enlace.")}>
             Ver el repositorio
           </Button>
         </Field>

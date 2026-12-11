@@ -43,6 +43,8 @@ describe("Toggle light tube", () => {
     const sw = host.querySelector('[role="switch"]')!;
     expect(sw.querySelector(".ct-toggle__fill")).not.toBeNull();
     expect(sw.querySelector(".ct-toggle__knob")).toBeNull();
+    // The drawing is 18 px tall; this layer makes the switch easy to hit.
+    expect(sw.querySelector(".ct-toggle__hit")).not.toBeNull();
     expect(sw.getAttribute("aria-checked")).toBe("true");
   });
 

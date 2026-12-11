@@ -5,6 +5,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, CircleAlert, CircleCheck, Copy, ExternalLink, Film, FolderOpen, ImageIcon, Info, RefreshCw, Search, Trash2, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { app, dictation, media } from "../shared/api";
+import { orTell } from "../shared/tell";
 import { on } from "../shared/rpc";
 import type { AppStatus, AudioDevice, MediaItem } from "../shared/types";
 import { Button, IconButton, SaveIndicator, Select, Slider, Spinner, TextField, formatDuration, formatWhen } from "../shared/ui";
@@ -205,7 +206,7 @@ export function ConfirmIconButton({ label, confirmLabel, onConfirm, children }: 
 
 export function ExternalLinkButton({ url, children }: { url: string; children: ReactNode }) {
   return (
-    <Button variant="ghost" size="s" icon={<ExternalLink size={14} />} onClick={() => void openExternal(url).catch(() => {})}>
+    <Button variant="ghost" size="s" icon={<ExternalLink size={14} />} onClick={() => orTell(openExternal(url), "No se pudo abrir el enlace.")}>
       {children}
     </Button>
   );

@@ -193,14 +193,14 @@ pub fn build_form(audio: Upload, fields: Vec<(&'static str, String)>) -> AppResu
 }
 
 pub fn missing_key() -> AppError {
-    AppError::new("groq_key_missing", "Falta la clave de Groq. Agregala en Configuración > Transcripción.")
+    AppError::new("groq_key_missing", "Falta la clave de Groq. Agregala en Configuración › Transcripción.")
 }
 
 /// Map an HTTP failure to a short Spanish message (body kept as detail).
 pub fn map_status(status: u16, body: &str) -> AppError {
     let detail: String = body.chars().take(400).collect();
     let e = match status {
-        401 | 403 => AppError::new("groq_key_invalid", "Groq rechazó la clave. Revisala en Configuración > Transcripción."),
+        401 | 403 => AppError::new("groq_key_invalid", "Groq rechazó la clave. Revisala en Configuración › Transcripción."),
         413 => AppError::new("audio_too_large", "El audio es demasiado grande para Groq. Probá con uno más corto."),
         429 => AppError::new("groq_rate_limit", "Groq está limitando los pedidos. Esperá un minuto y reintentá."),
         400 | 422 => AppError::new("groq_bad_request", "Groq no pudo leer el audio. Reintentá o probá con otro archivo."),

@@ -1,6 +1,7 @@
 import { FolderOpen, RefreshCw, RotateCw, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { app, type AppInfo } from "../../shared/api";
+import { orTell } from "../../shared/tell";
 import type { LogLine, Settings } from "../../shared/types";
 import { Button, ConfirmButton, Field, Group, IconButton, Segmented, Toggle } from "../../shared/ui";
 import { CopyButton, EmptyState, Notice, SectionHeader, copyToClipboard } from "../parts";
@@ -178,7 +179,7 @@ export function DiagnosticsSection() {
       <Group title="Carpetas">
         {DIRS.map((d) => (
           <Field key={d.key} label={d.label} hint={dirs?.[d.key] ?? "…"}>
-            <Button size="s" icon={<FolderOpen size={14} />} disabled={!dirs?.[d.key]} onClick={() => dirs && void app.openPath(dirs[d.key]).catch(() => {})}>
+            <Button size="s" icon={<FolderOpen size={14} />} disabled={!dirs?.[d.key]} onClick={() => dirs && orTell(app.openPath(dirs[d.key]), "No se pudo abrir la carpeta.")}>
               Abrir
             </Button>
           </Field>

@@ -2,6 +2,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Camera, Clipboard, Download, FolderOpen, History, Mic, Monitor, MousePointer2, Text, Trash2, Video, VolumeX } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { app, recording } from "../../shared/api";
+import { orTell } from "../../shared/tell";
 import type { AudioSource, DeepPartial, Settings, ToolStatus } from "../../shared/types";
 import { Button, Keycaps, Segmented, Toggle } from "../../shared/ui";
 import { CostNote, GROQ_COST } from "../CostNote";
@@ -443,7 +444,7 @@ function Replay({ sv }: { sv: SectionSave }) {
               <Line icon={<FolderOpen size={16} />} title="Dónde se guardan" hint={r.folder ?? (videosDir ? `${videosDir} (predeterminada)` : "Carpeta de videos (predeterminada)")}>
                 <Button onClick={() => void pickFolder()}>Elegir…</Button>
                 {(r.folder ?? videosDir) && (
-                  <Button variant="ghost" onClick={() => void app.openPath((r.folder ?? videosDir)!).catch(() => {})}>
+                  <Button variant="ghost" onClick={() => orTell(app.openPath((r.folder ?? videosDir)!), "No se pudo abrir la carpeta.")}>
                     Abrir
                   </Button>
                 )}

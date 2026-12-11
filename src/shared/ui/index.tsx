@@ -83,6 +83,7 @@ export function Toggle({
       onClick={() => onChange(!checked)}
     >
       <span className="ct-toggle__fill" />
+      <span className="ct-toggle__hit" aria-hidden="true" />
     </button>
   );
 }

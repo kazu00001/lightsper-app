@@ -736,8 +736,7 @@ body {
 }
 
 :is(.settings, .ob) .ct-slider input:focus-visible {
-  outline-offset: 6px;
-  border-radius: 6px;
+  outline-offset: 0;
 }
 :is(.settings, .ob) .ct-slider input::-webkit-slider-thumb {
   transition: transform var(--dur-fast) var(--ease-out);
@@ -1152,7 +1151,7 @@ body {
 }
 .hue-slider .ct-slider input {
   width: 100%;
-  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  background-image: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
 }
 .color-field__hex {
   display: flex;
@@ -2304,7 +2303,7 @@ body {
 .settings .feat-index button { display: inline-flex; align-items: baseline; gap: 7px; height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .05); box-shadow: 0 0 0 1px var(--hair) inset; color: var(--ink-2); font: inherit; font-size: 12.5px; font-weight: 550; line-height: 30px; cursor: pointer; transition: background .15s, color .15s, box-shadow .15s; }
 .settings .feat-index button span { font-size: 11px; font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .settings .feat-index button:hover { background: rgba(255, 255, 255, .08); color: var(--ink); }
-.settings .feat-index button:active { transform: scale(.97); }
+.settings .feat-index button:active { transform: scale(var(--press)); }
 .settings .feat-index button[aria-current="true"] { background: rgba(84, 224, 208, .12); box-shadow: 0 0 0 1px rgba(84, 224, 208, .45) inset; color: var(--ink); }
 .settings .feat-index button[aria-current="true"] span { color: var(--light); }
 .settings .feat-index button:focus-visible { outline: 2px solid var(--light); outline-offset: 2px; }
@@ -2366,7 +2365,7 @@ body {
   transition: background .16s, color .16s, transform .12s var(--snap);
 }
 .settings .more:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--ink); }
-.settings .more:active { transform: scale(.97); }
+.settings .more:active { transform: scale(var(--press)); }
 .settings .more svg { width: 12px; height: 12px; transition: transform .3s var(--spring); }
 .settings .feat.open .more svg { transform: rotate(90deg); }
 
@@ -2411,11 +2410,11 @@ body {
 .settings .stage::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 38px; border-top: 1px solid var(--hair); background: color-mix(in srgb, var(--ink) 2%, transparent); pointer-events: none; }
 .settings .replay {
   position: absolute; right: 6px; bottom: 6px; z-index: 3; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px 0 7px;
-  border: 0; border-radius: 7px; background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink-3); font: inherit; font-size: 11.5px; cursor: pointer;
+  border: 0; border-radius: 7px; background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink-2); font: inherit; font-size: 11.5px; cursor: pointer;
   backdrop-filter: blur(10px); transition: background .16s, color .16s, transform .12s var(--snap);
 }
 .settings .replay:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
-.settings .replay:active { transform: scale(.96); }
+.settings .replay:active { transform: scale(var(--press)); }
 .settings .replay svg { width: 11px; height: 11px; }
 
 .settings .opts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--hair); }
@@ -2450,7 +2449,7 @@ body {
   transition: background .16s, transform .12s var(--snap);
 }
 .settings .btn:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
-.settings .btn:active { transform: scale(.97); }
+.settings .btn:active { transform: scale(var(--press)); }
 .settings .btn svg { width: 12px; height: 12px; }
 
 .settings .needkey {
@@ -3294,7 +3293,7 @@ body {
   padding: 2px 8px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.07);
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: 11px;
   font-weight: 500;
 }
