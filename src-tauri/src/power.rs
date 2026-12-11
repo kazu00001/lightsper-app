@@ -66,6 +66,12 @@ pub fn closes_when_hidden(l: Level, label: &str) -> bool {
     l == Level::Saver && on_demand(label)
 }
 
+/// The close may happen now: a running recording keeps its bar, frame and
+/// click rings, whatever the level (they show again as soon as it moves on).
+pub fn may_close_now(l: Level, label: &str, recording: bool) -> bool {
+    closes_when_hidden(l, label) && !(recording && matches!(label, "recbar" | "recframe" | "recclicks"))
+}
+
 /// The window is built at startup instead of on first use.
 pub fn preloads(l: Level, label: &str) -> bool {
     !closes_when_hidden(l, label)
@@ -113,6 +119,16 @@ mod tests {
         assert!(!closes_when_hidden(Level::Saver, "tray"));
         assert!(!closes_when_hidden(Level::Light, "clipboard"));
         assert!(!closes_when_hidden(Level::Normal, "clipboard"));
+    }
+
+    #[test]
+    fn a_running_recording_keeps_its_windows() {
+        for l in ["recbar", "recframe", "recclicks"] {
+            assert!(may_close_now(Level::Saver, l, false), "{l}");
+            assert!(!may_close_now(Level::Saver, l, true), "{l}");
+        }
+        assert!(may_close_now(Level::Saver, "toast", true));
+        assert!(!may_close_now(Level::Light, "toast", false));
     }
 
     #[test]

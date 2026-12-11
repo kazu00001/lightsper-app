@@ -239,6 +239,11 @@ pub fn open_trimmer(app: &AppHandle, path: PathBuf) {
 
 /// A screen recording is running (including paused/finishing).
 pub fn is_busy(_app: &AppHandle) -> bool {
+    running()
+}
+
+/// The same, for callers without an app handle.
+pub fn running() -> bool {
     session::is_busy()
 }
 

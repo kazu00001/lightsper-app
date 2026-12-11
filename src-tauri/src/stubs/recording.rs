@@ -58,3 +58,7 @@ pub async fn rpc(_app: &AppHandle, _window: &WebviewWindow, method: &str, _args:
 pub fn video_clipboard_files(_app: &AppHandle, video: &std::path::Path) -> Vec<PathBuf> {
     vec![video.to_path_buf()]
 }
+
+pub fn running() -> bool {
+    false
+}
