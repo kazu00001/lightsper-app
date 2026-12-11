@@ -10,6 +10,9 @@ export const MODEL_COLORS: Record<FolderModel, string> = {
   metallic: "#a3abb6",
   realistic: "#d4a64a",
   pill: "#8b5cf6",
+  edge: "#54e0d0",
+  glass: "#54e0d0",
+  line: "#54e0d0",
 };
 
 export function folderColor(model: FolderModel, color: string | null): string {

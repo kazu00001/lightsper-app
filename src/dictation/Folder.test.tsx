@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { FolderModel } from "../shared/types";
 import { Folder, type FolderVisualState } from "./Folder";
 
-const MODELS: FolderModel[] = ["animated", "metallic", "realistic", "pill"];
+const MODELS: FolderModel[] = ["animated", "metallic", "realistic", "pill", "edge", "glass", "line"];
 const STATES: FolderVisualState[] = ["idle", "listening", "paused", "transcribing", "done", "error"];
 
 describe("Folder", () => {
@@ -36,5 +36,26 @@ describe("Folder", () => {
     expect(html.match(/--k:/g)?.length).toBe(5);
     expect(html).not.toContain("ctf__badge");
     expect(renderToStaticMarkup(<Folder model="pill" color={null} scale={1} motion="wave" state="done" />)).toContain("ctf__badge--done");
+  });
+
+  it("the light edge folder has a lit lip on its front", () => {
+    const html = renderToStaticMarkup(<Folder model="edge" color={null} scale={1} motion="wave" state="listening" level={0.5} />);
+    expect(html).toContain("ctf__lip");
+    expect(html).toContain("--fc:#54e0d0");
+  });
+
+  it("the glass folder draws the voice wave on its front paper", () => {
+    const html = renderToStaticMarkup(<Folder model="glass" color={null} scale={1} motion="wave" state="listening" level={0.5} />);
+    expect(html.match(/ctf__wave-bar/g)?.length).toBe(8);
+    expect(html).toContain("--fc:#54e0d0");
+  });
+
+  it("the light stroke is an outline with three writing lines and no papers", () => {
+    const html = renderToStaticMarkup(<Folder model="line" color="#112233" scale={1} motion="wave" state="listening" level={0.5} />);
+    expect(html).toContain("ctf-line__stroke");
+    expect(html.match(/ctf-line__row/g)?.length).toBe(3);
+    expect(html).not.toContain("ctf__paper");
+    expect(html).toContain("--fc:#112233");
+    expect(renderToStaticMarkup(<Folder model="line" color={null} scale={1} motion="wave" state="done" />)).toContain("ctf__badge--done");
   });
 });
