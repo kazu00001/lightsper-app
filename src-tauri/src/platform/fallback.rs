@@ -71,6 +71,7 @@ pub fn set_window_region<R: Runtime>(w: &WebviewWindow<R>, r: super::Region) {
     let _ = w.set_ignore_cursor_events(!matches!(r, super::Region::Full));
 }
 pub fn trim_when_idle<R: Runtime>(_w: &WebviewWindow<R>) {}
+pub fn wake_for_reload<R: Runtime>(_w: &WebviewWindow<R>) {}
 pub fn hide_window<R: Runtime>(w: &WebviewWindow<R>) {
     let _ = w.hide();
 }

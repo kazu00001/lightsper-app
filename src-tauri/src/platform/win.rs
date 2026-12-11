@@ -663,7 +663,11 @@ fn put_to_rest<R: Runtime>(w: &WebviewWindow<R>, ticket: u64) {
     let _ = w.with_webview(move |pw| unsafe {
         // Decided on a timer: a show since then wins, and a window that is on
         // screen is never put to rest, whoever showed it.
-        if !rest_book(|b| b.still_due(&label, ticket)) || (hwnd != 0 && IsWindowVisible(h(hwnd)).as_bool()) {
+        if !rest_book(|b| b.still_due(&label, ticket)) {
+            return;
+        }
+        if hwnd != 0 && IsWindowVisible(h(hwnd)).as_bool() {
+            rest_book(|b| b.skipped(&label, ticket));
             return;
         }
         let controller = pw.controller();
@@ -684,11 +688,32 @@ fn webview_hidden<R: Runtime>(w: &WebviewWindow<R>) {
     // A timer on the async runtime, not an OS thread parked for 20 s on every
     // hide (toasts and popups hide often).
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(REST_AFTER).await;
+        loop {
+            tokio::time::sleep(REST_AFTER).await;
+            if !rest_book(|b| b.current(&label, ticket)) {
+                return;
+            }
+            // A page that has not reported ready yet still needs its frames
+            // to finish loading (the ready signal waits on two of them), and
+            // the toast and click rings are only shown once it is ready.
+            if crate::winmgr::is_ready(&label) {
+                break;
+            }
+        }
         if rest_book(|b| b.due(&label, ticket)) {
             put_to_rest(&w, ticket);
         }
     });
+}
+
+/// The page is about to reload after its renderer died: it must load awake,
+/// then rest again if its window stays hidden.
+pub fn wake_for_reload<R: Runtime>(w: &WebviewWindow<R>) {
+    webview_shown(w);
+    let hwnd = hwnd_of(w);
+    if hwnd == 0 || !unsafe { IsWindowVisible(h(hwnd)) }.as_bool() {
+        webview_hidden(w);
+    }
 }
 
 /// A window built hidden (prewarmed) rests like one that was hidden after
