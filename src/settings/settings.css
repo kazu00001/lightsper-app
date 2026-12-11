@@ -2624,3 +2624,32 @@ body {
 }
 .settings .section-link:hover { text-decoration-color: currentColor; }
 .settings .section-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+
+/* Hold-to-talk scene: the keys stay down while the voice moves, then the text lands. */
+.settings .d-hold .hold { display: flex; flex-direction: column; align-items: center; gap: 14px; transition: opacity 0.3s, transform 0.45s var(--spring); }
+.settings .d-hold.held .ct-keycaps kbd {
+  transform: translateY(1.5px); color: #04201d;
+  background: linear-gradient(180deg, var(--light-2), var(--light));
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25) inset, 0 0 18px rgba(84, 224, 208, 0.55);
+}
+.settings .d-hold .done { position: absolute; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink); opacity: 0; transform: translateY(6px) scale(0.97); transition: opacity 0.3s, transform 0.5s var(--spring); }
+.settings .d-hold .done svg { width: 18px; height: 18px; color: var(--light); }
+.settings .d-hold.s3 .hold { opacity: 0; transform: scale(0.94); }
+.settings .d-hold.s3 .done { opacity: 1; transform: none; }
+
+/* Dictate-and-send scene: the text lands in the chat box, Enter sends it. */
+.settings .d-send .chord { position: absolute; top: 12px; right: 12px; }
+.settings .d-send .chat { width: 100%; display: grid; gap: 10px; margin-top: 22px; }
+.settings .d-send .bubble {
+  justify-self: end; max-width: 80%; padding: 7px 11px; border-radius: 12px 12px 4px 12px; font-size: 12.5px; color: #04201d;
+  background: linear-gradient(180deg, var(--light-2), var(--light));
+  opacity: 0; transform: translateY(10px) scale(0.96); transition: opacity 0.3s, transform 0.5s var(--spring);
+}
+.settings .d-send .input {
+  display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 9px; font-size: 12.5px; color: var(--ink);
+  background: rgba(255, 255, 255, 0.04); box-shadow: 0 0 0 1px var(--hair) inset;
+}
+.settings .d-send .input .wave { height: 16px; gap: 2px; }
+.settings .d-send .input .wave i { width: 2px; height: 3px; }
+.settings .d-send.s3 .bubble { opacity: 1; transform: none; }
+.settings .d-send.s3 .input span { opacity: 0; transition: opacity 0.15s; }

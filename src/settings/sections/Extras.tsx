@@ -127,6 +127,14 @@ const G = {
       <path d="M8.5 8v4M11.5 8v4" strokeWidth="1.7" />
     </>,
   ),
+  hold: svg(
+    18,
+    <>
+      <rect x="3" y="8.5" width="14" height="8.5" rx="2.2" strokeWidth="1.5" />
+      <path d="M10 2.5v4M8 4.8 10 6.8l2-2" strokeWidth="1.5" />
+    </>,
+  ),
+  send: svg(18, <path d="M3 9.6 16.5 3.5l-4.6 13-2.6-5.3zM9.3 11.2l7.2-7.7" strokeWidth="1.5" />),
 };
 const Ico = {
   cloud: svg(13, <path d="M4.5 12.5a3 3 0 0 1-.4-6A4 4 0 0 1 11.8 6a3.25 3.25 0 0 1-.3 6.5z" strokeWidth="1.4" />, 16),
@@ -287,7 +295,7 @@ function Tray({ items }: { items: [string, string, boolean?][] }) {
   );
 }
 
-type FeatureId = "auto" | "polish" | "edit" | "delay" | "find" | "quick" | "pause";
+type FeatureId = "auto" | "hold" | "send" | "polish" | "edit" | "delay" | "find" | "quick" | "pause";
 
 interface Scene {
   cls: string;
@@ -316,6 +324,45 @@ function scenes(s: Settings): Record<FeatureId, Scene> {
             </svg>
           </div>
           <div className="done">{Ico.check}Pegado en Notas</div>
+        </div>
+      ),
+    },
+    hold: {
+      cls: "d-hold",
+      beats: [
+        { wait: 0, cls: "", cap: "Tu atajo de dictar", lit: -1 },
+        { wait: 500, cls: "held speaking", cap: "Apretado mientras hablás", lit: 0 },
+        { wait: 2400, cls: "s3", cap: "Soltaste: se pega", lit: 1 },
+      ],
+      render: () => (
+        <div className="scene">
+          <div className="hold">
+            <Keys k={accelKeys(h.dictation)} lg />
+            <Wave n={12} max={20} />
+          </div>
+          <div className="done">{Ico.check}Pegado en Notas</div>
+        </div>
+      ),
+    },
+    send: {
+      cls: "d-send",
+      beats: [
+        { wait: 0, cls: "speaking", cap: "Hablás", lit: 1 },
+        { wait: 1700, cls: "", cap: "Se pega", lit: 2, type: "Llego en 10 minutos" },
+        { wait: 2100, cls: "s3", cap: "Y aprieta Enter", lit: 2, press: true },
+      ],
+      render: (st) => (
+        <div className="scene">
+          <span className="chord">
+            <Keys k={["Enter"]} lg />
+          </span>
+          <div className="chat">
+            <div className="bubble">Llego en 10 minutos</div>
+            <div className="input">
+              <Wave n={8} max={12} />
+              <span>{st.typed}</span>
+            </div>
+          </div>
         </div>
       ),
     },
@@ -599,6 +646,37 @@ export function ExtrasSection() {
               <span className="opts__label">Cortar después de</span>
               <Segmented label="Cortar después de" value={autoStopValue(t.autoStopSecs)} options={autoStopOptions()} onChange={(v) => sv.save({ transcription: { autoStopSecs: Number(v) } })} />
             </>
+          ),
+        },
+        {
+          id: "hold",
+          title: "Mantener apretado para hablar",
+          glyph: G.hold,
+          text: "Mantené apretado el atajo de dictar mientras hablás y soltalo para terminar. Un toque corto sigue funcionando como siempre.",
+          facts: [{ kind: "key", content: <>Dictar <Keycaps accel={h.dictation} size="s" /></> }],
+          steps: [<>Mantené apretado <Keycaps accel={h.dictation} size="s" /> y hablá.</>, "Soltá las teclas: el texto se pega donde estabas."],
+          note: "Mientras hablás, apretá Escape dos veces para descartar lo que dijiste.",
+          on: t.holdToTalk,
+          set: (holdToTalk) => sv.save({ transcription: { holdToTalk } }),
+        },
+        {
+          id: "send",
+          title: "Dictar y enviar",
+          glyph: G.send,
+          text: "Un segundo atajo que dicta, pega y aprieta Enter por vos. Sirve para chats como WhatsApp o Teams.",
+          facts: [{ kind: "key", content: <>Atajo <Keycaps accel={h.dictateSend} size="s" /></> }],
+          steps: [
+            "Hacé clic en el cuadro donde escribís el mensaje.",
+            <>Apretá <Keycaps accel={h.dictateSend} size="s" />, hablá y apretalo otra vez.</>,
+            "El texto se pega y se envía solo.",
+          ],
+          note: "El atajo de dictar de siempre sigue pegando sin enviar.",
+          on: t.dictateAndSend,
+          set: (dictateAndSend) => sv.save({ transcription: { dictateAndSend } }),
+          options: (
+            <button type="button" className="btn" onClick={() => goToSection("hotkeys")}>
+              {Ico.key}Cambiar el atajo
+            </button>
           ),
         },
         {
