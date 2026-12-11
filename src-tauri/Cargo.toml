@@ -1,6 +1,6 @@
 [package]
 name = "captiontool"
-version = "0.5.5"
+version = "0.5.6"
 description = "Lightsper — dictation, captures, screen recording and clipboard history"
 edition = "2021"
 license = "MIT"
