@@ -153,6 +153,7 @@ pub fn build(app: &AppHandle, o: &WinOpts) -> tauri::Result<WebviewWindow> {
         let label = label.clone();
         tauri::async_runtime::spawn(async move {
             if let Some(w) = handle.get_webview_window(&label) {
+                platform::wake_for_reload(&w);
                 crate::watchdog::recover(&w);
             }
         });

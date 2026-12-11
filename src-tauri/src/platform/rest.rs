@@ -47,6 +47,20 @@ impl RestBook {
         self.0.get(label).is_some_and(|p| p.turn == ticket && p.resting)
     }
 
+    /// The hide that armed `ticket` is still the latest and its page is not
+    /// resting: the timer may keep waiting (a page that is still loading).
+    pub fn current(&self, label: &str, ticket: u64) -> bool {
+        self.0.get(label).is_some_and(|p| p.turn == ticket && !p.resting)
+    }
+
+    /// The rest of `ticket` was not applied (the window was on screen): the
+    /// page is awake, so a later hide may rest it.
+    pub fn skipped(&mut self, label: &str, ticket: u64) {
+        if let Some(p) = self.0.get_mut(label).filter(|p| p.turn == ticket) {
+            p.resting = false;
+        }
+    }
+
     /// The window is about to show. True when its page was resting and must
     /// be woken first.
     pub fn shown(&mut self, label: &str) -> bool {
@@ -114,6 +128,46 @@ mod tests {
         b.shown("tray");
         assert!(b.due("toast", a));
         assert!(!b.due("tray", c));
+    }
+
+    #[test]
+    fn a_timer_may_wait_while_its_hide_is_the_latest() {
+        let mut b = RestBook::default();
+        let t = b.hidden("toast");
+        assert!(b.current("toast", t), "still loading: the timer keeps the turn");
+        b.shown("toast");
+        assert!(!b.current("toast", t), "a show ends that wait");
+    }
+
+    #[test]
+    fn a_resting_page_is_not_waited_for_again() {
+        let mut b = RestBook::default();
+        let t = b.hidden("toast");
+        b.due("toast", t);
+        assert!(!b.current("toast", t));
+    }
+
+    #[test]
+    fn a_skipped_rest_leaves_the_page_awake_for_the_next_hide() {
+        // A show raced the hide and the window stayed on screen.
+        let mut b = RestBook::default();
+        let t = b.hidden("dictation");
+        assert!(b.due("dictation", t));
+        b.skipped("dictation", t);
+        assert!(!b.shown("dictation"), "nothing to wake: it never rested");
+        let next = b.hidden("dictation");
+        assert!(b.due("dictation", next));
+    }
+
+    #[test]
+    fn a_late_skip_does_not_undo_a_newer_rest() {
+        let mut b = RestBook::default();
+        let old = b.hidden("tray");
+        b.shown("tray");
+        let new = b.hidden("tray");
+        b.due("tray", new);
+        b.skipped("tray", old);
+        assert!(b.shown("tray"), "the newer rest stands and must be woken");
     }
 
     #[test]
