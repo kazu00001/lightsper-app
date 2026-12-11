@@ -383,6 +383,22 @@
     box-shadow var(--dur-fast) var(--ease-out);
 }
 
+/* Easier to grab: the target reaches outward, away from the other handle,
+   so the two never overlap however short the cut is. */
+.tr__handle::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+}
+.tr__handle--start::before {
+  left: -12px;
+  right: -2px;
+}
+.tr__handle--end::before {
+  left: -2px;
+  right: -12px;
+}
 .tr__handle::after {
   content: "";
   position: absolute;

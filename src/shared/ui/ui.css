@@ -316,6 +316,17 @@
   height: 26px;
   border-radius: 7px;
 }
+/* The small key keeps its 26 px face; the target around it is 28 x 32, which
+   still clears a neighbour 2 px away. Zero specificity, so a parent that
+   positions the button keeps its say. */
+:where(.ct-icon-btn--s) {
+  position: relative;
+}
+.ct-icon-btn--s::after {
+  content: "";
+  position: absolute;
+  inset: -3px -1px;
+}
 .ct-icon-btn--m {
   width: 32px;
   height: 32px;

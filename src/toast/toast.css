@@ -1,5 +1,5 @@
 /* Toast window is 420×84, transparent and click-through. A small hardware
-   panel; an error carries a red-tinted edge. */
+   panel; an error carries a red-tinted edge and a mark. */
 
 .toast-stage {
   display: grid;
@@ -11,7 +11,7 @@
 .toast {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
+  gap: 9px;
   max-width: 400px;
   /* One line keeps the 44 px pill; a longer message wraps to two. */
   min-height: 44px;
@@ -37,6 +37,11 @@
 
 .toast--error {
   border-color: color-mix(in srgb, var(--st-recording) 40%, var(--panel-border));
+}
+
+.toast__mark {
+  flex: none;
+  color: var(--st-recording);
 }
 
 .toast__text {

@@ -212,6 +212,12 @@ describe("Panel quick paste with numbers", () => {
     expect(rows.every((r) => r.querySelector(".cb-row__key") !== null)).toBe(true);
   });
 
+  it("names the paste key in words, like the other keys in the footer", async () => {
+    state.items = twelve();
+    await mount();
+    expect(host.querySelector(".cb-hints")!.textContent).toContain("Enter pegar");
+  });
+
   it("on: the footer says the numbers need Ctrl; off: the hint is not there", async () => {
     state.items = twelve();
     await mount();

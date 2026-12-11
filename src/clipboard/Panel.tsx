@@ -582,7 +582,7 @@ export function Panel() {
             {/* Each hint is a unit: when the row is too narrow, whole hints
                 drop off the end instead of one being cut mid-word. */}
             <span className="cb-hint">
-              <kbd>↵</kbd> pegar
+              <kbd>Enter</kbd> pegar
             </span>
             <span className="cb-hint">
               <kbd>Ctrl C</kbd> copiar
