@@ -962,7 +962,7 @@ fn closes_silently(e: &AppError) -> bool {
 
 /// How long "Pegado" (the green lap and check) stays on screen once the
 /// paste went out, before the island or folder leaves.
-const PASTED_HOLD_MS: u64 = 1_100;
+const PASTED_HOLD_MS: u64 = 1_400;
 
 /// How long the folder stays up after a successful dictation. Pasted text
 /// needs no bubble: only its short "Pegado" moment. Otherwise the bubble

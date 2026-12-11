@@ -39,6 +39,13 @@
   --dur-exit: 130ms;
   --dur-lamp: 180ms;
   --stagger: 24ms;
+  /* One curve for things that arrive, one for things that travel. */
+  --snap: var(--ease-out);
+  --spring: cubic-bezier(0.32, 0.72, 0, 1);
+  /* How far a control sinks when pressed: tiles, buttons, small keys. */
+  --press-card: 0.985;
+  --press: 0.97;
+  --press-key: 0.94;
 
   /* Grounds. */
   --bg: #0c0c0e;

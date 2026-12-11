@@ -309,7 +309,7 @@ body,
   height: 2px;
   border-radius: 2px;
   pointer-events: none;
-  transition: opacity 0.4s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: opacity 0.4s var(--spring);
 }
 .tray::before {
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.16), transparent);
@@ -456,7 +456,7 @@ body,
     0 6px 12px rgba(0, 0, 0, 0.45);
   text-align: center;
   transition:
-    transform 0.16s cubic-bezier(0.23, 1, 0.32, 1),
+    transform 0.16s var(--snap),
     box-shadow 0.25s ease,
     background-color 0.2s ease;
 }
@@ -598,7 +598,7 @@ body,
   transform: scaleY(0.4);
   transition:
     opacity 0.2s ease,
-    transform 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+    transform 0.28s var(--spring);
 }
 .tray-row.is-active {
   background: linear-gradient(90deg, rgba(84, 224, 208, 0.09), rgba(84, 224, 208, 0) 70%);
@@ -696,7 +696,7 @@ body,
   border-radius: 999px;
   background: linear-gradient(90deg, rgba(84, 224, 208, 0.45), #8ff2e6 80%, #effffd);
   clip-path: inset(0 100% 0 0 round 999px);
-  transition: clip-path 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: clip-path 0.22s var(--spring);
 }
 .tray-tube.is-on {
   box-shadow:
@@ -705,7 +705,7 @@ body,
 }
 .tray-tube.is-on i {
   clip-path: inset(0 0 0 0 round 999px);
-  transition-duration: 0.46s;
+  transition-duration: 0.3s;
 }
 /* The download: a light tube under its row that fills with the progress. */
 .tray-progress {

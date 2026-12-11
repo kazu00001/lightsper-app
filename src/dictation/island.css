@@ -3,7 +3,7 @@
    the canvas laid over its border (Island.tsx). */
 
 .isl {
-  --isl-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --isl-spring: var(--spring);
   /* Dragged by its body to anywhere on screen; the keys keep a pointer. */
   cursor: grab;
   position: relative;
@@ -68,7 +68,7 @@
   padding: 0 7px 0 18px;
   overflow: hidden;
   border-radius: inherit;
-  animation: isl-in 0.32s 0.08s cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: isl-in 0.32s 0.08s var(--snap) both;
 }
 .isl:not([data-state="listening"]):not([data-state="paused"]) .isl__body {
   justify-content: center;
@@ -144,7 +144,7 @@
   color: #f3f4f5;
 }
 .isl__key:active {
-  transform: scale(0.94);
+  transform: scale(var(--press-key));
 }
 .isl__key--stop {
   background: #232327;

@@ -636,7 +636,7 @@
   transform: scale(1.08);
 }
 .cap-color:active {
-  transform: scale(0.96);
+  transform: scale(var(--press-key));
   transition-duration: var(--dur-press), var(--dur-fast);
 }
 /* Swatches stay round when focused (base.css squares the ring). */
