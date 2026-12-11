@@ -1,8 +1,8 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { ImagePlus, Info, Play, X } from "lucide-react";
+import { ImagePlus, Play, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Folder, type FolderVisualState } from "../../dictation/Folder";
-import { Island } from "../../dictation/Island";
+import { ISLAND_SCALE, Island } from "../../dictation/Island";
 import { app } from "../../shared/api";
 import type { DeepPartial, FolderModel, Settings } from "../../shared/types";
 import { Button, Field, Group, Segmented, Slider } from "../../shared/ui";
@@ -43,6 +43,7 @@ export function AppearanceSection() {
   // Live values while dragging; persisted on release.
   const [liveColor, setLiveColor] = useState<string | null>(a.folderColor);
   const [liveScale, setLiveScale] = useState(a.folderScale);
+  const [liveIsland, setLiveIsland] = useState(a.islandScale ?? 1);
   const [previewState, setPreviewState] = useState<FolderVisualState>("listening");
   const [bgError, setBgError] = useState<string | null>(null);
   // The picked image can be moved or deleted later; say so instead of a blank.
@@ -50,6 +51,7 @@ export function AppearanceSection() {
   useEffect(() => setBgMissing(false), [a.customBackground]);
   useEffect(() => setLiveColor(a.folderColor), [a.folderColor]);
   useEffect(() => setLiveScale(a.folderScale), [a.folderScale]);
+  useEffect(() => setLiveIsland(a.islandScale ?? 1), [a.islandScale]);
 
   const model = MODELS.find((m) => m.id === a.folderModel) ?? MODELS[0];
   const island = a.folderModel === "island";
@@ -84,7 +86,7 @@ export function AppearanceSection() {
       <div className="ap-stage" data-mode={mode} data-island={island || undefined}>
         <div className="ap-stage__ind" data-controls={island ? undefined : a.controlsPosition}>
           {island ? (
-            <IslandPreview state={previewState} />
+            <IslandPreview state={previewState} scale={liveIsland} />
           ) : (
             <>
               <Folder model={a.folderModel} color={liveColor} scale={liveScale} motion={a.papersMotion} state={previewState} level={0.55} />
@@ -136,10 +138,20 @@ export function AppearanceSection() {
           ))}
         </div>
         {island ? (
-          <p className="ap-note">
-            <Info size={16} aria-hidden="true" />
-            <span>La isla no tiene nada que ajustar: aparece arriba de la pantalla en la que estás, se agranda para los controles y se esconde cuando terminás.</span>
-          </p>
+          <div className="ap-card">
+            <Field label="Tamaño" hint={`De ${ISLAND_SCALE.min * 100} % a ${ISLAND_SCALE.max * 100} %.`}>
+              <Slider
+                label="Tamaño de la isla"
+                min={ISLAND_SCALE.min * 100}
+                max={ISLAND_SCALE.max * 100}
+                step={5}
+                value={Math.round(liveIsland * 100)}
+                format={(v) => `${v} %`}
+                onChange={(v) => setLiveIsland(v / 100)}
+                onCommit={(v) => set({ islandScale: v / 100 })}
+              />
+            </Field>
+          </div>
         ) : (
           <div className="ap-card">
             <Field stacked label="Color" hint="Tocá un color rápido, arrastrá en el cuadro o escribí su código. «Volver al original» recupera el color del modelo.">
@@ -300,7 +312,7 @@ function Prototypes({ settings, liveColor, onHide }: { settings: Settings; liveC
       </Field>
       <div className={`proto-stage proto-stage--${surface}`}>
         {a.folderModel === "island" ? (
-          <IslandPreview state={state} />
+          <IslandPreview state={state} scale={a.islandScale} />
         ) : (
           <Folder model={a.folderModel} color={liveColor} scale={a.folderScale} motion={a.papersMotion} state={state} level={0.6} surface={surface} />
         )}
@@ -310,7 +322,7 @@ function Prototypes({ settings, liveColor, onHide }: { settings: Settings; liveC
 }
 
 /** The island as it looks while dictating, with a steady sample voice. */
-function IslandPreview({ state }: { state: FolderVisualState }) {
+function IslandPreview({ state, scale }: { state: FolderVisualState; scale?: number }) {
   const noop = () => {};
-  return <Island state={state} elapsedMs={5000} muted={false} level={0.55} delivery="pasted" onStop={noop} onPause={noop} onResume={noop} onMute={noop} />;
+  return <Island state={state} scale={scale} elapsedMs={5000} muted={false} level={0.55} delivery="pasted" onStop={noop} onPause={noop} onResume={noop} onMute={noop} />;
 }

@@ -10,6 +10,9 @@
   display: flex;
   align-items: center;
   box-sizing: border-box;
+  /* Size from Apariencia (Island.tsx sets it): the whole island, text and
+     keys included, grows or shrinks; the window follows its measured box. */
+  zoom: var(--isl-zoom, 1);
   width: 272px;
   height: 48px;
   border-radius: 24px;

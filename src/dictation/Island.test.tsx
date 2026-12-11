@@ -5,7 +5,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Island, type IslandProps } from "./Island";
+import { ISLAND_SCALE, Island, type IslandProps } from "./Island";
 
 let root: Root;
 let host: HTMLDivElement;
@@ -28,6 +28,27 @@ async function show(p: Partial<IslandProps>) {
   return h;
 }
 const island = () => host.querySelector<HTMLElement>(".isl")!;
+
+describe("Island size", () => {
+  const zoom = () => island().style.getPropertyValue("--isl-zoom");
+
+  it("is drawn at the chosen size", async () => {
+    await show({ scale: 1.15 });
+    expect(zoom()).toBe("1.15");
+  });
+
+  it("never gets smaller than legible or larger than a pill", async () => {
+    await show({ scale: 0.3 });
+    expect(zoom()).toBe(String(ISLAND_SCALE.min));
+    await show({ scale: 9 });
+    expect(zoom()).toBe(String(ISLAND_SCALE.max));
+  });
+
+  it("is full size when no size is given", async () => {
+    await show({});
+    expect(zoom()).toBe("1");
+  });
+});
 const button = (name: string) => host.querySelector<HTMLButtonElement>(`button[aria-label='${name}']`);
 
 describe("Island", () => {

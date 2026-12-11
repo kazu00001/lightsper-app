@@ -27,7 +27,7 @@ afterEach(() => {
 
 async function show(folderModel: string) {
   const settings = {
-    appearance: { theme: "plum", customBackground: null, folderModel, folderColor: null, folderScale: 1, controlsPosition: "right", papersMotion: "wave", mode: "dark" },
+    appearance: { theme: "plum", customBackground: null, folderModel, folderColor: null, folderScale: 1, islandScale: 1, controlsPosition: "right", papersMotion: "wave", mode: "dark" },
     dev: { prototypes: false },
   };
   hook.useSectionSave.mockReturnValue({ settings, state: "saved", error: null, save, track: vi.fn() });
@@ -97,11 +97,26 @@ describe("Apariencia: the new layout", () => {
     expect(save).toHaveBeenCalledWith({ appearance: { mode: "light" } });
   });
 
-  it("says the island has nothing to adjust", async () => {
+  it("sizes the island with its own slider, apart from the folders", async () => {
     await show("island");
-    expect(host.textContent).toContain("La isla no tiene nada que ajustar");
-    await show("realistic");
+    const slider = host.querySelector<HTMLInputElement>("input[aria-label='Tamaño de la isla']")!;
+    expect(slider).not.toBeNull();
+    expect([slider.min, slider.max, slider.value]).toEqual(["85", "130", "100"]);
+    expect(host.textContent).toContain("De 85 % a 130 %.");
+    expect(host.querySelector("input[aria-label='Tamaño de la carpeta']")).toBeNull();
     expect(host.textContent).not.toContain("La isla no tiene nada que ajustar");
+    await act(async () => {
+      slider.value = "115";
+      slider.dispatchEvent(new Event("change"));
+    });
+    expect(save).toHaveBeenCalledWith({ appearance: { islandScale: 1.15 } });
+    await show("realistic");
+    expect(host.querySelector("input[aria-label='Tamaño de la isla']")).toBeNull();
+  });
+
+  it("previews the island at its size", async () => {
+    await show("island");
+    expect(host.querySelector<HTMLElement>(".ap-stage .isl")!.style.getPropertyValue("--isl-zoom")).toBe("1");
   });
 
   it("shows the app background as a row with its image or none", async () => {

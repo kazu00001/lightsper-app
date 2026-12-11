@@ -615,10 +615,13 @@
    shadow and opens bubbles below it. A fixed width keeps the window from
    resizing while the island changes width between states. */
 .dw--island {
-  width: 320px;
+  /* Grows with the island size (App.tsx sets --isl-zoom): the widest island
+     (paused, 280 px) plus its light and shadow always fit, so the window,
+     which follows this box, never clips it. */
+  width: calc(320px * max(1, var(--isl-zoom, 1)));
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  padding: 4px 0 18px;
+  padding: 4px 0 calc(18px * var(--isl-zoom, 1));
 }
