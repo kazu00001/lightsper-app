@@ -8,6 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { app as appApi, recording } from "../shared/api";
 import { useSettings } from "../shared/bootstrap";
+import { orTell } from "../shared/tell";
 import { RpcError } from "../shared/rpc";
 import { Button, IconButton, Keycaps, Spinner } from "../shared/ui";
 import { Digits } from "../recbar/Digits";
@@ -303,7 +304,7 @@ export function Trimmer({ path }: { path: string }) {
                 <span className="tr__ok-text" title={phase.path}>
                   Copiado y guardado como {fileName(phase.path)}
                 </span>
-                <IconButton label="Mostrar en la carpeta" size="s" onClick={() => void appApi.revealPath(phase.path).catch(() => {})}>
+                <IconButton label="Mostrar en la carpeta" size="s" onClick={() => orTell(appApi.revealPath(phase.path), "No se pudo abrir la carpeta.")}>
                   <IconFolder />
                 </IconButton>
               </span>
@@ -313,7 +314,7 @@ export function Trimmer({ path }: { path: string }) {
                 <span className="tr__ok-text" title={phase.path}>
                   GIF copiado para pegar
                 </span>
-                <IconButton label="Mostrar en la carpeta" size="s" onClick={() => void appApi.revealPath(phase.path).catch(() => {})}>
+                <IconButton label="Mostrar en la carpeta" size="s" onClick={() => orTell(appApi.revealPath(phase.path), "No se pudo abrir la carpeta.")}>
                   <IconFolder />
                 </IconButton>
               </span>

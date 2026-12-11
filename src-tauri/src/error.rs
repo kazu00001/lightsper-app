@@ -35,7 +35,7 @@ impl AppError {
     }
 
     pub fn internal(detail: impl std::fmt::Display) -> Self {
-        Self::new("internal", "Algo salió mal").with_detail(detail.to_string())
+        Self::new("internal", "Algo salió mal. Probá de nuevo.").with_detail(detail.to_string())
     }
 }
 
@@ -68,13 +68,20 @@ impl From<serde_json::Error> for AppError {
 
 impl From<rusqlite::Error> for AppError {
     fn from(e: rusqlite::Error) -> Self {
-        AppError::new("db", "Error de base de datos").with_detail(e.to_string())
+        AppError::new("db", "No se pudieron leer o guardar los datos de la app. Probá de nuevo.").with_detail(e.to_string())
     }
 }
 
 impl From<std::io::Error> for AppError {
     fn from(e: std::io::Error) -> Self {
-        AppError::new("io", "Error de archivo").with_detail(e.to_string())
+        use std::io::ErrorKind;
+        let message = match e.kind() {
+            ErrorKind::NotFound => "No se encontró el archivo. Puede que se haya movido o borrado.",
+            ErrorKind::PermissionDenied => "Windows no dejó usar el archivo. Puede que otro programa lo tenga abierto.",
+            ErrorKind::StorageFull => "No queda espacio en el disco.",
+            _ => "No se pudo leer o guardar un archivo. Probá de nuevo.",
+        };
+        AppError::new("io", message).with_detail(e.to_string())
     }
 }
 
@@ -95,4 +102,35 @@ pub fn args<T: serde::de::DeserializeOwned>(v: serde_json::Value) -> AppResult<T
 /// Serialize a handler result.
 pub fn ok<T: Serialize>(v: T) -> AppResult<serde_json::Value> {
     serde_json::to_value(v).map_err(AppError::internal)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Error, ErrorKind};
+
+    fn io(kind: ErrorKind) -> AppError {
+        AppError::from(Error::from(kind))
+    }
+
+    #[test]
+    fn file_errors_say_what_happened() {
+        assert_eq!(io(ErrorKind::NotFound).message, "No se encontró el archivo. Puede que se haya movido o borrado.");
+        assert_eq!(
+            io(ErrorKind::PermissionDenied).message,
+            "Windows no dejó usar el archivo. Puede que otro programa lo tenga abierto."
+        );
+        assert_eq!(io(ErrorKind::StorageFull).message, "No queda espacio en el disco.");
+        assert_eq!(io(ErrorKind::Other).message, "No se pudo leer o guardar un archivo. Probá de nuevo.");
+        assert_eq!(io(ErrorKind::NotFound).code, "io");
+        assert!(io(ErrorKind::NotFound).detail.is_some());
+    }
+
+    #[test]
+    fn generic_errors_say_what_to_do() {
+        assert_eq!(AppError::internal("x").message, "Algo salió mal. Probá de nuevo.");
+        let db = AppError::from(rusqlite::Error::InvalidQuery);
+        assert_eq!(db.code, "db");
+        assert_eq!(db.message, "No se pudieron leer o guardar los datos de la app. Probá de nuevo.");
+    }
 }

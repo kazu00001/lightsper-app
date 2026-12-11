@@ -348,7 +348,7 @@ export function ConfirmButton({
   label: string;
   confirmLabel?: string;
   icon?: ReactNode;
-  size?: "s" | "m";
+  size?: "s" | "m" | "l";
 }) {
   const [armed, setArmed] = useState(false);
   const timer = useRef<number>(0);

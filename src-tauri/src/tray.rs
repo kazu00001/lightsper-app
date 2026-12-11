@@ -37,29 +37,43 @@ fn base_icon() -> &'static (u32, u32, Vec<u8>) {
     })
 }
 
-/// Icon with a colored status dot in the bottom-right corner.
-fn icon_with_dot(color: Option<[u8; 3]>) -> Image<'static> {
-    let (w, h, base) = base_icon();
-    let mut px = base.clone();
-    if let Some([r, g, b]) = color {
-        let (w, h) = (*w as i32, *h as i32);
-        let radius = (w as f32 * 0.22).max(3.0);
-        let cx = w as f32 - radius - 0.5;
-        let cy = h as f32 - radius - 0.5;
-        for y in 0..h {
-            for x in 0..w {
-                let d = ((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)).sqrt();
-                let i = ((y * w + x) * 4) as usize;
-                if d <= radius + 1.2 && d > radius {
-                    // Dark ring keeps the dot visible on any taskbar color.
-                    px[i..i + 4].copy_from_slice(&[10, 10, 11, 255]);
-                } else if d <= radius {
-                    px[i..i + 4].copy_from_slice(&[r, g, b, 255]);
-                }
-            }
+/// How the tray mark shows the app's state. Never a dot: the L itself
+/// lights up in the task's colour, or greys out while paused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Look {
+    Light([u8; 3]),
+    Dim,
+}
+
+/// Grey of a paused mark.
+const DIM: [u8; 3] = [128, 128, 134];
+
+/// Recolours the bright mark in an RGBA buffer; the dark tile, the
+/// transparent corners and every alpha stay as they are.
+fn paint(base: &[u8], look: Option<Look>) -> Vec<u8> {
+    let mut px = base.to_vec();
+    let Some(look) = look else { return px };
+    let target = match look {
+        Look::Light(c) => c,
+        Look::Dim => DIM,
+    };
+    for p in px.chunks_exact_mut(4) {
+        let bright = p[0].max(p[1]).max(p[2]) as f32;
+        // 0 on the tile, 1 on the core of the L; the edge blends between.
+        let w = ((bright - 60.0) / 120.0).clamp(0.0, 1.0);
+        if w == 0.0 {
+            continue;
+        }
+        for (ch, t) in p[..3].iter_mut().zip(target) {
+            *ch = (*ch as f32 + (t as f32 - *ch as f32) * w).round() as u8;
         }
     }
-    Image::new_owned(px, *w, *h)
+    px
+}
+
+fn tray_icon(look: Option<Look>) -> Image<'static> {
+    let (w, h, base) = base_icon();
+    Image::new_owned(paint(base, look), *w, *h)
 }
 
 static LAST_CLICK: Mutex<Option<std::time::Instant>> = Mutex::new(None);
@@ -93,7 +107,7 @@ fn accept_click() -> bool {
 
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
     let tray = TrayIconBuilder::with_id("main")
-        .icon(icon_with_dot(None))
+        .icon(tray_icon(None))
         .tooltip("Lightsper")
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
@@ -162,22 +176,23 @@ pub fn set_menu_height(app: &AppHandle, height: f64, dpr: Option<f64>) {
     }
 }
 
-/// Status changed → update the icon dot and tooltip.
+/// Status changed → update the mark and tooltip.
 pub fn on_status(_app: &AppHandle, s: &Status) {
     let Some(tray) = TRAY.get() else { return };
-    let (dot, tip) = status_look(s.label, hotkeys::is_paused());
-    let _ = tray.set_icon(Some(icon_with_dot(dot)));
+    let (look, tip) = status_look(s.label, hotkeys::is_paused());
+    let _ = tray.set_icon(Some(tray_icon(look)));
     let _ = tray.set_tooltip(Some(tip));
 }
 
-/// Icon dot and tooltip for a status label. While idle, the tooltip also
+/// Mark look and tooltip for a status label. While idle, the tooltip also
 /// tells the hotkeys are paused (S11).
-fn status_look(label: &str, hotkeys_paused: bool) -> (Option<[u8; 3]>, &'static str) {
+fn status_look(label: &str, hotkeys_paused: bool) -> (Option<Look>, &'static str) {
+    const REC: [u8; 3] = [255, 77, 61];
     match label {
-        "recording" => (Some([255, 77, 61]), "Lightsper — Grabando"),
-        "paused" => (Some([242, 193, 78]), "Lightsper — En pausa"),
-        "transcribing" => (Some([127, 198, 230]), "Lightsper — Transcribiendo"),
-        "video" => (Some([255, 122, 69]), "Lightsper — Video en curso"),
+        "recording" => (Some(Look::Light(REC)), "Lightsper — Grabando"),
+        "paused" => (Some(Look::Dim), "Lightsper — En pausa"),
+        "transcribing" => (Some(Look::Light([127, 198, 230])), "Lightsper — Transcribiendo"),
+        "video" => (Some(Look::Light(REC)), "Lightsper — Video en curso"),
         _ if hotkeys_paused => (None, "Lightsper — Atajos en pausa"),
         _ => (None, "Lightsper — Listo"),
     }
@@ -302,15 +317,14 @@ mod tests {
         assert!(!is_second_click(Some(t0), t0 + Duration::from_millis(600), w));
     }
 
-    /// S0: with the hotkeys running (the pause entry off or never used) the
-    /// icon and tooltip are exactly what they always were.
+    /// The state shows on the mark itself, never as a dot: a running task
+    /// lights the L in its colour, a pause greys it out (no amber).
     #[test]
-    fn the_status_look_is_unchanged_while_the_hotkeys_run() {
-        let red = Some([255, 77, 61]);
-        assert_eq!(status_look("recording", false), (red, "Lightsper — Grabando"));
-        assert_eq!(status_look("paused", false), (Some([242, 193, 78]), "Lightsper — En pausa"));
-        assert_eq!(status_look("transcribing", false), (Some([127, 198, 230]), "Lightsper — Transcribiendo"));
-        assert_eq!(status_look("video", false), (Some([255, 122, 69]), "Lightsper — Video en curso"));
+    fn the_status_look_lights_the_mark() {
+        assert_eq!(status_look("recording", false), (Some(Look::Light([255, 77, 61])), "Lightsper — Grabando"));
+        assert_eq!(status_look("paused", false), (Some(Look::Dim), "Lightsper — En pausa"));
+        assert_eq!(status_look("transcribing", false), (Some(Look::Light([127, 198, 230])), "Lightsper — Transcribiendo"));
+        assert_eq!(status_look("video", false), (Some(Look::Light([255, 77, 61])), "Lightsper — Video en curso"));
         assert_eq!(status_look("ready", false), (None, "Lightsper — Listo"));
     }
 
@@ -319,6 +333,36 @@ mod tests {
     fn the_tooltip_tells_the_hotkeys_are_paused() {
         assert_eq!(status_look("ready", true), (None, "Lightsper — Atajos en pausa"));
         assert_eq!(status_look("recording", true), status_look("recording", false));
+    }
+
+    #[test]
+    fn only_the_bright_mark_takes_the_state_colour() {
+        let tile = [20, 20, 22, 255];
+        let mark = [80, 230, 205, 255];
+        let clear = [0, 0, 0, 0];
+        let px: Vec<u8> = [tile, mark, clear].concat();
+        let lit = paint(&px, Some(Look::Light([255, 77, 61])));
+        assert_eq!(&lit[0..4], &tile);
+        assert_eq!(&lit[4..8], &[255, 77, 61, 255]);
+        assert_eq!(&lit[8..12], &clear);
+        let dim = paint(&px, Some(Look::Dim));
+        assert_eq!(&dim[0..4], &tile);
+        assert_eq!(&dim[4..8], &[128, 128, 134, 255]);
+        assert_eq!(paint(&px, None), px);
+    }
+
+    #[test]
+    fn the_mark_has_no_dot_any_more() {
+        // A lit icon differs from the plain one only where the L is bright:
+        // nothing is drawn on the dark tile or the transparent corners.
+        let (_, _, base) = base_icon();
+        let lit = paint(base, Some(Look::Light([255, 77, 61])));
+        for (a, b) in base.chunks(4).zip(lit.chunks(4)) {
+            if a != b {
+                assert!(a[0].max(a[1]).max(a[2]) > 60, "changed a dark pixel {a:?}");
+                assert_eq!(a[3], b[3]);
+            }
+        }
     }
 
     /// S0: the delayed capture does nothing while it is off (the default).
