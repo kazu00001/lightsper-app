@@ -1,6 +1,13 @@
 {
   "releases": [
     {
+      "version": "0.5.7",
+      "date": "2026-12-11",
+      "items": [
+        { "title": "Chau barra blanca al grabar", "body": "Al usar una herramienta mientras grabás ya no aparece arriba una barra blanca con el nombre Lightsper.", "art": "record" }
+      ]
+    },
+    {
       "version": "0.5.6",
       "date": "2026-12-11",
       "items": [
