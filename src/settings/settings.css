@@ -1,5 +1,5 @@
-/* Settings window (also loaded by the onboarding). Estudio look: a walnut
-   room, a console sidebar with lit lamps and pages of hardware panels.
+/* Settings window (also loaded by the onboarding). Estudio look: a neutral
+   dark room, a console sidebar with lit lamps and pages of hardware panels.
    Theme tokens only; animations use transform/opacity. */
 
 /* The Settings look (approved redesign): matte black, neutral hairlines and
@@ -67,7 +67,7 @@
 
 body {
   background-color: var(--bg);
-  /* Without a custom image, a soft walnut vignette like the prototype. */
+  /* Without a custom image, a soft raised vignette over the ground. */
   background-image: var(
     --bg-image,
     radial-gradient(ellipse 80% 70% at 68% 18%, color-mix(in srgb, var(--raised) 26%, var(--bg)) 0%, var(--bg) 55%, color-mix(in srgb, var(--bg) 85%, black) 100%)
@@ -92,7 +92,7 @@ body {
   padding-left: 14px;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--well) 55%, transparent);
-  box-shadow: 0 1px 0 rgba(255, 236, 214, 0.04);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 .titlebar__brand {
   display: flex;
@@ -567,7 +567,7 @@ body {
   padding-bottom: 18px;
   /* An engraved seam under the faceplate title. */
   border-bottom: 1px solid rgba(12, 7, 3, 0.45);
-  box-shadow: 0 1px 0 rgba(255, 236, 214, 0.05);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 .sec-head h1 {
   margin: 0;
@@ -761,7 +761,7 @@ body {
   text-align: left;
 }
 
-/* The well shows focus (amber border and ring); the inner input does not. */
+/* The well shows focus (accent border and ring); the inner input does not. */
 :is(.settings, .ob) .ct-field-input input {
   text-overflow: ellipsis;
 }
@@ -945,7 +945,7 @@ body {
   inset: 0;
   border-radius: inherit;
   background: linear-gradient(90deg, var(--accent-2), var(--accent));
-  box-shadow: 0 0 8px rgba(255, 181, 71, 0.55);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent);
   transform-origin: left;
   transition: transform 240ms var(--ease-out);
 }
@@ -1295,7 +1295,7 @@ body {
 .hotkey__field.is-editing {
   border-color: color-mix(in srgb, var(--accent) 75%, transparent);
   background: color-mix(in srgb, var(--accent) 8%, var(--well));
-  box-shadow: var(--well-shadow), 0 0 0 3px var(--accent-soft), 0 0 14px rgba(255, 181, 71, 0.18);
+  box-shadow: var(--well-shadow), 0 0 0 3px var(--accent-soft), 0 0 14px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .hotkey__field.is-invalid {
@@ -1475,7 +1475,7 @@ body {
     radial-gradient(ellipse 70% 65% at 50% 42%, color-mix(in srgb, var(--raised) 55%, var(--well)) 0%, transparent 72%),
     var(--well);
   border: 1px solid var(--key-border);
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55), inset 0 0 0 4px color-mix(in srgb, var(--well) 70%, transparent), 0 1px 0 rgba(255, 236, 214, 0.05);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55), inset 0 0 0 4px color-mix(in srgb, var(--well) 70%, transparent), 0 1px 0 rgba(255, 255, 255, 0.05);
   overflow: hidden;
 }
 .controls-dots {
@@ -1487,8 +1487,8 @@ body {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: linear-gradient(180deg, #6a5b4d, #4f433a);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.18), 0 1px 0 var(--key-drop);
+  background: linear-gradient(180deg, #5f5f66, #47474c);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 1px 0 var(--key-drop);
 }
 .controls-dots--right {
   right: 16px;
@@ -1520,7 +1520,7 @@ body {
 }
 
 /* Option cards (folder models, sound pairs) are keys: the selected one
-   gets an amber edge and title. */
+   gets an accent edge and title. */
 .model-card,
 .sound-card {
   position: relative;
@@ -1913,7 +1913,7 @@ body {
 .stepper li.is-current span {
   border-color: var(--accent);
   color: var(--accent-text);
-  box-shadow: var(--well-shadow), 0 0 10px rgba(255, 181, 71, 0.35);
+  box-shadow: var(--well-shadow), 0 0 10px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .notes {
   padding: 16px 0;

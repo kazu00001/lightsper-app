@@ -10,7 +10,8 @@ import { errorText, useSectionSave } from "../useSectionSave";
 type CB = Settings["clipboard"];
 type Limits = Partial<Pick<CB, "retention" | "maxItems">>;
 
-const PANEL_PALETTE = ["#1d141f", "#0e1627", "#121e18", "#191a1d", "#2a1f12", "#f7f2ea", "#f3f5f8"];
+// Neutral grays first; the tinted ones stay dark and cool. No browns or creams.
+const PANEL_PALETTE = ["#191a1d", "#222226", "#0e1627", "#121e18", "#1d141f", "#f8f8f9", "#e4e6eb"];
 
 export function ClipboardSection() {
   const sv = useSectionSave();
@@ -191,7 +192,7 @@ export function ClipboardSection() {
 
       <Group title="Panel">
         <Field stacked label="Color de fondo del panel" hint="Sin elegir, usa el color del tema.">
-          <ColorField value={c.panelColor} original={themeHex("--surface", "#261a29")} palette={PANEL_PALETTE} resetLabel="Usar el del tema" onCommit={(panelColor) => set({ panelColor })} />
+          <ColorField value={c.panelColor} original={themeHex("--surface", themeHex("--bg", "#141416"))} palette={PANEL_PALETTE} resetLabel="Usar el del tema" onCommit={(panelColor) => set({ panelColor })} />
         </Field>
         <Field label="Estante" hint="Dejá archivos y textos a mano para arrastrarlos después.">
           <Button icon={<PanelTop size={16} />} onClick={run(() => clipboard.shelfOpen())}>

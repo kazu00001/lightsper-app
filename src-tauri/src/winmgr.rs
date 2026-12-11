@@ -77,6 +77,22 @@ pub fn theme_bg(app: &AppHandle) -> tauri::window::Color {
     bg_for(&crate::settings::get(app).appearance.mode, platform::apps_use_light_theme())
 }
 
+/// Windows built with the ground behind their page (every opaque one).
+static OPAQUE: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+/// The colour mode changed (the setting, or Windows itself in "Como
+/// Windows"): every opaque window gets the new ground, whichever module
+/// built it, so none shows the old one at its edge or on its next open.
+pub fn repaint_ground(app: &AppHandle) {
+    let bg = theme_bg(app);
+    let labels: Vec<String> = OPAQUE.lock().iter().flatten().cloned().collect();
+    for label in labels {
+        if let Some(w) = app.get_webview_window(&label) {
+            let _ = w.set_background_color(Some(bg));
+        }
+    }
+}
+
 /// Ground of opaque windows before their first paint, so a light colour mode
 /// does not flash the dark ground (and the reverse).
 fn bg_for(mode: &str, system_light: bool) -> tauri::window::Color {
@@ -130,6 +146,7 @@ pub fn build(app: &AppHandle, o: &WinOpts) -> tauri::Result<WebviewWindow> {
     }
     if !o.transparent {
         b = b.background_color(theme_bg(app));
+        OPAQUE.lock().get_or_insert_with(HashSet::new).insert(o.label.clone());
     }
     if !o.file_drop {
         b = b.disable_drag_drop_handler();
