@@ -610,3 +610,15 @@
     transform: none;
   }
 }
+
+/* The island: it hangs from the top edge, so the page leaves room for its
+   shadow and opens bubbles below it. A fixed width keeps the window from
+   resizing while the island changes width between states. */
+.dw--island {
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0 18px;
+}

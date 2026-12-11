@@ -1,0 +1,225 @@
+// The dictation island (approved design, "Isla: la luz «Flujo»"): a black
+// pill that hangs from the top of the screen while you dictate. Its border
+// carries the turquoise Flujo light (flow.ts): a pulse each time you start
+// speaking, even pulses while transcribing, one green lap when it is done.
+// It is gone when nothing is happening.
+//
+// The light runs on a canvas in one requestAnimationFrame loop, only while
+// the island is shown; the voice is smoothed so nothing flickers.
+
+import { Check, Mic, MicOff, Pause, Play, Square, X } from "lucide-react";
+import { useEffect, useRef, type CSSProperties } from "react";
+import { formatDuration } from "../shared/ui";
+import { Envelope, Flow, VoiceTrigger, rimPoint } from "./flow";
+import type { FolderVisualState } from "./Folder";
+import type { DeliveryOutcome } from "./logic";
+import "./island.css";
+
+export interface IslandProps {
+  state: FolderVisualState;
+  elapsedMs: number;
+  muted: boolean;
+  /** 0..1 microphone level, at most 20 times per second. */
+  level: number;
+  delivery: DeliveryOutcome | null;
+  onStop: () => void;
+  onPause: () => void;
+  onResume: () => void;
+  onMute: (muted: boolean) => void;
+}
+
+const BARS = 12;
+/** Bell shape of the voice bars: tall in the middle, short at the ends. */
+const BELL = Array.from({ length: BARS }, (_, i) => Math.sin(((i + 0.5) / BARS) * Math.PI));
+const PAD = 6;
+const DIM = [20, 64, 62];
+const LIGHT = [84, 224, 208];
+const GREEN = [110, 231, 150];
+const RED_DIM = [96, 36, 32];
+const mix = (a: number[], b: number[], k: number) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * k)).join(",")})`;
+
+const LABEL: Record<FolderVisualState, string> = {
+  idle: "",
+  listening: "Dictado: escuchando",
+  paused: "Dictado en pausa",
+  transcribing: "Transcribiendo",
+  done: "Dictado terminado",
+  error: "El dictado no pudo terminar",
+};
+
+function doneText(d: DeliveryOutcome | null): string {
+  if (d === "pasted") return "Pegado";
+  if (d === "copied") return "Copiado";
+  return "Listo";
+}
+
+export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPause, onResume, onMute }: IslandProps) {
+  const shown = state !== "idle";
+  const boxRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const barsRef = useRef<HTMLSpanElement>(null);
+  // The loop reads the latest props without restarting.
+  const live = useRef({ state, level, muted });
+  live.current = { state, level, muted };
+
+  useEffect(() => {
+    if (!shown) return;
+    const box = boxRef.current;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext?.("2d") ?? null;
+    if (!box || !canvas || !ctx) return;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const flow = new Flow(160);
+    const env = new Envelope();
+    const trigger = new VoiceTrigger();
+    let phase: FolderVisualState | null = null;
+    let since = 0;
+    let acc = 0;
+    let lapAt: number | null = null;
+    let last = performance.now();
+    let raf = 0;
+    let w = 0;
+    let h = 0;
+    const dpr = window.devicePixelRatio || 1;
+    const resize = () => {
+      const r = box.getBoundingClientRect();
+      if (Math.abs(r.width - w) < 0.5 && Math.abs(r.height - h) < 0.5) return;
+      w = r.width;
+      h = r.height;
+      canvas.width = Math.round((w + 2 * PAD) * dpr);
+      canvas.height = Math.round((h + 2 * PAD) * dpr);
+      canvas.style.width = `${w + 2 * PAD}px`;
+      canvas.style.height = `${h + 2 * PAD}px`;
+    };
+
+    const frame = (now: number) => {
+      const dt = Math.min(50, now - last);
+      last = now;
+      const s = live.current;
+      if (s.state !== phase) {
+        phase = s.state;
+        since = 0;
+        acc = 0;
+        lapAt = null;
+        flow.clear();
+        if (phase === "done") flow.emit({ a: 1, v: 0.9, green: true, hold: true });
+      }
+      since += dt;
+      const voice = env.step(phase === "listening" && !s.muted ? s.level : 0, dt);
+      if (!reduced) {
+        if (phase === "listening" && trigger.step(voice, now)) flow.emit({ a: 0.55 + voice * 0.5, v: 0.2 });
+        if (phase === "transcribing") {
+          acc += dt;
+          if (acc >= 420) {
+            acc = 0;
+            flow.emit({ a: 0.5, v: 0.42, decay: 1 });
+          }
+        }
+        if (phase === "done" && flow.lapDone && lapAt === null) lapAt = since;
+        if (lapAt !== null) flow.base = 0.85 * Math.min(1, (since - lapAt) / 250);
+        flow.tick(dt);
+      } else {
+        flow.tick(0);
+        flow.base = phase === "done" ? 0.85 : 0;
+      }
+
+      // Voice bars: the smoothed level times a fixed bell, with a slow sway.
+      const bars = barsRef.current?.children;
+      if (bars) {
+        for (let i = 0; i < bars.length; i++) {
+          const sway = reduced ? 1 : 0.78 + 0.22 * Math.sin(now / 300 + i * 1.3);
+          const k = 0.22 + BELL[i] * voice * 0.78 * sway;
+          (bars[i] as HTMLElement).style.transform = `scaleY(${k.toFixed(3)})`;
+        }
+      }
+
+      resize();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w + 2 * PAD, h + 2 * PAD);
+      if (w > 0 && h > 0) {
+        const light = flow.levels();
+        const green = flow.greens();
+        const n = light.length;
+        const iw = w - 1.5;
+        const ih = h - 1.5;
+        const steady = reduced && (phase === "listening" || phase === "transcribing") ? 0.35 : phase === "paused" ? 0.12 : 0;
+        ctx.lineCap = "round";
+        let p0 = rimPoint(0, iw, ih);
+        for (let i = 0; i < n; i++) {
+          const p1 = rimPoint((i + 1) / n, iw, ih);
+          const l = Math.max(light[i], steady);
+          const g = green[i];
+          const lv = Math.max(l, g);
+          ctx.strokeStyle = phase === "error" ? mix(RED_DIM, RED_DIM, 0) : g > l ? mix(DIM, GREEN, g) : mix(DIM, LIGHT, l);
+          ctx.lineWidth = 1 + lv * 2.4;
+          ctx.beginPath();
+          ctx.moveTo(PAD + 0.75 + p0.x, PAD + 0.75 + p0.y);
+          ctx.lineTo(PAD + 0.75 + p1.x, PAD + 0.75 + p1.y);
+          ctx.stroke();
+          p0 = p1;
+        }
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [shown]);
+
+  const capturing = state === "listening" || state === "paused";
+  return (
+    <div ref={boxRef} className="isl" data-state={state} data-shown={shown} aria-hidden={!shown} role="status" aria-label={LABEL[state]}>
+      <canvas ref={canvasRef} className="isl__rim" aria-hidden="true" />
+      <div className="isl__body" key={capturing ? "capture" : state}>
+        {capturing && (
+          <>
+            {state === "paused" ? (
+              <span className="isl__tag">
+                <Pause size={14} aria-hidden /> En pausa
+              </span>
+            ) : muted ? (
+              <span className="isl__tag">
+                <MicOff size={14} aria-hidden /> Silenciado
+              </span>
+            ) : (
+              <span ref={barsRef} className="isl__bars" aria-hidden="true">
+                {BELL.map((_, i) => (
+                  <i key={i} style={{ "--i": i } as CSSProperties} />
+                ))}
+              </span>
+            )}
+            <span className="isl__time">{formatDuration(elapsedMs)}</span>
+            <span className="isl__keys">
+              <button type="button" className="isl__key" tabIndex={-1} aria-label={muted ? "Activar micrófono" : "Silenciar"} title={muted ? "Activar micrófono" : "Silenciar"} onClick={() => onMute(!muted)}>
+                {muted ? <MicOff size={16} /> : <Mic size={16} />}
+              </button>
+              <button
+                type="button"
+                className="isl__key"
+                tabIndex={-1}
+                aria-label={state === "paused" ? "Reanudar" : "Pausar"}
+                title={state === "paused" ? "Reanudar" : "Pausar"}
+                onClick={() => (state === "paused" ? onResume() : onPause())}
+              >
+                {state === "paused" ? <Play size={16} /> : <Pause size={16} />}
+              </button>
+              <button type="button" className="isl__key isl__key--stop" tabIndex={-1} aria-label="Detener y transcribir" title="Detener y transcribir" onClick={onStop}>
+                <Square size={12} fill="currentColor" />
+              </button>
+            </span>
+          </>
+        )}
+        {state === "transcribing" && <span className="isl__label">Transcribiendo</span>}
+        {state === "done" && (
+          <span className="isl__label isl__label--done">
+            <Check size={16} aria-hidden /> {doneText(delivery)}
+          </span>
+        )}
+        {state === "error" && (
+          <span className="isl__label isl__label--error">
+            <X size={16} aria-hidden /> No se pudo
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}

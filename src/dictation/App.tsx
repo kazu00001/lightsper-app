@@ -14,6 +14,7 @@ import type { AppError, DictationPhase, DictationState, FolderModel } from "../s
 import { dictInternal, EV, type DeliveryEvent } from "./api";
 import { Bubble, type BubblePhase } from "./Bubble";
 import { Folder, type FolderVisualState } from "./Folder";
+import { Island } from "./Island";
 import { Timer } from "./Timer";
 import { timerFace, elapsedNow, exitPose, folderVisual, keepsBubble, showDoneBubble, showErrorBubble, soundFor, type DeliveryOutcome, type DeliveryReason } from "./logic";
 import "./dictation.css";
@@ -64,7 +65,7 @@ function useNow(active: boolean, ms = 250): number {
 function useLongTaskFallback(listening: boolean, model: FolderModel): boolean {
   const [fallback, setFallback] = useState(false);
   useEffect(() => {
-    if (!listening || model === "pill" || fallback || typeof PerformanceObserver === "undefined") return;
+    if (!listening || model === "pill" || model === "island" || fallback || typeof PerformanceObserver === "undefined") return;
     let count = 0;
     const obs = new PerformanceObserver((list) => {
       count += list.getEntries().length;
@@ -228,30 +229,51 @@ export function App() {
     void getCurrentWindow().startDragging().catch(() => {});
   };
 
+  const bubbleEl = bubble && (
+    <Bubble
+      key={bubble.key}
+      phase={bubble.phase}
+      leaving={!showBubble}
+      text={bubble.text}
+      delivery={bubble.delivery}
+      deliveryReason={bubble.deliveryReason}
+      error={bubble.error}
+      details={bubble.details}
+      onToggleDetails={() => setDetails((d) => !d)}
+      onHold={(on) => void dictInternal.hold(on).catch(() => {})}
+      onCopy={() => void dictation.copyLast().catch(() => {})}
+      onRetry={() => void dictInternal.retryLast().catch(() => {})}
+      onSettings={() => {
+        void app.openSettings("transcription");
+        void dictation.dismiss();
+      }}
+      onDismiss={() => void dictation.dismiss()}
+    />
+  );
+
+  // The island hangs from the top of the screen; its bubbles open below it.
+  if (model === "island") {
+    return (
+      <div ref={rootRef} className={`dw dw--island ${phase === "idle" && !exiting ? "ct-hidden" : ""}`} data-phase={phase}>
+        <Island
+          state={exiting ? "idle" : pose}
+          elapsedMs={elapsed}
+          muted={st.muted}
+          level={level}
+          delivery={delivery}
+          onStop={() => void dictation.stop()}
+          onPause={() => void dictation.pause()}
+          onResume={() => void dictation.resume()}
+          onMute={(m) => void dictation.setMuted(m)}
+        />
+        {bubbleEl}
+      </div>
+    );
+  }
+
   return (
     <div ref={rootRef} className={`dw ${phase === "idle" && !exiting ? "ct-hidden" : ""}`} data-phase={phase} data-pos={ap.controlsPosition}>
-      {bubble && (
-        <Bubble
-          key={bubble.key}
-          phase={bubble.phase}
-          leaving={!showBubble}
-          text={bubble.text}
-          delivery={bubble.delivery}
-          deliveryReason={bubble.deliveryReason}
-          error={bubble.error}
-          details={bubble.details}
-          onToggleDetails={() => setDetails((d) => !d)}
-          onHold={(on) => void dictInternal.hold(on).catch(() => {})}
-          onCopy={() => void dictation.copyLast().catch(() => {})}
-          onRetry={() => void dictInternal.retryLast().catch(() => {})}
-          onSettings={() => {
-            void app.openSettings("transcription");
-            void dictation.dismiss();
-          }}
-          onDismiss={() => void dictation.dismiss()}
-        />
-      )}
-
+      {bubbleEl}
       <div className="dw-stage">
         <div className="dw-folder" onPointerDown={startDrag} title="Arrastrá para mover">
           <Folder model={model} color={ap.folderColor} scale={ap.folderScale} motion={ap.papersMotion} state={pose} level={level} />

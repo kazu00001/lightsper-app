@@ -5,6 +5,7 @@ import type { FolderVisualState } from "./Folder";
 
 /** The model's original color (used when the user color is null). */
 export const MODEL_COLORS: Record<FolderModel, string> = {
+  island: "#54e0d0",
   animated: "#8b5cf6",
   metallic: "#a3abb6",
   realistic: "#d4a64a",

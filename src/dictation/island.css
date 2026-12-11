@@ -1,0 +1,172 @@
+/* The dictation island: a matte black pill hanging from the top of the
+   screen. Its width follows the state; the turquoise Flujo light is drawn on
+   the canvas laid over its border (Island.tsx). */
+
+.isl {
+  --isl-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  position: relative;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 272px;
+  height: 48px;
+  border-radius: 24px;
+  background: #0c0c0e;
+  color: #f3f4f5;
+  font-family: var(--font);
+  font-size: 13px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 12px 30px rgba(0, 0, 0, 0.45),
+    0 2px 6px rgba(0, 0, 0, 0.35);
+  transition:
+    width 0.55s var(--isl-spring),
+    transform 0.5s var(--isl-spring),
+    opacity 0.28s ease;
+}
+.isl[data-state="transcribing"] {
+  width: 196px;
+}
+.isl[data-state="done"] {
+  width: 148px;
+}
+.isl[data-state="error"] {
+  width: 164px;
+}
+.isl[data-shown="false"] {
+  opacity: 0;
+  transform: translateY(-64px) scale(0.94);
+  pointer-events: none;
+}
+
+.isl__rim {
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  pointer-events: none;
+}
+
+.isl__body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 0 7px 0 18px;
+  overflow: hidden;
+  border-radius: inherit;
+  animation: isl-in 0.32s 0.08s cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+.isl:not([data-state="listening"]):not([data-state="paused"]) .isl__body {
+  justify-content: center;
+  padding: 0 18px;
+}
+@keyframes isl-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.isl__bars {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  flex: none;
+}
+.isl__bars i {
+  width: 3px;
+  height: 20px;
+  border-radius: 2px;
+  background: #54e0d0;
+  transform: scaleY(0.22);
+  transform-origin: center;
+}
+
+.isl__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 13px;
+  background: rgba(84, 224, 208, 0.12);
+  color: #8ff2e6;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.isl__time {
+  flex: none;
+  color: rgba(243, 244, 245, 0.62);
+  font-variant-numeric: tabular-nums;
+}
+
+.isl__keys {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.isl__key {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 17px;
+  background: transparent;
+  color: rgba(243, 244, 245, 0.78);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.12s ease;
+}
+.isl__key:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f4f5;
+}
+.isl__key:active {
+  transform: scale(0.94);
+}
+.isl__key--stop {
+  background: #232327;
+  color: #f3f4f5;
+}
+.isl__key--stop:hover {
+  background: #2c2c31;
+}
+
+.isl__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  color: rgba(243, 244, 245, 0.86);
+  font-weight: 500;
+}
+.isl__label--done svg {
+  color: #6ee796;
+}
+.isl__label--error svg {
+  color: #ff7a6a;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .isl {
+    transition: opacity 0.2s ease;
+  }
+  .isl[data-shown="false"] {
+    transform: none;
+  }
+  .isl__body {
+    animation: none;
+  }
+}

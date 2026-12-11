@@ -3,8 +3,9 @@
 //! The folder is prewarmed hidden at startup: transparent, topmost,
 //! WS_EX_NOACTIVATE (never steals focus), excluded from captures. A hotkey
 //! only positions and shows it. Its size follows the page content
-//! (`setFolderSize`); it is anchored at its bottom-center so bubbles grow
-//! upward without moving the folder.
+//! (`setFolderSize`). The folder models are anchored at their bottom-center
+//! so bubbles grow upward without moving the folder; the island is anchored
+//! at its top-center, under the top edge of the screen, and grows downward.
 
 use parking_lot::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -38,9 +39,42 @@ fn folder(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(FOLDER)
 }
 
-/// Bottom-center anchor (physical px): saved by the user, else above the
-/// taskbar of the monitor under the cursor.
+/// Which edge of the window stays put when its size changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Anchor {
+    /// The folder: bottom-center, so bubbles grow upward.
+    Bottom,
+    /// The island: top-center, so it hangs from the top edge.
+    Top,
+}
+
+fn anchor_kind(app: &AppHandle) -> Anchor {
+    if crate::settings::get(app).appearance.folder_model == "island" {
+        Anchor::Top
+    } else {
+        Anchor::Bottom
+    }
+}
+
+/// Window rect (physical px) for an anchor point and a size.
+pub(crate) fn rect_at(ax: i32, ay: i32, pw: i32, ph: i32, kind: Anchor) -> Rect {
+    match kind {
+        Anchor::Bottom => Rect::new(ax - pw / 2, ay - ph, pw, ph),
+        Anchor::Top => Rect::new(ax - pw / 2, ay, pw, ph),
+    }
+}
+
+/// Anchor point (physical px). The island: top-center of the work area of
+/// the monitor under the cursor. The folder: saved by the user, else above
+/// the taskbar of the monitor under the cursor.
 fn anchor(app: &AppHandle) -> (i32, i32, f64) {
+    if anchor_kind(app) == Anchor::Top {
+        let m = platform::monitor_under_cursor().or_else(platform::primary_monitor);
+        return match m {
+            Some(m) => (m.work.x + m.work.w / 2, m.work.y + (10.0 * m.scale) as i32, m.scale),
+            None => (800, 10, 1.0),
+        };
+    }
     if let Some((x, y)) = crate::settings::get(app).ui_state.folder_pos {
         if let Some(m) = platform::monitor_at(x, y - 1) {
             return (x, y, m.scale);
@@ -53,15 +87,15 @@ fn anchor(app: &AppHandle) -> (i32, i32, f64) {
     }
 }
 
-fn rect_for(ax: i32, ay: i32, scale: f64) -> Rect {
+fn rect_for(ax: i32, ay: i32, scale: f64, kind: Anchor) -> Rect {
     let (w, h) = *SIZE.lock();
     let (pw, ph) = (platform::web_px(w, scale), platform::web_px(h, scale));
-    Rect::new(ax - pw / 2, ay - ph, pw, ph)
+    rect_at(ax, ay, pw, ph, kind)
 }
 
 fn place(app: &AppHandle, w: &WebviewWindow) {
     let (ax, ay, scale) = anchor(app);
-    platform::set_window_rect(w, rect_for(ax, ay, scale));
+    platform::set_window_rect(w, rect_for(ax, ay, scale, anchor_kind(app)));
 }
 
 /// Position (when hidden) and show without activating. Cheap: no disk, no
@@ -84,11 +118,15 @@ pub fn hide_folder(app: &AppHandle) {
     }
 }
 
-fn current_anchor(w: &WebviewWindow) -> Option<(i32, i32, f64)> {
+fn current_anchor(w: &WebviewWindow, kind: Anchor) -> Option<(i32, i32, f64)> {
     let pos = w.outer_position().ok()?;
     let size = w.outer_size().ok()?;
     let scale = w.scale_factor().unwrap_or(1.0);
-    Some((pos.x + size.width as i32 / 2, pos.y + size.height as i32, scale))
+    let y = match kind {
+        Anchor::Bottom => pos.y + size.height as i32,
+        Anchor::Top => pos.y,
+    };
+    Some((pos.x + size.width as i32 / 2, y, scale))
 }
 
 /// The page reports its content size (logical px).
@@ -102,17 +140,22 @@ pub fn set_size(app: &AppHandle, width: f64, height: f64) {
         *s = (width, height);
     }
     if let Some(w) = folder(app) {
+        let kind = anchor_kind(app);
         let (ax, ay, scale) = if w.is_visible().unwrap_or(false) {
-            current_anchor(&w).unwrap_or_else(|| anchor(app))
+            current_anchor(&w, kind).unwrap_or_else(|| anchor(app))
         } else {
             anchor(app)
         };
-        platform::set_window_rect(&w, rect_for(ax, ay, scale));
+        platform::set_window_rect(&w, rect_for(ax, ay, scale, kind));
     }
 }
 
 /// The user dragged the folder: `x, y` = new top-left (physical px).
 pub fn save_position(app: &AppHandle, x: i32, y: i32) {
+    // The island always hangs from the top edge; only the folder is moved.
+    if anchor_kind(app) == Anchor::Top {
+        return;
+    }
     let Some(w) = folder(app) else { return };
     let size = w.outer_size().map(|s| (s.width as i32, s.height as i32)).unwrap_or((0, 0));
     let a = (x + size.0 / 2, y + size.1);
@@ -157,4 +200,19 @@ pub fn open_recorder(app: &AppHandle, tab: Option<&str>) {
 
 pub fn take_pending_tab() -> Option<String> {
     PENDING_TAB.lock().take()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_folder_grows_up_from_its_bottom_centre() {
+        assert_eq!(rect_at(500, 900, 200, 100, Anchor::Bottom), Rect::new(400, 800, 200, 100));
+    }
+
+    #[test]
+    fn the_island_hangs_down_from_its_top_centre() {
+        assert_eq!(rect_at(500, 12, 200, 100, Anchor::Top), Rect::new(400, 12, 200, 100));
+    }
 }
