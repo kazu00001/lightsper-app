@@ -49,12 +49,13 @@ describe("AboutGroup", () => {
     expect(opener.openExternal).toHaveBeenCalledWith("https://github.com/kazu00001/lightsper");
   });
 
-  it("states the MIT license and lists the third-party components", async () => {
+  it("states the MIT license without a third-party components list", async () => {
     api.app.info.mockResolvedValue({ name: "Lightsper", version: "0.2.1", platform: "windows", debug: false, buildDate: "2026-12-10", windowsBuild: "" });
     await render();
     const text = host.textContent ?? "";
     expect(text).toContain("MIT");
-    for (const name of ["Tauri", "React", "Lucide", "whisper.cpp", "FFmpeg", "Big Shoulders Display", "Schibsted Grotesk"]) expect(text).toContain(name);
+    expect(text).not.toContain("Componentes de terceros");
+    expect(text).not.toContain("Tauri");
   });
 
   it("still renders when the app info cannot be read", async () => {
