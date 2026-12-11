@@ -226,6 +226,9 @@ export function TrayMenu() {
   };
 
   const hk = settings.hotkeys;
+  // The light the menu's top edge carries: the voice while dictating or
+  // transcribing, coral while a video records, none at rest.
+  const tone = dictating || transcribing ? "voice" : status.video ? "video" : "off";
 
   return (
     <div
@@ -235,6 +238,7 @@ export function TrayMenu() {
       role="menu"
       aria-label="Menú de Lightsper"
       tabIndex={-1}
+      data-tone={tone}
       aria-activedescendant={active >= 0 ? `tray-${items[active].id}` : undefined}
       onKeyDown={onKeyDown}
       onPointerLeave={() => setActive(-1)}
@@ -291,7 +295,12 @@ export function TrayMenu() {
             className={`${bind("pauseHotkeys").className} ${paused ? "tray-row--paused" : ""}`}
             icon={paused ? <Keyboard size={17} /> : <KeyboardOff size={17} />}
             label={paused ? "Reanudar atajos" : "Pausar atajos"}
-            aside={paused ? <span className="tray-row__aside">En pausa</span> : undefined}
+            // A light tube, lit while the hotkeys are paused.
+            aside={
+              <span className={`tray-tube ${paused ? "is-on" : ""}`} aria-hidden="true">
+                <i />
+              </span>
+            }
           />
         )}
         <Row {...bind("settings")} icon={<SettingsIcon size={17} />} label="Configuración" />
@@ -332,10 +341,13 @@ function BigButton({
       aria-busy={busy || undefined}
       className={`tray-big ${lit ? "is-lit" : ""} ${tone === "video" ? "tray-big--video" : ""} ${className}`}
     >
-      {/* "Corriente": one turquoise light that keeps circling the key while
-          you dictate, faster while it transcribes. It never restarts. */}
-      {light && <CurrentLight mode={light} />}
-      <span className="tray-big__icon">{icon}</span>
+      {/* The icon sits in a round socket. "Corriente": one turquoise light
+          keeps circling the socket's ring while you dictate, faster while it
+          transcribes. It never restarts. */}
+      <span className="tray-big__icon tray-sock">
+        {light && <CurrentLight mode={light} />}
+        {icon}
+      </span>
       <span className="tray-big__label">{label}</span>
       {/* Absolute (sr-only), so it takes no place in the key's flex column. */}
       {busy && <span className="sr-only">, transcribiendo</span>}
@@ -373,7 +385,7 @@ function CurrentLight({ mode }: { mode: CurrentMode }) {
 function Row({ icon, label, aside, danger, className, ...rest }: Bound & { icon: ReactNode; label: ReactNode; aside?: ReactNode; danger?: boolean }) {
   return (
     <button type="button" {...rest} className={`tray-row ${danger ? "tray-row--danger" : ""} ${className}`}>
-      <span className="tray-row__icon">{icon}</span>
+      <span className="tray-row__icon tray-sock">{icon}</span>
       <span className="tray-row__label">{label}</span>
       {aside}
     </button>
@@ -394,8 +406,17 @@ function UpdateRow({ bind, update, checking, note }: { bind: Bound; update: Upda
     );
   }
   if (phase === "downloading") {
-    const pct = Math.round((update?.progress ?? 0) * 100);
-    return <Row {...bind} icon={<Spinner size={17} />} label={`Descargando actualización… ${pct} %`} />;
+    const progress = Math.min(1, Math.max(0, update?.progress ?? 0));
+    const pct = Math.round(progress * 100);
+    return (
+      <>
+        <Row {...bind} icon={<Spinner size={17} />} label={`Descargando actualización… ${pct} %`} />
+        {/* A light tube that fills with the download. */}
+        <span className="tray-progress" aria-hidden="true">
+          <i style={{ transform: `scaleX(${progress})` }} />
+        </span>
+      </>
+    );
   }
   if (phase === "verifying") return <Row {...bind} icon={<Spinner size={17} />} label="Verificando la firma…" />;
   if (phase === "installing") return <Row {...bind} icon={<Spinner size={17} />} label="Instalando actualización…" />;
