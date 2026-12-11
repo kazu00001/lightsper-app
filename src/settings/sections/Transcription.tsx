@@ -6,7 +6,6 @@ import { Button, ConfirmButton, Field, Group, Segmented, Select, Toggle, formatB
 import { CostNote, GROQ_COST } from "../CostNote";
 import { GroqKeyField } from "../GroqKeyField";
 import { MicTest } from "../MicTest";
-import { ShortcutChip } from "../ShortcutChip";
 import { DeviceSelect, ExternalLinkButton, Notice, ProgressBar, SectionHeader, useEvent } from "../parts";
 import { errorText, useSectionSave } from "../useSectionSave";
 
@@ -28,7 +27,7 @@ export function TranscriptionSection() {
 
   return (
     <>
-      <SectionHeader id="transcription" save={sv} aside={<ShortcutChip label="Dictar" accel={sv.settings.hotkeys.dictation} />} />
+      <SectionHeader id="transcription" save={sv} />
 
       <Group title="Motor">
         <Field

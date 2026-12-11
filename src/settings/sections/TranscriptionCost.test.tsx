@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const hook = vi.hoisted(() => ({ useSectionSave: vi.fn() }));
 vi.mock("../useSectionSave", () => ({ ...hook, errorText: (_e: unknown, f: string) => f }));
 vi.mock("../parts", () => ({
-  SectionHeader: () => null,
+  SectionHeader: ({ aside }: { aside?: unknown }) => <header>{aside as never}</header>,
   DeviceSelect: () => null,
   ExternalLinkButton: () => null,
   Notice: () => null,
@@ -16,7 +16,6 @@ vi.mock("../parts", () => ({
 }));
 vi.mock("../GroqKeyField", () => ({ GroqKeyField: () => null }));
 vi.mock("../MicTest", () => ({ MicTest: () => null }));
-vi.mock("../ShortcutChip", () => ({ ShortcutChip: () => null }));
 vi.mock("../../shared/api", () => ({ dictation: { localModelStatus: () => new Promise(() => {}) } }));
 
 let root: Root;
@@ -59,5 +58,12 @@ describe("Transcripción: Groq cost notes", () => {
   it("shows no cost note for Turbo", async () => {
     await show("whisper-large-v3-turbo");
     expect(host.querySelector(".cost-note")).toBeNull();
+  });
+});
+
+describe("Transcripción: header", () => {
+  it("shows no shortcut reminder next to the title", async () => {
+    await show("whisper-large-v3-turbo");
+    expect(host.querySelector(".shortcut-chip")).toBeNull();
   });
 });

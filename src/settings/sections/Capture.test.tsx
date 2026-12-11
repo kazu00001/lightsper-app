@@ -8,14 +8,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const hook = vi.hoisted(() => ({ useSectionSave: vi.fn() }));
 vi.mock("../useSectionSave", () => ({ ...hook, errorText: (_e: unknown, f: string) => f }));
 vi.mock("../parts", () => ({
-  SectionHeader: () => null,
+  SectionHeader: ({ aside }: { aside?: unknown }) => <header>{aside as never}</header>,
   ColorField: () => null,
   DeviceSelect: ({ label }: { label: string }) => <span data-device={label} />,
   Notice: ({ children }: { children: unknown }) => <p>{children as string}</p>,
   ProgressBar: () => null,
   useEvent: () => {},
 }));
-vi.mock("../ShortcutChip", () => ({ ShortcutChip: () => null }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("../../shared/api", () => ({
   app: { dataDirs: () => Promise.resolve({ videos: "C:\\Videos" }), openPath: vi.fn() },
@@ -160,5 +159,12 @@ describe("Capturas y video: Groq cost note", () => {
     await show();
     await act(async () => tabs()[1].click());
     expect(host.querySelector(".cost-note")).toBeNull();
+  });
+});
+
+describe("Capturas y video: header", () => {
+  it("shows no shortcut reminder next to the title", async () => {
+    await show();
+    expect(host.querySelector(".shortcut-chip")).toBeNull();
   });
 });
