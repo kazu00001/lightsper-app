@@ -29,7 +29,7 @@ describe("Button", () => {
       ),
     );
     expect(btn().querySelector(".icon")).toBeNull();
-    expect(btn().querySelector(":scope > .ct-spinner")).not.toBeNull();
+    expect(btn().querySelector(":scope > .ct-btn__sock > .ct-spinner")).not.toBeNull();
     expect(btn().classList.contains("is-busy-over")).toBe(false);
     expect(btn().getAttribute("aria-busy")).toBe("true");
     expect(btn().disabled).toBe(true);

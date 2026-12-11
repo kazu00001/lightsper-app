@@ -16,8 +16,9 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 export function Button({ variant = "secondary", size = "m", icon, loading, children, className = "", disabled, ...rest }: ButtonProps) {
-  // With an icon, the spinner takes the icon's place. Without one, it spins
-  // over the label (kept, invisible), so the button never changes width.
+  // With an icon, the icon sits in a round socket and the spinner takes its
+  // place there. Without one, it spins over the label (kept, invisible), so
+  // the button never changes width.
   const over = !!loading && icon == null;
   return (
     <button
@@ -27,7 +28,7 @@ export function Button({ variant = "secondary", size = "m", icon, loading, child
       aria-busy={loading || undefined}
       {...rest}
     >
-      {loading && !over ? <Spinner size={14} /> : icon}
+      {icon != null && <span className="ct-btn__sock">{loading ? <Spinner size={14} /> : icon}</span>}
       {children && <span className="ct-btn__label">{children}</span>}
       {over && (
         <span className="ct-btn__spin">
@@ -81,7 +82,7 @@ export function Toggle({
       className={`ct-toggle ${checked ? "is-on" : ""}`}
       onClick={() => onChange(!checked)}
     >
-      <span className="ct-toggle__knob" />
+      <span className="ct-toggle__fill" />
     </button>
   );
 }
@@ -133,9 +134,10 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void;
   label: string;
 }) {
-  // The lit key is one thumb that slides to the selected button. It is
-  // measured before paint, so it appears in place on mount (no slide from 0)
-  // and only animates when the value changes or the layout reflows.
+  // The words sit loose over a groove; one light in the groove slides under
+  // the chosen word. It is measured before paint, so it appears in place on
+  // mount (no slide from 0) and only moves when the value changes or the
+  // layout reflows.
   const root = useRef<HTMLDivElement>(null);
   const [thumb, setThumb] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   useLayoutEffect(() => {
@@ -163,7 +165,7 @@ export function Segmented<T extends string>({
         <span
           className="ct-seg__thumb"
           aria-hidden
-          style={{ width: thumb.w, height: thumb.h, transform: `translate(${thumb.x}px, ${thumb.y}px)` }}
+          style={{ width: thumb.w, transform: `translateX(${thumb.x}px)` }}
         />
       )}
       {options.map((o) => (

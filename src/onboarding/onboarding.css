@@ -544,13 +544,10 @@
   gap: 6px;
 }
 .ob-done__keys kbd {
-  min-width: 34px;
-  padding: 6px 10px 7px;
-  border-radius: var(--r-s);
-  background: var(--key);
-  border-color: var(--key-border);
-  box-shadow: var(--key-shadow);
-  color: var(--text);
+  min-width: 38px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 9px;
   font-size: 15px;
 }
 
