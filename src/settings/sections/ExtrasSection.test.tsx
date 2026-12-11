@@ -69,6 +69,21 @@ const button = (scope: ParentNode, text: string) => Array.from(scope.querySelect
 const click = (el: HTMLElement) => act(async () => el.click());
 
 describe("ExtrasSection", () => {
+  it("has an index with one entry per group that jumps to it", async () => {
+    await show({ holdToTalk: true });
+    const nav = host.querySelector<HTMLElement>('nav[aria-label="Grupos de funciones"]')!;
+    const entries = [...nav.querySelectorAll<HTMLButtonElement>("button")];
+    expect(entries.map((b) => b.textContent)).toEqual(["Dictado1 de 5", "Capturas0 de 2", "Grabación0 de 1", "Portapapeles0 de 1", "Bandeja0 de 1"]);
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    await click(entries[2]);
+    expect(scrolled).toHaveLength(1);
+    expect(scrolled[0].querySelector("h2")?.textContent).toBe("Grabación");
+    expect(entries[2].getAttribute("aria-current")).toBe("true");
+  });
+
   it("turns the click rings for recordings on and off", async () => {
     await show();
     expect(row(CLICKS).textContent).toContain("Se ve en tus grabaciones de video");

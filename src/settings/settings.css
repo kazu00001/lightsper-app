@@ -2301,7 +2301,16 @@ body {
 .settings .ct-keycaps { gap: 4px; vertical-align: middle; }
 .settings .ct-keycaps.is-lg kbd { min-width: 30px; height: 28px; font-size: 12.5px; border-radius: 7px; padding: 0 9px; }
 
-.settings .feat-group { margin: 0 0 30px; }
+/* Groups index: one chip per group, stuck to the top while the list scrolls. */
+.settings .feat-index { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 6px; margin: 0 -4px 22px; padding: 10px 4px; background: linear-gradient(var(--sheet), var(--sheet)), var(--bg); }
+.settings .feat-index button { display: inline-flex; align-items: baseline; gap: 7px; height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .05); box-shadow: 0 0 0 1px var(--hair) inset; color: var(--ink-2); font: inherit; font-size: 12.5px; font-weight: 550; line-height: 30px; cursor: pointer; transition: background .15s, color .15s, box-shadow .15s; }
+.settings .feat-index button span { font-size: 11px; font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.settings .feat-index button:hover { background: rgba(255, 255, 255, .08); color: var(--ink); }
+.settings .feat-index button:active { transform: scale(.97); }
+.settings .feat-index button[aria-current="true"] { background: rgba(84, 224, 208, .12); box-shadow: 0 0 0 1px rgba(84, 224, 208, .45) inset; color: var(--ink); }
+.settings .feat-index button[aria-current="true"] span { color: var(--light); }
+.settings .feat-index button:focus-visible { outline: 2px solid var(--light); outline-offset: 2px; }
+.settings .feat-group { margin: 0 0 30px; scroll-margin-top: 64px; }
 .settings .feat-group h2 { margin: 0 0 10px 4px; font-size: 13px; font-weight: 600; color: var(--ink-3); letter-spacing: .005em; }
 .settings .feat-sheet {
   border-radius: var(--r-group);
