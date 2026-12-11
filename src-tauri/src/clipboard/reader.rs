@@ -228,7 +228,8 @@ pub fn prepare(snap: Snapshot) -> Option<Prepared> {
             item.hash = files_hash(&strs);
             item.size_bytes = size_of_paths(&paths);
             let thumb_from =
-                (paths.len() == 1 && classify::is_image_path(&paths[0])).then(|| paths[0].clone());
+                (paths.len() == 1 && (classify::is_image_path(&paths[0]) || classify::is_video_path(&paths[0])))
+                    .then(|| paths[0].clone());
             item.paths = strs;
             Some(Prepared {
                 item,
@@ -451,6 +452,16 @@ mod tests {
 "));
         // Plain text keeps whitespace significant.
         assert_ne!(item_text_hash("text", "hola"), item_text_hash("text", "hola "));
+    }
+
+    // Any copied video gets a preview, not only the ones Lightsper recorded.
+    #[test]
+    fn a_single_copied_video_is_a_thumbnail_source() {
+        let p = prepare(snap(Raw::Files(vec!["C:/v/clip.mp4".into()]))).unwrap();
+        assert_eq!(p.item.kind, "video");
+        assert_eq!(p.thumb_from, Some(PathBuf::from("C:/v/clip.mp4")));
+        let p = prepare(snap(Raw::Files(vec!["C:/v/a.mp4".into(), "C:/v/b.mp4".into()]))).unwrap();
+        assert!(p.thumb_from.is_none());
     }
 
     #[test]

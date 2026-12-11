@@ -250,6 +250,53 @@ pub fn capture_rect(r: Rect) -> Result<Bitmap> {
     }
 }
 
+/// The thumbnail Explorer shows for a file (a video frame, for videos),
+/// about `size` px. None when Windows has no thumbnail for it.
+pub fn shell_thumbnail(p: &std::path::Path, size: i32) -> Option<Bitmap> {
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_THUMBNAILONLY};
+    unsafe {
+        let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let path = wide(&p.to_string_lossy());
+        let bmp = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(path.as_ptr()), None)
+            .and_then(|f| f.GetImage(SIZE { cx: size, cy: size }, SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK))
+            .ok()
+            .and_then(|h| {
+                let px = hbitmap_pixels(h);
+                let _ = DeleteObject(HGDIOBJ(h.0));
+                px
+            });
+        if init.is_ok() {
+            CoUninitialize();
+        }
+        bmp
+    }
+}
+
+/// Pixels of a GDI bitmap, made opaque.
+unsafe fn hbitmap_pixels(h: HBITMAP) -> Option<Bitmap> {
+    let mut info = BITMAP::default();
+    if GetObjectW(HGDIOBJ(h.0), std::mem::size_of::<BITMAP>() as i32, Some(&mut info as *mut _ as *mut c_void)) == 0 {
+        return None;
+    }
+    let (w, ht) = (info.bmWidth, info.bmHeight.abs());
+    if w <= 0 || ht <= 0 {
+        return None;
+    }
+    let mut bmi = BITMAPINFO::default();
+    bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+    bmi.bmiHeader.biWidth = w;
+    bmi.bmiHeader.biHeight = -ht; // top-down
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB.0;
+    let mut buf = vec![0u8; (w as usize) * (ht as usize) * 4];
+    let dc = GetDC(None);
+    let lines = GetDIBits(dc, h, 0, ht as u32, Some(buf.as_mut_ptr() as *mut c_void), &mut bmi, DIB_RGB_COLORS);
+    ReleaseDC(None, dc);
+    (lines > 0).then(|| Bitmap { w: w as u32, h: ht as u32, bgra: opaque_copy(&buf) })
+}
+
 /// Copy GDI pixels (BGRA, alpha left at 0) into a fresh buffer with alpha
 /// forced to 255, in a single pass over the data.
 fn opaque_copy(src: &[u8]) -> Vec<u8> {
@@ -1552,5 +1599,29 @@ mod caption_tests {
         assert_eq!(s & (WS_CAPTION | WS_SYSMENU | WS_SIZEBOX | WS_MAXIMIZEBOX | WS_MINIMIZEBOX).0, 0);
         assert_eq!(s, (WS_CLIPSIBLINGS | WS_VISIBLE).0);
         assert_eq!(without_caption(s), s);
+    }
+}
+
+#[cfg(test)]
+mod shell_thumb_tests {
+    use super::*;
+
+    #[test]
+    fn windows_hands_over_the_thumbnail_explorer_shows() {
+        let dir = std::env::temp_dir().join(format!("lightsper-thumb-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("frame.png");
+        image::RgbaImage::from_pixel(64, 48, image::Rgba([20, 200, 180, 255])).save(&file).unwrap();
+        let bmp = shell_thumbnail(&file, 160);
+        let _ = std::fs::remove_dir_all(&dir);
+        let bmp = bmp.expect("a thumbnail");
+        assert!(bmp.w > 0 && bmp.h > 0);
+        assert_eq!(bmp.bgra.len(), (bmp.w * bmp.h * 4) as usize);
+        assert!(bmp.bgra.chunks_exact(4).all(|p| p[3] == 255));
+    }
+
+    #[test]
+    fn a_missing_file_has_no_thumbnail() {
+        assert!(shell_thumbnail(std::path::Path::new("C:/no/such/clip.mp4"), 160).is_none());
     }
 }
