@@ -191,7 +191,18 @@ pub fn set_bar_size(app: &AppHandle, w: f64, h: f64) {
             .into_iter()
             .find(|m| m.rect == info.monitor)
         {
-            place_bar(app, &m, info.rect);
+            // On screen: grow or shrink from the left edge. Re-centering
+            // moved the window while the page still showed the old layout,
+            // so the bar flashed doubled for a frame.
+            match (*BAR_RECT.lock(), win(app, BAR)) {
+                (Some(cur), Some(bar)) => {
+                    let (lw, lh) = *BAR_SIZE.lock();
+                    let size = (platform::web_px(lw, m.scale), platform::web_px(lh, m.scale));
+                    let (x, y) = super::logic::resize_bar(cur, size, m.rect);
+                    set_bar_rect(app, &bar, Rect::new(x, y, size.0, size.1));
+                }
+                _ => place_bar(app, &m, info.rect),
+            }
         }
     }
 }

@@ -5,13 +5,14 @@
    keeps its own dark look in every theme, like the tray.
 
    Motion: every change eases (no pops). Lit faces fade in on their own layer,
-   labels cross-fade, the drawing tools unfold the track from the center
-   (the bar is centered in its window, which takes the larger size first). */
+   labels cross-fade, the drawing tools unfold the track to the right
+   (the bar sits at the left of its window, which takes the larger size
+   first and grows from its left edge, so nothing on screen moves). */
 
 #root {
   display: flex;
   align-items: flex-start;
-  justify-content: center;
+  justify-content: flex-start;
 }
 
 .rb {

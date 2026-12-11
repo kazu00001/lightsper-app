@@ -120,7 +120,8 @@ export function RecBar() {
   }, [running]);
 
   // Fit the window to the bar. While the tools unfold or fold, the window
-  // takes the larger of the two sizes at once (the bar stays centered in it),
+  // takes the larger of the two sizes at once (the bar sits at its left and
+  // Rust keeps the window's left edge, so the tools unfold to the right),
   // so it is resized once per change instead of on every frame.
   useLayoutEffect(() => {
     const el = root.current;

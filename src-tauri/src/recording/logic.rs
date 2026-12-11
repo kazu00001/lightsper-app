@@ -153,6 +153,13 @@ pub fn place_bar(area: Rect, work: Rect, bar: (i32, i32), gap: i32) -> (i32, i32
     (x, y)
 }
 
+/// Where a bar on screen goes when its content changes size: its left edge
+/// and top stay put, so the tools unfold to the right and nothing under the
+/// cursor moves (kept whole on its monitor, physical px).
+pub fn resize_bar(current: Rect, bar: (i32, i32), monitor: Rect) -> (i32, i32) {
+    drag_bar((current.x, current.y), (0, 0), (0, 0), bar, monitor)
+}
+
 /// Where a dragged bar goes: its top-left at the start of the drag moved by
 /// the cursor's travel, kept whole on its monitor (physical px; the monitor
 /// may start at negative coordinates).
@@ -282,5 +289,18 @@ mod tests {
     fn a_dragged_bar_stays_on_its_monitor() {
         assert_eq!(drag_bar((-1200, 1200), (-1100, 1210), (-5000, 9000), (300, 50), LEFT), (-1920, 237 + 1080 - 50));
         assert_eq!(drag_bar((-1200, 1200), (-1100, 1210), (4000, -500), (300, 50), LEFT), (-300, 237));
+    }
+
+    #[test]
+    fn a_growing_bar_keeps_its_left_edge() {
+        // The tools unfold to the right: the bar's left edge and top stay put.
+        assert_eq!(resize_bar(Rect::new(-1500, 1100, 400, 60), (640, 60), LEFT), (-1500, 1100));
+        // Folding back returns to the same place.
+        assert_eq!(resize_bar(Rect::new(-1500, 1100, 640, 60), (400, 60), LEFT), (-1500, 1100));
+    }
+
+    #[test]
+    fn a_growing_bar_near_the_edge_stays_on_its_monitor() {
+        assert_eq!(resize_bar(Rect::new(-500, 1100, 400, 60), (640, 60), LEFT), (-640, 1100));
     }
 }
