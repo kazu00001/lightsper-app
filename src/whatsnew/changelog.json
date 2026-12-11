@@ -1,6 +1,13 @@
 {
   "releases": [
     {
+      "version": "0.5.5",
+      "date": "2026-12-11",
+      "items": [
+        { "title": "Grabar ya no cuelga Lightsper", "body": "Abrir el lápiz mientras grabás podía trabar la app y dejar la pantalla en blanco. Ya está arreglado.", "art": "record" }
+      ]
+    },
+    {
       "version": "0.5.4",
       "date": "2026-12-11",
       "items": [
