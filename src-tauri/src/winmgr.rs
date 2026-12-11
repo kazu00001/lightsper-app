@@ -140,6 +140,9 @@ pub fn build(app: &AppHandle, o: &WinOpts) -> tauri::Result<WebviewWindow> {
     if o.exclude_from_capture {
         platform::exclude_from_capture(&w, true);
     }
+    // Built hidden: a prewarmed window that is never shown would otherwise
+    // keep its full renderer memory forever. Showing it cancels the trim.
+    platform::trim_when_idle(&w);
     // A dead renderer is reloaded at once, hidden or not. The hook only hands
     // the label over; the reload runs off the UI thread.
     let handle = app.clone();

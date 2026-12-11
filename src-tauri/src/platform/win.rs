@@ -623,6 +623,12 @@ fn webview_hidden<R: Runtime>(w: &WebviewWindow<R>) {
     });
 }
 
+/// A window built hidden (prewarmed) trims its webview memory like one that
+/// was hidden after use, unless it is shown within the grace period.
+pub fn trim_when_idle<R: Runtime>(w: &WebviewWindow<R>) {
+    webview_hidden(w);
+}
+
 /// The window is shown again: back to the normal memory target.
 fn webview_shown<R: Runtime>(w: &WebviewWindow<R>) {
     let was_low = {
