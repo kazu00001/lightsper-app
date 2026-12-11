@@ -38,7 +38,7 @@ function stubCanvas() {
   return () => strokes;
 }
 
-describe("Island light in Bajo consumo", () => {
+describe("Island light in Liviano", () => {
   afterEach(() => {
     delete document.documentElement.dataset.lite;
     vi.restoreAllMocks();

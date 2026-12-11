@@ -2940,15 +2940,9 @@ body {
   font-weight: 600;
   letter-spacing: -0.005em;
 }
-/* "Bajo consumo": what it does on the left, the switch on the right. */
-.ap-power {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-}
-.ap-power .ap-lead {
-  margin: 0;
+/* Consumo: what the chosen level does, under the levels. */
+.ap-lead.ap-power-hint {
+  margin: 12px 0 0;
 }
 .ap-lead {
   max-width: 60ch;

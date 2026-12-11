@@ -125,9 +125,9 @@ export interface AppliedTheme {
   decoded: Promise<void>;
 }
 
-/** "Bajo consumo": the pages' CSS and motion helpers read this root mark. */
-function applyLowPower(on: boolean | undefined): void {
-  if (on) document.documentElement.dataset.lite = "on";
+/** Liviano and Ultra ahorro: the pages' CSS and motion helpers read this root mark. */
+function applyLowPower(power: string | undefined): void {
+  if (power === "light" || power === "saver") document.documentElement.dataset.lite = "on";
   else delete document.documentElement.dataset.lite;
 }
 
@@ -135,7 +135,7 @@ function applyLowPower(on: boolean | undefined): void {
 export async function applyTheme(s: Settings, opts: ThemeOptions = {}): Promise<AppliedTheme> {
   const gen = ++generation;
   applyMode(s.appearance.mode);
-  applyLowPower(s.appearance.lowPower);
+  applyLowPower(s.appearance.power);
   const bg = opts.allowBackground ? s.appearance.customBackground : null;
   if (!bg) {
     clearBackground();

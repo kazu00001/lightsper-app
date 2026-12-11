@@ -1,0 +1,133 @@
+//! Power levels (Apariencia › Consumo): what each level keeps loaded and how
+//! soon a hidden page lets go of its resources. Every feature works in every
+//! level; the levels only trade speed of a first open for memory.
+
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::Duration;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    /// "Completo": everything preloaded and animated.
+    Normal,
+    /// "Liviano": no costly motion; hidden pages rest sooner.
+    Light,
+    /// "Ultra ahorro": Liviano, and only the tray, dictation and the capture
+    /// overlays stay loaded; the rest is built on use and closed after it hides.
+    Saver,
+}
+
+impl Level {
+    /// `appearance.power`; an unknown value is "Completo".
+    pub fn from_setting(s: &str) -> Self {
+        match s {
+            "light" => Level::Light,
+            "saver" => Level::Saver,
+            _ => Level::Normal,
+        }
+    }
+}
+
+static LEVEL: AtomicU8 = AtomicU8::new(0);
+
+/// The level in force (set from the settings at startup and on change).
+pub fn set(l: Level) {
+    LEVEL.store(l as u8, Ordering::Relaxed);
+}
+
+pub fn level() -> Level {
+    match LEVEL.load(Ordering::Relaxed) {
+        1 => Level::Light,
+        2 => Level::Saver,
+        _ => Level::Normal,
+    }
+}
+
+/// Windows that "Ultra ahorro" does not keep loaded: each is built on use
+/// and closed after it hides. Each one gets what it missed once its page
+/// loads (the toast queues, the recording pages and the panel ask for their
+/// state). The tray, dictation and the capture overlays stay: a capture
+/// sends its picture once, so its overlay must already be listening. User
+/// windows (Settings, the recorder, trimmers) already close for good.
+pub fn on_demand(label: &str) -> bool {
+    matches!(label, "toast" | "clipboard" | "recbar" | "recframe" | "recclicks")
+}
+
+/// How long a hidden page waits before it rests, or in "Ultra ahorro" closes.
+pub fn hidden_grace(l: Level, label: &str) -> Duration {
+    match l {
+        Level::Normal => Duration::from_secs(20),
+        Level::Saver if on_demand(label) => Duration::from_secs(30),
+        Level::Light | Level::Saver => Duration::from_secs(5),
+    }
+}
+
+/// A hidden window is closed (its page and renderer freed) instead of rested.
+pub fn closes_when_hidden(l: Level, label: &str) -> bool {
+    l == Level::Saver && on_demand(label)
+}
+
+/// The window is built at startup instead of on first use.
+pub fn preloads(l: Level, label: &str) -> bool {
+    !closes_when_hidden(l, label)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_setting_names_the_level_and_anything_else_is_complete() {
+        assert_eq!(Level::from_setting("normal"), Level::Normal);
+        assert_eq!(Level::from_setting("light"), Level::Light);
+        assert_eq!(Level::from_setting("saver"), Level::Saver);
+        assert_eq!(Level::from_setting("turbo"), Level::Normal);
+        assert_eq!(Level::from_setting(""), Level::Normal);
+    }
+
+    #[test]
+    fn only_the_tray_dictation_and_capture_stay_loaded_in_ultra_ahorro() {
+        for l in ["toast", "clipboard", "recbar", "recframe", "recclicks"] {
+            assert!(on_demand(l), "{l}");
+        }
+        for l in ["tray", "dictation", "capture-0", "capture-3", "settings", "shelf", "recorder", "onboarding", "trimmer-ab12cd34"] {
+            assert!(!on_demand(l), "{l}");
+        }
+    }
+
+    #[test]
+    fn a_hidden_page_waits_less_the_lighter_the_level() {
+        assert_eq!(hidden_grace(Level::Normal, "dictation"), Duration::from_secs(20));
+        assert_eq!(hidden_grace(Level::Normal, "toast"), Duration::from_secs(20));
+        assert_eq!(hidden_grace(Level::Light, "toast"), Duration::from_secs(5));
+        assert_eq!(hidden_grace(Level::Saver, "dictation"), Duration::from_secs(5));
+        // Closed rather than rested: a little longer, so using it twice in a
+        // row does not rebuild it.
+        assert_eq!(hidden_grace(Level::Saver, "toast"), Duration::from_secs(30));
+    }
+
+    #[test]
+    fn ultra_ahorro_closes_hidden_on_demand_windows_and_nothing_else() {
+        assert!(closes_when_hidden(Level::Saver, "clipboard"));
+        assert!(!closes_when_hidden(Level::Saver, "capture-1"));
+        assert!(!closes_when_hidden(Level::Saver, "dictation"));
+        assert!(!closes_when_hidden(Level::Saver, "tray"));
+        assert!(!closes_when_hidden(Level::Light, "clipboard"));
+        assert!(!closes_when_hidden(Level::Normal, "clipboard"));
+    }
+
+    #[test]
+    fn startup_preloads_on_demand_windows_except_in_ultra_ahorro() {
+        assert!(preloads(Level::Normal, "clipboard"));
+        assert!(preloads(Level::Light, "recbar"));
+        assert!(!preloads(Level::Saver, "recbar"));
+        assert!(preloads(Level::Saver, "dictation"));
+    }
+
+    #[test]
+    fn the_current_level_is_shared() {
+        set(Level::Saver);
+        assert_eq!(level(), Level::Saver);
+        set(Level::Normal);
+        assert_eq!(level(), Level::Normal);
+    }
+}

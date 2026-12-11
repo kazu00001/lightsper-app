@@ -16,6 +16,7 @@ pub mod media_history;
 pub mod net;
 pub mod paths;
 pub mod platform;
+pub mod power;
 pub mod rpc;
 pub mod secrets;
 pub mod session;
@@ -87,6 +88,7 @@ fn setup(app: &AppHandle) {
     log::info!("Lightsper {} starting", app.package_info().version);
 
     let s = settings::init(app);
+    power::set(power::Level::from_setting(&s.appearance.power));
     // Asset-scope grants are not persisted: re-allow the custom background folder.
     if let Some(dir) = s.appearance.custom_background.as_deref().and_then(|p| std::path::Path::new(p).parent()) {
         let _ = app.asset_protocol_scope().allow_directory(dir, false);
@@ -155,9 +157,15 @@ fn setup(app: &AppHandle) {
     // windows are built right after, one per main-loop turn in order of likely
     // use, so the tray answers while they load. A hotkey that fires before its
     // window exists builds it on demand. Settings is built on its first open.
+    // "Ultra ahorro" preloads only the tray and the dictation window.
+    let level = power::level();
     tray::prewarm(app);
-    toast::prewarm(app);
+    if power::preloads(level, toast::LABEL) {
+        toast::prewarm(app);
+    }
     log::info!("startup core ready in {} ms", t0.elapsed().as_millis());
+    // Each step keeps its background work (clipboard history, replay buffer)
+    // and builds its windows only when the level preloads them.
     let warm: [fn(&AppHandle); 4] = [dictation::prewarm, capture::prewarm, clipboard::prewarm, recording::prewarm];
     for (i, f) in warm.into_iter().enumerate() {
         let h = app.clone();
@@ -183,17 +191,38 @@ fn setup(app: &AppHandle) {
     updater::schedule(app);
 }
 
+/// The power level changed. "Ultra ahorro" closes the hidden windows it does
+/// not keep; leaving it loads them again, so their first use is instant.
+fn power_changed(app: &AppHandle, level: power::Level) {
+    power::set(level);
+    let app = app.clone();
+    let _ = app.clone().run_on_main_thread(move || {
+        if level == power::Level::Saver {
+            for (label, w) in app.webview_windows() {
+                if power::closes_when_hidden(level, &label) && !w.is_visible().unwrap_or(true) {
+                    let _ = w.destroy();
+                }
+            }
+        } else {
+            if app.get_webview_window(toast::LABEL).is_none() {
+                toast::prewarm(&app);
+            }
+            clipboard::prewarm_panel(&app);
+            recording::prewarm_windows(&app);
+        }
+    });
+}
+
 /// React to settings changes that affect the core.
 fn watch_settings(app: &AppHandle) {
     let mut rx = settings::subscribe(app);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let mut prev = rx.borrow().clone();
-        platform::set_low_power(prev.appearance.low_power);
         while rx.changed().await.is_ok() {
             let next = rx.borrow().clone();
-            if next.appearance.low_power != prev.appearance.low_power {
-                platform::set_low_power(next.appearance.low_power);
+            if next.appearance.power != prev.appearance.power {
+                power_changed(&app, power::Level::from_setting(&next.appearance.power));
             }
             if next.hotkeys != prev.hotkeys {
                 hotkeys::register_all(&app);

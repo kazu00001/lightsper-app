@@ -197,7 +197,7 @@ describe("RecBar voice meter", () => {
     }
   });
 
-  it("stays still in Bajo consumo: no level reads, no frames", () => {
+  it("stays still in Liviano: no level reads, no frames", () => {
     const frames: FrameRequestCallback[] = [];
     vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => frames.push(cb));
     vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation(() => {});

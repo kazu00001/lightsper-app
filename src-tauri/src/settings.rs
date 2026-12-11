@@ -154,10 +154,22 @@ pub struct Appearance {
     /// Optional colour mode: "dark" (default, the original look) | "light"
     /// | "system" (follows Windows).
     pub mode: String,
-    /// "Bajo consumo": the pages drop frame loops, live meters, looping
-    /// animations and blur; the indicator gets no live level; hidden pages
-    /// rest sooner. The look stays.
-    pub low_power: bool,
+    /// Consumo: "normal" (Completo) | "light" (Liviano: no frame loops, live
+    /// meters, looping animations or blur; hidden pages rest sooner) |
+    /// "saver" (Ultra ahorro: Liviano, and only the tray and dictation stay
+    /// loaded). See `crate::power`.
+    pub power: String,
+}
+
+impl Appearance {
+    /// Liviano or Ultra ahorro: the costly motion is off.
+    pub fn is_light(&self) -> bool {
+        crate::power::Level::from_setting(&self.power) != crate::power::Level::Normal
+    }
+
+    pub fn is_saver(&self) -> bool {
+        crate::power::Level::from_setting(&self.power) == crate::power::Level::Saver
+    }
 }
 
 impl Default for Appearance {
@@ -172,7 +184,7 @@ impl Default for Appearance {
             controls_position: "right".into(),
             papers_motion: "wave".into(),
             mode: "dark".into(),
-            low_power: false,
+            power: "normal".into(),
         }
     }
 }
@@ -862,15 +874,21 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn low_power_is_off_by_default_and_kept_when_chosen() {
-        assert!(!Settings::default().appearance.low_power);
-        let s = parse(r#"{"version":3,"appearance":{"lowPower":true}}"#).unwrap();
-        assert!(s.appearance.low_power);
-        let back = serde_json::to_value(&s).unwrap();
-        assert_eq!(back["appearance"]["lowPower"], json!(true));
-        // Settings saved before the option existed keep everything on.
+    fn power_level_is_complete_by_default_and_kept_when_chosen() {
+        let d = Settings::default().appearance;
+        assert_eq!(d.power, "normal");
+        assert!(!d.is_light() && !d.is_saver());
+        for (level, light, saver) in [("light", true, false), ("saver", true, true), ("normal", false, false)] {
+            let s = parse(&format!(r#"{{"version":3,"appearance":{{"power":"{level}"}}}}"#)).unwrap();
+            assert_eq!(s.appearance.power, level);
+            assert_eq!((s.appearance.is_light(), s.appearance.is_saver()), (light, saver), "{level}");
+            assert_eq!(serde_json::to_value(&s).unwrap()["appearance"]["power"], json!(level));
+        }
+        // An unknown level behaves as Completo; older files have none.
+        let odd = parse(r#"{"version":3,"appearance":{"power":"turbo"}}"#).unwrap();
+        assert!(!odd.appearance.is_light());
         let old = parse(r#"{"version":3,"appearance":{"theme":"slate"}}"#).unwrap();
-        assert!(!old.appearance.low_power);
+        assert_eq!(old.appearance.power, "normal");
     }
 
     // ---- backup: reset / export / import ----

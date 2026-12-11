@@ -61,7 +61,18 @@ pub(super) fn bar_rect() -> Option<Rect> {
     *BAR_RECT.lock()
 }
 
+/// Build whichever of the two windows is missing (at startup, or on use in
+/// "Ultra ahorro"); one that exists is left exactly as it is.
 pub fn prewarm(app: &AppHandle) {
+    if win(app, BAR).is_none() {
+        build_bar(app);
+    }
+    if win(app, FRAME).is_none() {
+        build_frame(app);
+    }
+}
+
+fn build_bar(app: &AppHandle) {
     let mut bar = WinOpts::overlay(BAR, "recbar.html");
     bar.size = *BAR_SIZE.lock();
     bar.focusable = false;
@@ -70,6 +81,9 @@ pub fn prewarm(app: &AppHandle) {
         Ok(w) => platform::set_no_activate(&w, true),
         Err(e) => log::error!("recbar window: {e}"),
     }
+}
+
+fn build_frame(app: &AppHandle) {
     let mut frame = WinOpts::overlay(FRAME, "recframe.html");
     frame.size = (800.0, 600.0);
     frame.focusable = false;
@@ -97,6 +111,9 @@ pub fn show(app: &AppHandle, monitor: &MonitorInfo, area: Rect, full_screen: boo
         draw_mode: DRAW.load(Ordering::Relaxed),
     };
     *FRAME_INFO.lock() = Some(info.clone());
+    // Closed while hidden in "Ultra ahorro": built again here. Both pages ask
+    // for their state when they load, so nothing sent before is missed.
+    prewarm(app);
     if let Some(w) = win(app, FRAME) {
         let _ = w.emit_to(FRAME, EVENT_FRAME, &info);
         platform::set_window_rect(&w, monitor.rect);

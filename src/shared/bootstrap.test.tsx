@@ -119,13 +119,13 @@ describe("mount", () => {
 });
 
 describe("settings changes", () => {
-  it("re-applies the theme when Bajo consumo is switched", async () => {
+  it("re-applies the theme when the power level changes", async () => {
     const { mount } = await import("./bootstrap");
     const { applyTheme } = await import("./theme");
     await mount(<div />);
     await wait(20);
     vi.mocked(applyTheme).mockClear();
-    const next = { appearance: { customBackground: null, lowPower: true } };
+    const next = { appearance: { customBackground: null, power: "light" } };
     events["settings:changed"](next);
     await wait(20);
     expect(applyTheme).toHaveBeenCalledWith(next, expect.anything());

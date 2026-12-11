@@ -620,28 +620,12 @@ pub fn show_no_activate<R: Runtime>(w: &WebviewWindow<R>) {
 
 // ------------------------------------------------ hidden webview rest ----
 
-/// A webview hidden this long is put to rest: its engine is told the page is
-/// not on screen (no frames, no animations, slow timers) and to trim its
-/// memory (WebView2 MemoryUsageTargetLevel=Low). Short hides (popups, toasts,
-/// dictations in a row) never pay the cost of waking up.
-const REST_AFTER: Duration = Duration::from_secs(20);
-/// The same grace in "Bajo consumo".
-const REST_AFTER_LOW_POWER: Duration = Duration::from_secs(5);
-
-static LOW_POWER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// "Bajo consumo" on or off: hidden pages rest sooner while it is on.
-pub fn set_low_power(on: bool) {
-    LOW_POWER.store(on, std::sync::atomic::Ordering::Relaxed);
-}
-
-fn rest_after() -> Duration {
-    if LOW_POWER.load(std::sync::atomic::Ordering::Relaxed) {
-        REST_AFTER_LOW_POWER
-    } else {
-        REST_AFTER
-    }
-}
+// A webview hidden for a while (crate::power::hidden_grace: 20 s, 5 s in
+// the lighter levels) is put to rest: its engine is told the page is not on
+// screen (no frames, no animations, slow timers) and to trim its memory
+// (WebView2 MemoryUsageTargetLevel=Low). Short hides (popups, toasts,
+// dictations in a row) never pay the cost of waking up. In "Ultra ahorro"
+// the windows built on use are closed instead.
 
 /// How long a show waits for the engine to hear the wake of a resting page.
 /// Immediate on the UI thread; bounded everywhere else.
@@ -677,6 +661,7 @@ fn set_memory_low(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWeb
 fn put_to_rest<R: Runtime>(w: &WebviewWindow<R>, ticket: u64) {
     let label = w.label().to_string();
     let hwnd = hwnd_of(w);
+    let close = w.clone();
     let _ = w.with_webview(move |pw| unsafe {
         // Decided on a timer: a show since then wins, and a window that is on
         // screen is never put to rest, whoever showed it.
@@ -685,6 +670,16 @@ fn put_to_rest<R: Runtime>(w: &WebviewWindow<R>, ticket: u64) {
         }
         if hwnd != 0 && IsWindowVisible(h(hwnd)).as_bool() {
             rest_book(|b| b.skipped(&label, ticket));
+            return;
+        }
+        if crate::power::closes_when_hidden(crate::power::level(), &label) {
+            // Freed for good; it is built again on its next use.
+            rest_book(|b| b.shown(&label));
+            use tauri::Manager as _;
+            let w = close.clone();
+            let _ = close.app_handle().run_on_main_thread(move || {
+                let _ = w.destroy();
+            });
             return;
         }
         let controller = pw.controller();
@@ -706,7 +701,7 @@ fn webview_hidden<R: Runtime>(w: &WebviewWindow<R>) {
     // hide (toasts and popups hide often).
     tauri::async_runtime::spawn(async move {
         loop {
-            tokio::time::sleep(rest_after()).await;
+            tokio::time::sleep(crate::power::hidden_grace(crate::power::level(), &label)).await;
             if !rest_book(|b| b.current(&label, ticket)) {
                 return;
             }
