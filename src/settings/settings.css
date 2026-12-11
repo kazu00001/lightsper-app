@@ -2352,7 +2352,7 @@ body {
 .settings .fact {
   display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px 0 7px; border-radius: 7px;
   background: color-mix(in srgb, var(--ink) 4%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent) inset;
-  color: var(--ink-3); font-size: 12px; white-space: nowrap;
+  color: var(--ink-3); font-size: var(--fs-s); white-space: nowrap;
 }
 .settings .fact svg { width: 13px; height: 13px; flex: none; }
 .settings .fact.cloud svg { color: var(--cloud); }
@@ -2990,7 +2990,7 @@ body {
 .ap-pick small {
   padding: 0 2px;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-s);
   line-height: 1.35;
 }
 .ap-pick__art {
@@ -3132,23 +3132,6 @@ body {
 }
 .ap-win--system {
   background: linear-gradient(135deg, #0c0c0e 50%, #f4f4f6 50%);
-}
-.ap-note {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  margin: 10px 0 0;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: rgba(84, 224, 208, 0.1);
-  box-shadow: inset 0 0 0 1px rgba(84, 224, 208, 0.18);
-  color: var(--text-2);
-  font-size: 12.5px;
-}
-.ap-note svg {
-  flex: none;
-  margin-top: 1px;
-  color: #54e0d0;
 }
 .ap-card {
   margin-top: 10px;
@@ -3294,7 +3277,7 @@ body {
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.07);
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 500;
 }
 .cv-tool__state[data-on] {
@@ -3558,7 +3541,7 @@ body {
   gap: 7px;
   margin: 8px 0 0;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-s);
   line-height: 1.4;
   text-wrap: pretty;
 }
