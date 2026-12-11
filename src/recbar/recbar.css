@@ -22,8 +22,8 @@
   --rb-ink: #f3f4f5;
   --rb-ink-2: rgba(243, 244, 245, 0.72);
   --rb-ink-3: rgba(243, 244, 245, 0.5);
-  --out: cubic-bezier(0.23, 1, 0.32, 1);
-  --fold: cubic-bezier(0.32, 0.72, 0, 1);
+  --out: var(--snap);
+  --fold: var(--spring);
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -216,7 +216,7 @@
   background-color: rgba(255, 255, 255, 0.05);
 }
 .rb__seg:active:not(:disabled) {
-  transform: scale(0.95);
+  transform: scale(var(--press-key));
   transition-duration: 0.08s;
 }
 .rb__seg:disabled {
@@ -276,7 +276,7 @@
 .rb__grow {
   display: grid;
   grid-template-columns: 0fr;
-  transition: grid-template-columns 0.3s var(--fold);
+  transition: grid-template-columns 0.22s var(--fold);
 }
 .rb__grow-clip {
   min-width: 0;
@@ -291,7 +291,7 @@
 }
 .rb__seg--draw.is-open .rb__grow {
   grid-template-columns: 1fr;
-  transition-duration: 0.42s;
+  transition-duration: 0.3s;
 }
 .rb__seg--draw.is-open .rb__grow-row {
   opacity: 1;
@@ -302,11 +302,11 @@
 .rb__drawer {
   display: grid;
   grid-template-columns: 0fr;
-  transition: grid-template-columns 0.3s var(--fold);
+  transition: grid-template-columns 0.22s var(--fold);
 }
 .rb__drawer.is-open {
   grid-template-columns: 1fr;
-  transition-duration: 0.42s;
+  transition-duration: 0.3s;
 }
 .rb__drawer-clip {
   min-width: 0;
@@ -378,7 +378,7 @@
   transform: scale(1.12);
 }
 .rb__pen:active {
-  transform: scale(0.92);
+  transform: scale(var(--press-key));
   transition-duration: 0.08s;
 }
 .rb__pen.is-on {
@@ -440,7 +440,7 @@
   transform: scale(1.08);
 }
 .rb__shutter:active:not(:disabled) {
-  transform: scale(0.94);
+  transform: scale(var(--press-key));
   transition-duration: 0.08s;
 }
 .rb__shutter:disabled {
@@ -510,7 +510,7 @@
   background-color: rgba(255, 255, 255, 0.06);
 }
 .rb__close:active:not(:disabled) {
-  transform: scale(0.94);
+  transform: scale(var(--press-key));
   transition-duration: 0.08s;
 }
 .rb__close:disabled {

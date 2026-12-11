@@ -218,7 +218,7 @@
   transform: translateY(-1px) scale(1.03);
 }
 .rec-big:active:not(:disabled) {
-  transform: translateY(1px) scale(0.97);
+  transform: translateY(1px) scale(var(--press));
   transition-duration: 60ms;
 }
 .rec-big:disabled {

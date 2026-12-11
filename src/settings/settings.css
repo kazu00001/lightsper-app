@@ -7,7 +7,6 @@
    onboarding also loads this file but has no .settings). The light colour
    mode and custom pictures keep their own sets; only the accent follows. */
 :root:has(.settings) {
-  --spring: cubic-bezier(0.32, 0.72, 0, 1);
   /* One family: the grotesk, tight at title sizes, instead of the condensed
      display face of the Estudio look. */
   --font-display: var(--font);
@@ -302,7 +301,7 @@ body {
   color: var(--text);
 }
 .side-search button:active {
-  transform: scale(0.92);
+  transform: scale(var(--press-key));
 }
 .side-search button:focus-visible {
   outline-offset: 0;
@@ -516,7 +515,7 @@ body {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent) inset, 0 0 18px var(--accent-haze);
 }
 .update-notice:active {
-  transform: scale(0.98);
+  transform: scale(var(--press-card));
 }
 .update-notice span {
   display: flex;
@@ -553,7 +552,7 @@ body {
   color: var(--text);
 }
 .collapse-btn:active {
-  transform: scale(0.94);
+  transform: scale(var(--press-key));
 }
 
 /* ----------------------------------------------------- section header -- */
@@ -1139,7 +1138,7 @@ body {
   transform: scale(1.1);
 }
 .swatch:active {
-  transform: scale(0.96);
+  transform: scale(var(--press-key));
 }
 .swatch:focus-visible {
   border-radius: 50%;
@@ -2250,7 +2249,6 @@ body {
   --light-deep: #17a596;
   --light-wash: color-mix(in srgb, var(--accent) 12%, transparent);
   --cloud: #9db6ff;
-  --snap: cubic-bezier(0.23, 1, 0.32, 1);
   --bounce: cubic-bezier(0.34, 1.36, 0.64, 1);
   --hair: var(--line);
   --hair-2: var(--line-strong);
@@ -2369,11 +2367,11 @@ body {
 }
 .settings .more:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--ink); }
 .settings .more:active { transform: scale(.97); }
-.settings .more svg { width: 12px; height: 12px; transition: transform .45s var(--spring); }
+.settings .more svg { width: 12px; height: 12px; transition: transform .3s var(--spring); }
 .settings .feat.open .more svg { transform: rotate(90deg); }
 
 /* ---------- Expandable detail ---------- */
-.settings .detail { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .5s var(--spring); }
+.settings .detail { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .3s var(--spring); }
 .settings .feat.open .detail { grid-template-rows: 1fr; }
 .settings .detail > div { overflow: hidden; }
 .settings .detail-in {
@@ -2685,7 +2683,7 @@ body {
   --tone: 255, 106, 90;
 }
 .kbmap__key[data-lit] {
-  animation: kbmap-press 0.34s var(--d, 0ms) cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: kbmap-press 0.34s var(--d, 0ms) var(--snap) both;
 }
 @keyframes kbmap-press {
   0% {
@@ -2969,13 +2967,13 @@ body {
   transition:
     background-color 0.2s ease,
     box-shadow 0.25s ease,
-    transform 0.12s cubic-bezier(0.23, 1, 0.32, 1);
+    transform 0.12s var(--snap);
 }
 .ap-pick:hover {
   background: rgba(255, 255, 255, 0.058);
 }
 .ap-pick:active {
-  transform: scale(0.985);
+  transform: scale(var(--press-card));
 }
 .ap-pick[aria-checked="true"] {
   background: linear-gradient(180deg, rgba(84, 224, 208, 0.07), rgba(84, 224, 208, 0.02));
@@ -3242,13 +3240,13 @@ body {
   transition:
     background-color 0.2s ease,
     box-shadow 0.25s ease,
-    transform 0.12s cubic-bezier(0.23, 1, 0.32, 1);
+    transform 0.12s var(--snap);
 }
 .cv-tool:hover {
   background: rgba(255, 255, 255, 0.058);
 }
 .cv-tool:active {
-  transform: scale(0.985);
+  transform: scale(var(--press-card));
 }
 .cv-tool[aria-selected="true"] {
   background: linear-gradient(180deg, rgba(84, 224, 208, 0.07), rgba(84, 224, 208, 0.02));
@@ -3305,7 +3303,7 @@ body {
   color: #54e0d0;
 }
 .cv-panel {
-  animation: cv-in 0.22s cubic-bezier(0.23, 1, 0.32, 1);
+  animation: cv-in 0.22s var(--snap);
 }
 @keyframes cv-in {
   from {
@@ -3511,7 +3509,7 @@ body {
   border-radius: 8px;
   background: linear-gradient(90deg, rgba(84, 224, 208, 0.08), rgba(84, 224, 208, 0.35));
   box-shadow: inset 0 0 0 1px rgba(84, 224, 208, 0.5);
-  transition: width 0.35s cubic-bezier(0.23, 1, 0.32, 1);
+  transition: width 0.35s var(--snap);
 }
 .cv-strip__from,
 .cv-strip__now {

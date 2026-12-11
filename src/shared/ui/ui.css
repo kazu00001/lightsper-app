@@ -201,7 +201,7 @@
   box-shadow: var(--lit-shadow-pressed);
 }
 .ct-btn--ghost:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(var(--press));
   box-shadow: none;
 }
 /* The ring clears the 2px drop. */
@@ -326,7 +326,7 @@
   box-shadow: inset 0 1px 0 var(--key-hl), inset 0 0 0 1px var(--line);
 }
 .ct-icon-btn:active {
-  transform: scale(0.96);
+  transform: scale(var(--press-key));
   transition-duration: var(--dur-press);
 }
 .ct-icon-btn.is-active {
@@ -396,7 +396,7 @@
   border-radius: 999px;
   background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 45%, transparent), var(--accent-hi) 82%, #effffd);
   clip-path: inset(0 100% 0 0 round 999px);
-  transition: clip-path 0.32s var(--ease-out);
+  transition: clip-path 0.22s var(--ease-out);
 }
 .ct-toggle.is-on {
   box-shadow:
@@ -406,10 +406,10 @@
 }
 .ct-toggle.is-on .ct-toggle__fill {
   clip-path: inset(0 0 0 0 round 999px);
-  transition: clip-path 0.46s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: clip-path 0.3s var(--spring);
 }
 .ct-toggle:active:not(:disabled) {
-  transform: scale(0.95);
+  transform: scale(var(--press-key));
   transition-duration: var(--dur-press);
 }
 .ct-toggle:disabled {
@@ -624,8 +624,8 @@
   box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 70%, transparent), 0 -4px 14px color-mix(in srgb, var(--accent) 22%, transparent);
   pointer-events: none;
   transition:
-    transform 0.44s cubic-bezier(0.32, 0.72, 0, 1),
-    width 0.44s cubic-bezier(0.32, 0.72, 0, 1);
+    transform 0.44s var(--spring),
+    width 0.44s var(--spring);
 }
 
 .ct-slider {
