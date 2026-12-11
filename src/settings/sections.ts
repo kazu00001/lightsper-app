@@ -25,16 +25,14 @@ export interface SectionDef {
   keywords: string[];
 }
 
-/** `dock`: rarely used, so it lives in a compact dock at the bottom of the
- * sidebar instead of the main list (search still lists its sections). */
-export const GROUPS: { id: GroupId; title: string; dock?: true }[] = [
+export const GROUPS: { id: GroupId; title: string }[] = [
   { id: "prefs", title: "Preferencias" },
-  { id: "space", title: "Tu espacio", dock: true },
+  { id: "space", title: "Tu espacio" },
   { id: "app", title: "Aplicación" },
 ];
 
-/** Groups shown in the sidebar list (the rest are docked). */
-export const LIST_GROUPS = GROUPS.filter((g) => !g.dock);
+/** Groups shown on the sidebar rail: all of them, in order. */
+export const LIST_GROUPS = GROUPS;
 
 export const SECTIONS: SectionDef[] = [
   {

@@ -1,7 +1,8 @@
-// Settings sidebar: grouped sections, search, the "Tu espacio" dock, update
-// notice and the collapse button. Collapse/expand runs a FLIP
-// "liquid" animation in App (transform only). The active plate slides to a
-// nearby item and fades in place for far jumps (see marker.ts).
+// Settings sidebar, the "Riel de luz": section names beside a hairline rail,
+// a tick per item and one turquoise light that rides the rail to the current
+// section (it slides to a nearby item and fades in place for far jumps, see
+// marker.ts). Search, update notice and the collapse button (Ctrl+B) sit
+// around it; collapse/expand runs a FLIP animation in App (transform only).
 
 import {
   Activity,
@@ -28,11 +29,10 @@ import { createPortal } from "react-dom";
 import type { UpdateState } from "../shared/types";
 import { markerMove } from "./marker";
 import { sameTip, type Tip } from "./tip";
-import { GROUPS, LIST_GROUPS, SECTIONS, searchSections, type SectionId } from "./sections";
+import { LIST_GROUPS, SECTIONS, searchSections, type SectionId } from "./sections";
 
 const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-const DOCK = SECTIONS.filter((s) => GROUPS.find((g) => g.id === s.group)?.dock);
 
 const ICONS: Record<SectionId, LucideIcon> = {
   transcription: Mic,
@@ -66,8 +66,7 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ 
   const navRef = useRef<HTMLElement>(null);
   const markerRef = useRef<HTMLSpanElement>(null);
   const available = update?.phase === "available";
-  const searching = !collapsed && query.trim() !== "";
-  const groups = searching ? GROUPS : LIST_GROUPS;
+  const groups = LIST_GROUPS;
   const last = useRef<{ active: SectionId; top: number | null } | null>(null);
 
   // Move the active plate. Only a change of section animates; layout changes
@@ -168,10 +167,15 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ 
                 }
               }}
             />
-            {query && (
+            {query ? (
               <button type="button" aria-label="Limpiar búsqueda" onClick={() => setQuery("")}>
                 <X size={13} />
               </button>
+            ) : (
+              <span className="side-search__keys" aria-hidden>
+                <kbd>Ctrl</kbd>
+                <kbd>F</kbd>
+              </span>
             )}
           </label>
         )}
@@ -195,14 +199,13 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ 
                     data-section={s.id}
                     className={`nav-item ${active === s.id ? "is-active" : ""}`}
                     aria-current={active === s.id ? "page" : undefined}
-                    aria-label={collapsed ? s.title : undefined}
-                    data-tip={collapsed ? s.title : undefined}
+                    aria-label={collapsed ? (badge ? `${s.title}: hay una versión nueva` : s.title) : undefined}
+                    data-tip={collapsed ? (badge ? `${s.title}: hay una versión nueva` : s.title) : undefined}
                     data-tip-side="right"
                     onClick={() => onSelect(s.id)}
                   >
                     <span className="nav-item__icon">
-                      <Icon size={17} />
-                      {badge && <i className="nav-dot" aria-label="Hay una actualización" />}
+                      <Icon size={16} />
                     </span>
                     <span className="nav-item__label">{s.title}</span>
                     {badge && !collapsed && <span className="nav-badge">Nueva</span>}
@@ -216,31 +219,6 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ 
       </nav>
 
       <div className="sidebar__foot">
-        {!searching && (
-          <div className={`space-dock ${DOCK.some((s) => s.id === active) ? "is-active" : ""}`} role="group" aria-label="Tu espacio">
-            <div className="space-dock__keys">
-              {DOCK.map((s) => {
-                const Icon = ICONS[s.id];
-                const on = active === s.id;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    data-dock={s.id}
-                    className={`dock-key ${on ? "is-active" : ""}`}
-                    aria-label={s.title}
-                    aria-current={on ? "page" : undefined}
-                    data-tip={s.title}
-                    data-tip-side={collapsed ? "right" : undefined}
-                    onClick={() => onSelect(s.id)}
-                  >
-                    <Icon size={16} />
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
         {available && !collapsed && (
           <button type="button" className="update-notice" onClick={() => onSelect("updates")}>
             <Sparkles size={15} />
