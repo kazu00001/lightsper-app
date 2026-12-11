@@ -238,3 +238,47 @@ describe("optional tray entries (S0)", () => {
     expect(itemIds()).toEqual(BASE_ITEMS);
   });
 });
+
+describe("tray menu: the light style", () => {
+  const status = (s: object) => act(async () => listeners.get("status:changed")!({ video: false, replay: false, ...s }));
+
+  it("tells the top edge which light to carry: none at rest, voice while dictating, video while recording", async () => {
+    const tray = () => host.querySelector<HTMLElement>(".tray")!;
+    expect(tray().dataset.tone).toBe("off");
+    await status({ dictation: "recording", label: "recording" });
+    expect(tray().dataset.tone).toBe("voice");
+    await status({ dictation: "transcribing", label: "transcribing" });
+    expect(tray().dataset.tone).toBe("voice");
+    await status({ dictation: "idle", video: true, label: "video" });
+    expect(tray().dataset.tone).toBe("video");
+    await status({ dictation: "idle", label: "ready" });
+    expect(tray().dataset.tone).toBe("off");
+  });
+
+  it("runs the dictation light round the icon's socket, not the whole key", () => {
+    expect(host.querySelector("#tray-dictation .tray-big__icon > .tray-big__light")).not.toBeNull();
+  });
+
+  it("puts every list icon in a round socket", () => {
+    const icons = [...host.querySelectorAll(".tray-row__icon")];
+    expect(icons.length).toBe(5);
+    for (const i of icons) expect(i.classList.contains("tray-sock")).toBe(true);
+  });
+
+  it("shows the hotkeys pause as a light tube, lit while paused", async () => {
+    settings.app.pauseHotkeysMenu = true;
+    await rerender();
+    const tube = () => host.querySelector<HTMLElement>("#tray-pauseHotkeys .tray-tube")!;
+    expect(tube().classList.contains("is-on")).toBe(false);
+    await act(async () => listeners.get("hotkeys:paused")!(true));
+    expect(tube().classList.contains("is-on")).toBe(true);
+    expect(host.querySelector("#tray-pauseHotkeys")!.textContent).toContain("Reanudar atajos");
+  });
+
+  it("fills a light tube with the download progress", async () => {
+    await act(async () => listeners.get("update:state")!({ phase: "downloading", version: "2.0.0", progress: 0.62 }));
+    expect(host.querySelector("#tray-update")!.textContent).toContain("Descargando actualización… 62 %");
+    const fill = host.querySelector<HTMLElement>(".tray-progress > i")!;
+    expect(fill.style.transform).toBe("scaleX(0.62)");
+  });
+});
