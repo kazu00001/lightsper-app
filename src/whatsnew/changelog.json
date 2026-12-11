@@ -4,6 +4,10 @@
       "version": "0.5.7",
       "date": "2026-12-11",
       "items": [
+        { "title": "El estante acepta todo", "body": "Arrastrá archivos, imágenes, links o texto desde cualquier app, también desde el navegador, y quedan guardados.", "art": "shelf" },
+        { "title": "Videos con vista previa", "body": "Cualquier video que copies se ve con su miniatura en el portapapeles, no solo los que grabaste con Lightsper.", "art": "clipboard" },
+        { "title": "Ahora se ve el Pegado", "body": "Al terminar de dictar, la isla muestra su vuelta verde y el tilde antes de irse.", "art": "dictation" },
+        { "title": "Isla a tu medida", "body": "En Apariencia podés hacer la isla más chica o más grande.", "art": "settings" },
         { "title": "Chau barra blanca al grabar", "body": "Al usar una herramienta mientras grabás ya no aparece arriba una barra blanca con el nombre Lightsper.", "art": "record" }
       ]
     },
