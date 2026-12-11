@@ -17,8 +17,8 @@ Branch: feat/epic-improvements. Delivery: release as the user asked (L1, L2). Te
 - T2 (S1, S6) Island model, Flujo rim, top-centre anchor, settings migration v3, Apariencia option. Route: inline. Done: e32d031. Risk: item 1 (migration rewrites the stored folderModel once).
 - T3 (S3) Atajos keyboard map. Route: inline. Done: ed1e624.
 - T4 (S4) Tray P3. Route: inline. Done: 7063ff1.
-- T5 (S5) Mockups of the Settings sections inner redesign, brought to the user after the release (L5). Route: inline.
-- T6 (S7) Checks, Novedades cards, release 0.5.1. Route: inline.
+- T5 (S5) Mockups of the Settings sections inner redesign, brought to the user after the release (L5). Route: inline. Round 1 sent: preview/secciones-internas.html (Apariencia, Capturas y video).
+- T6 (S7) Checks, Novedades cards, release 0.5.1. Route: inline. Done: 9749625 (cards), 9adb470 (release).
 
 ## Log
 
@@ -28,3 +28,4 @@ Branch: feat/epic-improvements. Delivery: release as the user asked (L1, L2). Te
 - L4 Recount of approved but not built (Engram #784, #792): the island (Flujo states, hides when idle), the Atajos keyboard map, the tray P3 (matte black, glass keys, continuous light, no bottom bar). 0.5.0 shipped only the Settings look; settings-redesign S1 had put the other windows out of scope without telling the user.
 - L5 (2026-12-10) User: "Claro, cuando termines, traeme las maquetas de los rediseños internos. Lo demás sí, publicábelo y todo. Pero lo de los rediseños internos hay que ponerlo bien, así que andá trayéndome eso."
 - L6 (2026-12-10) T1-T4 checks: tsc clean; vitest 80 files / 521 passed; cargo test --lib 593 passed / 1 ignored (after the v3 migration). Browser preview: island listening, transcribing and pasted states; keyboard map lights Alt+Shift+S on hover over Captura; tray P3 with the light running on Dictado; toast "Copiado" neutral. Next: T6 release 0.5.1, then T5 mockups.
+- L7 (2026-12-10) Released 0.5.1: release script checks typecheck, vitest 80 files / 521 passed, cargo 593 passed / 1 ignored; installer names Lightsper 0.5.1; published as Latest 2026-12-11T02:04:41Z with 4 assets; latest.json 0.5.1; branch and tag v0.5.1 pushed to origin/feat/captiontool-v1. The .atl edits stay in stash@{0}. Next: verdict on the inner-sections mockup round 1.
