@@ -1,6 +1,13 @@
 {
   "releases": [
     {
+      "version": "0.5.8",
+      "date": "2026-12-11",
+      "items": [
+        { "title": "Ajustes más limpios", "body": "Los encabezados de Transcripción, Capturas y Portapapeles ya no muestran los atajos. Los cambiás en Atajos.", "art": "settings" }
+      ]
+    },
+    {
       "version": "0.5.7",
       "date": "2026-12-11",
       "items": [
