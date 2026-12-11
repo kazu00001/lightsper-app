@@ -389,6 +389,15 @@ pub async fn rpc(
             ui::set_dragging(app, x.active);
             ok(true)
         }
+        "barDrag" => {
+            #[derive(Deserialize)]
+            struct A {
+                phase: String,
+            }
+            let x: A = parse_args(a)?;
+            ui::bar_drag(app, &x.phase);
+            ok(true)
+        }
         "barSize" => {
             #[derive(Deserialize)]
             struct A {

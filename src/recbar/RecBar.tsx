@@ -65,6 +65,29 @@ export function RecBar() {
   const [toolsMounted, setToolsMounted] = useState(false);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  // Dragging the bar by its body. One move in flight at a time: Rust reads
+  // the cursor itself, so skipped moves lose nothing.
+  const dragging = useRef(false);
+  const moving = useRef(false);
+  const dragStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || (e.target as Element).closest("button, a, input, select, [role='slider']")) return;
+    dragging.current = true;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    void recInternal.barDrag("start").catch(() => {});
+  };
+  const dragMove = () => {
+    if (!dragging.current || moving.current) return;
+    moving.current = true;
+    void recInternal
+      .barDrag("move")
+      .catch(() => {})
+      .finally(() => (moving.current = false));
+  };
+  const dragEnd = () => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    void recInternal.barDrag("end").catch(() => {});
+  };
   const drawer = useRef<HTMLDivElement>(null);
   const drawerRow = useRef<HTMLDivElement>(null);
   const label = useRef<HTMLSpanElement>(null);
@@ -202,7 +225,17 @@ export function RecBar() {
   const look = confirmCancel ? "confirm" : running ? "rec" : "still";
 
   return (
-    <div className="rb" ref={root} data-phase={s.phase} data-look={look}>
+    <div
+      className="rb"
+      ref={root}
+      data-phase={s.phase}
+      data-look={look}
+      onPointerDown={dragStart}
+      onPointerMove={dragMove}
+      onPointerUp={dragEnd}
+      onPointerCancel={dragEnd}
+      onLostPointerCapture={dragEnd}
+    >
       <div className="rb__time">
         <Meter active={running} />
         <span className="rb__read">

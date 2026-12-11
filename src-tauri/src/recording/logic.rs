@@ -153,6 +153,18 @@ pub fn place_bar(area: Rect, work: Rect, bar: (i32, i32), gap: i32) -> (i32, i32
     (x, y)
 }
 
+/// Where a dragged bar goes: its top-left at the start of the drag moved by
+/// the cursor's travel, kept whole on its monitor (physical px; the monitor
+/// may start at negative coordinates).
+pub fn drag_bar(origin: (i32, i32), from: (i32, i32), to: (i32, i32), bar: (i32, i32), monitor: Rect) -> (i32, i32) {
+    let x = origin.0 + to.0 - from.0;
+    let y = origin.1 + to.1 - from.1;
+    (
+        x.clamp(monitor.x, (monitor.right() - bar.0).max(monitor.x)),
+        y.clamp(monitor.y, (monitor.bottom() - bar.1).max(monitor.y)),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,5 +268,19 @@ mod tests {
             place_bar(Rect::new(1800, 100, 100, 100), work, (300, 50), 10).0,
             1610
         );
+    }
+
+    // The second monitor in the report sits left of and below the primary.
+    const LEFT: Rect = Rect { x: -1920, y: 237, w: 1920, h: 1080 };
+
+    #[test]
+    fn a_dragged_bar_follows_the_cursor_on_a_negative_origin_monitor() {
+        assert_eq!(drag_bar((-1200, 1200), (-1100, 1210), (-1500, 800), (300, 50), LEFT), (-1600, 790));
+    }
+
+    #[test]
+    fn a_dragged_bar_stays_on_its_monitor() {
+        assert_eq!(drag_bar((-1200, 1200), (-1100, 1210), (-5000, 9000), (300, 50), LEFT), (-1920, 237 + 1080 - 50));
+        assert_eq!(drag_bar((-1200, 1200), (-1100, 1210), (4000, -500), (300, 50), LEFT), (-300, 237));
     }
 }

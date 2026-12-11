@@ -27,6 +27,10 @@ static BAR_SIZE: Mutex<(f64, f64)> = Mutex::new((372.0, 52.0));
 /// Where the bar window is (physical virtual-desktop px), for the hole the
 /// interactive frame leaves over it.
 static BAR_RECT: Mutex<Option<Rect>> = Mutex::new(None);
+/// Top-left the user dragged the bar to, kept until the recording ends.
+static BAR_POS: Mutex<Option<(i32, i32)>> = Mutex::new(None);
+/// An ongoing bar drag: (cursor, bar top-left) when it started.
+static BAR_DRAG: Mutex<Option<((i32, i32), (i32, i32))>> = Mutex::new(None);
 static DRAW: AtomicBool = AtomicBool::new(false);
 static DRAGGING: AtomicBool = AtomicBool::new(false);
 /// Border band around the area, CSS px (matches the grips in frame.css).
@@ -161,9 +165,17 @@ fn place_bar(app: &AppHandle, monitor: &MonitorInfo, area: Rect) {
     let Some(w) = win(app, BAR) else { return };
     let (lw, lh) = *BAR_SIZE.lock();
     let size = (platform::web_px(lw, monitor.scale), platform::web_px(lh, monitor.scale));
-    let (x, y) = super::logic::place_bar(area, monitor.work, size, (10.0 * monitor.scale) as i32);
-    let r = Rect::new(x, y, size.0, size.1);
-    platform::set_window_rect(&w, r);
+    // A bar the user moved stays where they put it: the tools growing or the
+    // area moving do not send it back under the area.
+    let (x, y) = match *BAR_POS.lock() {
+        Some(p) => super::logic::drag_bar(p, (0, 0), (0, 0), size, monitor.rect),
+        None => super::logic::place_bar(area, monitor.work, size, (10.0 * monitor.scale) as i32),
+    };
+    set_bar_rect(app, &w, Rect::new(x, y, size.0, size.1));
+}
+
+fn set_bar_rect(app: &AppHandle, w: &WebviewWindow, r: Rect) {
+    platform::set_window_rect(w, r);
     *BAR_RECT.lock() = Some(r);
     // The bar grows when the tools show: move the frame's hole with it.
     if let Some(f) = win(app, FRAME) {
@@ -184,7 +196,39 @@ pub fn set_bar_size(app: &AppHandle, w: f64, h: f64) {
     }
 }
 
+/// The user drags the bar by its body. `start` notes the cursor and the bar;
+/// each `move` reads the cursor again (physical px, so a monitor with another
+/// scale or a negative origin needs no conversion); `end` lets go.
+pub fn bar_drag(app: &AppHandle, phase: &str) {
+    match phase {
+        "start" => {
+            let bar = *BAR_RECT.lock();
+            if let Some(r) = bar {
+                *BAR_DRAG.lock() = Some((platform::cursor_pos(), (r.x, r.y)));
+            }
+        }
+        "move" => {
+            let drag = *BAR_DRAG.lock();
+            let bar = *BAR_RECT.lock();
+            let (Some((from, origin)), Some(r), Some(info)) = (drag, bar, frame_info().filter(|i| i.visible)) else {
+                return;
+            };
+            let (x, y) = super::logic::drag_bar(origin, from, platform::cursor_pos(), (r.w, r.h), info.monitor);
+            if (x, y) == (r.x, r.y) {
+                return;
+            }
+            *BAR_POS.lock() = Some((x, y));
+            if let Some(w) = win(app, BAR) {
+                set_bar_rect(app, &w, Rect::new(x, y, r.w, r.h));
+            }
+        }
+        _ => *BAR_DRAG.lock() = None,
+    }
+}
+
 pub fn hide(app: &AppHandle) {
+    *BAR_POS.lock() = None;
+    *BAR_DRAG.lock() = None;
     DRAW.store(false, Ordering::Relaxed);
     DRAGGING.store(false, Ordering::Relaxed);
     if let Some(i) = FRAME_INFO.lock().as_mut() {

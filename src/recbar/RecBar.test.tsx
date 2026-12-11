@@ -11,8 +11,8 @@ const calls: string[] = [];
 
 vi.mock("../shared/rpc", () => ({
   RpcError: class extends Error {},
-  call: vi.fn((module: string, method: string) => {
-    calls.push(`${module}.${method}`);
+  call: vi.fn((module: string, method: string, args?: { phase?: string }) => {
+    calls.push(`${module}.${method}${args?.phase ? `:${args.phase}` : ""}`);
     return method === "state" ? new Promise(() => {}) : Promise.resolve(true);
   }),
   on: (event: string, cb: (p: unknown) => void) => {
@@ -164,5 +164,36 @@ describe("RecBar look", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// The bar is moved by its body (on any monitor, full screen included); its
+// buttons keep working as buttons.
+describe("RecBar drag", () => {
+  const fire = (el: Element, type: string) =>
+    act(() => void el.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: 10, clientY: 10 })));
+
+  it("moves the bar when dragged by its body", () => {
+    push({});
+    calls.length = 0;
+    const body = host.querySelector(".rb__time")!;
+    fire(body, "pointerdown");
+    fire(body, "pointermove");
+    fire(body, "pointerup");
+    expect(calls.filter((c) => c.startsWith("recording.barDrag"))).toEqual([
+      "recording.barDrag:start",
+      "recording.barDrag:move",
+      "recording.barDrag:end",
+    ]);
+  });
+
+  it("does not drag from a button", () => {
+    push({});
+    calls.length = 0;
+    const btn = host.querySelector("button")!;
+    fire(btn, "pointerdown");
+    fire(btn, "pointermove");
+    fire(btn, "pointerup");
+    expect(calls.some((c) => c.startsWith("recording.barDrag"))).toBe(false);
   });
 });

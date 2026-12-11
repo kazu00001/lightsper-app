@@ -30,6 +30,8 @@ export const recInternal = {
   frameInteract: (active: boolean) => call<boolean>("recording", "frameInteract", { active }),
   /** Bar content size in logical px (Rust fits the window to it). */
   barSize: (width: number, height: number) => call<boolean>("recording", "barSize", { width, height }),
+  /** Drag the bar by its body: Rust follows the real cursor (any monitor). */
+  barDrag: (phase: "start" | "move" | "end") => call<boolean>("recording", "barDrag", { phase }),
   /** Microphone level 0..1 for the bar's meter (0 when the video has no mic). */
   micLevel: () => call<number>("recording", "micLevel"),
 };
