@@ -1,7 +1,7 @@
-/* One cell per digit, as wide as the widest digit of the display face at
-   weight 700 ('4' ≈ 0.448 em), so a ticking readout never changes width. */
+/* Digits in the recording readouts. The display face is Schibsted Grotesk now
+   (digits ~0.65 em), which has real tabular figures: every digit takes the
+   same width, so a ticking readout never changes width. A fixed 0.45 em cell,
+   sized for the old condensed face, made neighbours overlap ("45"). */
 .ct-dg {
-  display: inline-block;
-  width: 0.45em;
-  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
