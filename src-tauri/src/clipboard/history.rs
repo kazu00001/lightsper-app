@@ -240,7 +240,7 @@ fn ingest(app: &AppHandle, p: Prepared) -> anyhow::Result<()> {
                     item.thumb = Some(thumb.to_string_lossy().to_string());
                 }
             }
-        } else if let Some(src) = thumb_from {
+        } else if let Some(src) = thumb_from.filter(|_| item.thumb.is_none()) {
             if let Some(t) = file_thumbnail(&src) {
                 let thumb = thumbs_dir(app).join(format!("{stem}.png"));
                 if std::fs::write(&thumb, t).is_ok() {
@@ -282,6 +282,10 @@ fn thumbnail_pixels_ok(w: u32, h: u32) -> bool {
 
 /// Small PNG of an image file (skips huge files: decoding them is not worth it).
 fn file_thumbnail(src: &Path) -> Option<Vec<u8>> {
+    // Videos: the same preview Explorer shows (a frame, from Windows).
+    if super::classify::is_video_path(src) {
+        return crate::platform::shell_thumbnail(src, 160)?.thumbnail_png(160).ok();
+    }
     let meta = std::fs::metadata(src).ok()?;
     if meta.len() > 40 * 1024 * 1024 {
         return None;
