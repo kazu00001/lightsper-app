@@ -2940,10 +2940,6 @@ body {
   font-weight: 600;
   letter-spacing: -0.005em;
 }
-/* Consumo: what the chosen level does, under the levels. */
-.ap-lead.ap-power-hint {
-  margin: 12px 0 0;
-}
 .ap-lead {
   max-width: 60ch;
   margin: 0 0 12px;
@@ -3564,4 +3560,79 @@ body {
 .cv-card > .cost-note {
   margin: 0;
   padding: 2px 16px 12px 55px;
+}
+
+/* Consumo: one key per level, stacked, each saying what it takes away.
+   Same key look as the option cards; the chosen one gets the accent edge. */
+.power-lead {
+  max-width: 60ch;
+  margin: 0 0 12px;
+  color: var(--text-3);
+}
+.power-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.power-card {
+  border-radius: var(--r-m);
+  border: 1px solid var(--key-border);
+  background: var(--key);
+  box-shadow: var(--key-shadow);
+  transition: border-color var(--dur) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.power-card:hover {
+  background: var(--key-hover);
+  box-shadow: var(--key-shadow-hover);
+}
+.power-card.is-on {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--key-border));
+}
+.power-card__pick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: var(--r-m);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.power-card__pick:focus-visible {
+  outline-offset: -2px;
+}
+.power-card__pick strong {
+  font-weight: 600;
+}
+.power-card.is-on .power-card__pick strong {
+  color: var(--accent-text);
+}
+.power-card__summary {
+  font-size: var(--fs-s);
+  color: var(--text-2);
+}
+.power-card__detail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+  font-size: var(--fs-s);
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.power-card__label {
+  font-weight: 600;
+  color: var(--text);
+}
+.power-card__detail ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.power-card__keeps {
+  margin-top: 4px;
+  font-size: var(--fs-s);
+  color: var(--text-3);
+  text-wrap: pretty;
 }
