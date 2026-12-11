@@ -52,7 +52,7 @@ fn icon_with_dot(color: Option<[u8; 3]>) -> Image<'static> {
                 let i = ((y * w + x) * 4) as usize;
                 if d <= radius + 1.2 && d > radius {
                     // Dark ring keeps the dot visible on any taskbar color.
-                    px[i..i + 4].copy_from_slice(&[29, 24, 20, 255]);
+                    px[i..i + 4].copy_from_slice(&[10, 10, 11, 255]);
                 } else if d <= radius {
                     px[i..i + 4].copy_from_slice(&[r, g, b, 255]);
                 }
