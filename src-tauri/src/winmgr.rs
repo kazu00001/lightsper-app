@@ -415,6 +415,38 @@ fn place_settings(w: &WebviewWindow) {
     }
 }
 
+/// Size and minimum size for a window that must fit `avail` (a work area in
+/// logical px), with a 16 px margin each side. A roomy screen keeps the
+/// design size; a small one shrinks the window, never under 480 x 360.
+fn fit_window(size: (f64, f64), min: (f64, f64), avail: (f64, f64)) -> ((f64, f64), (f64, f64)) {
+    const MARGIN: f64 = 32.0;
+    const FLOOR: (f64, f64) = (480.0, 360.0);
+    let fit = (
+        size.0.min(avail.0 - MARGIN).max(FLOOR.0),
+        size.1.min(avail.1 - MARGIN).max(FLOOR.1),
+    );
+    (fit, (min.0.min(fit.0), min.1.min(fit.1)))
+}
+
+/// On a screen smaller than the settings window (a small laptop at 125 %),
+/// the window fits the work area and is centred on it.
+fn fit_settings(w: &WebviewWindow) {
+    let o = settings_opts();
+    let (Ok(pos), Ok(now)) = (w.outer_position(), w.outer_size()) else { return };
+    let Some(m) = platform::monitor_at(pos.x + now.width as i32 / 2, pos.y + now.height as i32 / 2) else { return };
+    let avail = (m.work.w as f64 / m.scale, m.work.h as f64 / m.scale);
+    let (fit, min) = fit_window(o.size, o.min_size.unwrap_or(o.size), avail);
+    if fit == o.size {
+        return;
+    }
+    let _ = w.set_min_size(Some(tauri::LogicalSize::new(min.0, min.1)));
+    let _ = w.set_size(tauri::LogicalSize::new(fit.0, fit.1));
+    let (pw, ph) = ((fit.0 * m.scale).round() as i32, (fit.1 * m.scale).round() as i32);
+    let x = m.work.x + (m.work.w - pw).max(0) / 2;
+    let y = m.work.y + (m.work.h - ph).max(0) / 2;
+    let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
 /// Open (or focus) the settings window, optionally on a section id.
 pub fn open_settings(app: &AppHandle, section: Option<String>) {
     let mut opts = settings_opts();
@@ -432,6 +464,7 @@ pub fn open_settings(app: &AppHandle, section: Option<String>) {
             }
             if fresh {
                 place_settings(&w);
+                fit_settings(&w);
             }
             show_when_ready(&w);
         }
@@ -452,6 +485,25 @@ pub fn open_onboarding(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_keep_their_size_on_a_roomy_screen() {
+        assert_eq!(fit_window((1080.0, 720.0), (880.0, 580.0), (1920.0, 1040.0)), ((1080.0, 720.0), (880.0, 580.0)));
+    }
+
+    #[test]
+    fn settings_fit_a_small_laptop_screen() {
+        // 1366x768 at 125 %, taskbar at the bottom: 1093 x 576 logical px free.
+        let (size, min) = fit_window((1080.0, 720.0), (880.0, 580.0), (1093.0, 576.0));
+        assert_eq!(size, (1061.0, 544.0));
+        assert_eq!(min, (880.0, 544.0));
+        // Narrower still: both sides give way, never below a usable floor.
+        let (size, min) = fit_window((1080.0, 720.0), (880.0, 580.0), (700.0, 400.0));
+        assert_eq!(size, (668.0, 368.0));
+        assert_eq!(min, (668.0, 368.0));
+        let (size, _) = fit_window((1080.0, 720.0), (880.0, 580.0), (200.0, 100.0));
+        assert_eq!(size, (480.0, 360.0));
+    }
 
     #[test]
     fn opaque_windows_open_on_the_ground_of_the_colour_mode() {
