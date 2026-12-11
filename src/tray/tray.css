@@ -1,5 +1,5 @@
 /* Tray menu: fills the transparent 340 px window; height follows content.
-   Estudio: a walnut console with three keys and a list. */
+   P3: a matte black slab with three glass keys and a list. */
 
 html,
 body,
@@ -250,8 +250,8 @@ body,
 .tray-row--paused .tray-row__aside {
   color: var(--accent-text);
 }
-/* Raw amber is ~1.5:1 on the light (bright custom background) panel; the
-   dark-ink --focus is the amber tuned for that ground. */
+/* The raw accent is too faint on the light (bright custom background)
+   panel; the dark-ink --focus is the accent tuned for that ground. */
 [data-ink="dark"] .tray-row--paused .tray-row__icon,
 [data-ink="dark"] .tray-row--paused .tray-row__aside {
   color: var(--focus);
@@ -271,13 +271,311 @@ body,
   border-radius: 999px;
   background: var(--accent);
   color: var(--accent-ink);
-  box-shadow: 0 0 10px rgba(255, 181, 71, 0.4);
 }
 
 .tray__sep {
   height: 1px;
   margin: 4px 10px;
   background: var(--line);
+}
+
+/* ===== P3 (approved "tray-raycast-arc"): a matte black slab with three
+   glass keys, a graphite list in a shallow well, and the "Corriente" light
+   on the dictation key. Overrides the base rules above. ===== */
+
+.tray {
+  gap: 0;
+  padding: 10px;
+  border: 0;
+  border-radius: 22px;
+  background-color: rgb(11, 11, 12);
+  background-image: var(--bg-image, none);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.085),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.055);
+}
+.tray__head {
+  gap: 9px;
+  height: 34px;
+  margin-bottom: 8px;
+  padding: 0 8px 0 6px;
+}
+.tray__brand {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 7px;
+}
+.tray__brand strong {
+  font-family: var(--font);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.tray__brand span {
+  font-family: var(--font);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+/* The state in words; its colour says what is happening. */
+.tray__state {
+  flex: none;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 500;
+  transition: color 0.2s ease;
+}
+.tray__state:is([data-label="recording"], [data-label="paused"], [data-label="transcribing"]) {
+  color: #54e0d0;
+}
+.tray__state[data-label="video"] {
+  color: #ff8273;
+}
+
+.tray__big {
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.tray-big {
+  isolation: isolate;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 78px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 12px;
+  background:
+    radial-gradient(130% 80% at 50% 122%, rgba(255, 255, 255, 0.08), transparent 60%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.03) 52%, rgba(255, 255, 255, 0.05));
+  box-shadow:
+    inset 0 11px 12px -12px rgba(255, 255, 255, 0.22),
+    inset 0 -9px 12px -12px rgba(255, 255, 255, 0.12),
+    0 1px 0 rgba(0, 0, 0, 0.6),
+    0 12px 18px -14px #000;
+  text-align: center;
+  transition: transform 0.12s cubic-bezier(0.23, 1, 0.32, 1);
+}
+/* The lit edge of the glass: brightest where light lands and leaves. */
+.tray-big::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    140deg,
+    rgba(255, 255, 255, 0.46),
+    rgba(255, 255, 255, 0.09) 30%,
+    rgba(255, 255, 255, 0.03) 52%,
+    rgba(255, 255, 255, 0.07) 76%,
+    rgba(255, 255, 255, 0.28)
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.tray-big::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: rgba(255, 255, 255, 0.06);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+.tray-big.is-active {
+  background:
+    radial-gradient(130% 80% at 50% 122%, rgba(255, 255, 255, 0.08), transparent 60%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.03) 52%, rgba(255, 255, 255, 0.05));
+  box-shadow:
+    inset 0 11px 12px -12px rgba(255, 255, 255, 0.22),
+    inset 0 -9px 12px -12px rgba(255, 255, 255, 0.12),
+    0 1px 0 rgba(0, 0, 0, 0.6),
+    0 12px 18px -14px #000;
+  transform: none;
+}
+.tray-big.is-active::after {
+  opacity: 1;
+}
+.tray-big:active:not([aria-disabled="true"]) {
+  transform: scale(0.97);
+  box-shadow:
+    inset 0 11px 12px -12px rgba(255, 255, 255, 0.22),
+    0 1px 0 rgba(0, 0, 0, 0.6);
+}
+.tray-big__icon {
+  height: 22px;
+  filter: drop-shadow(0 0 7px color-mix(in srgb, currentColor 36%, transparent));
+}
+.tray-big__icon svg {
+  width: 22px;
+  height: 22px;
+}
+#tray-dictation .tray-big__icon {
+  color: #54e0d0;
+}
+#tray-record .tray-big__icon {
+  color: #ff8273;
+}
+#tray-record .ct-cinecam {
+  color: inherit;
+}
+#tray-capture .tray-big__icon {
+  color: #66b4ff;
+}
+.tray-big__label {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.15;
+}
+/* The glass keys name the action only; the shortcuts live in Atajos. */
+.tray-big .ct-keycaps {
+  display: none;
+}
+.tray-big--video.is-lit {
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 81, 71, 0.8),
+    0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+/* "Corriente": a conic light masked to the key's rim. --a, --al and --tl
+   are set every frame by CurrentLight. */
+.tray-big__light {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 1.5px;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: var(--al, 0);
+  background: conic-gradient(
+    from var(--a, 0deg),
+    rgba(84, 224, 208, 0.16) 0,
+    rgba(84, 224, 208, 0.16) calc(100% - var(--tl, 15%)),
+    rgb(143, 242, 230) 99.4%,
+    rgba(84, 224, 208, 0.16) 100%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+/* The list sits in a shallow well, a touch darker than the slab. */
+.tray__list {
+  gap: 0;
+  padding: 5px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.4);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.65),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.035),
+    0 1px 0 rgba(255, 255, 255, 0.045);
+}
+.tray-row {
+  gap: 10px;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.tray-row.is-active {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.095), rgba(255, 255, 255, 0.065));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+}
+.tray-row:active:not([aria-disabled="true"]) {
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: none;
+}
+/* Each entry's icon sits on a small coloured tile. */
+.tray-row__icon {
+  --t1: #a2a2ab;
+  --t2: #6c6c75;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 6px;
+  color: #fff;
+  background: linear-gradient(180deg, var(--t1), var(--t2));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 1px 2px rgba(0, 0, 0, 0.25);
+}
+:where(.tray-row.is-active) .tray-row__icon {
+  color: #fff;
+}
+.tray-row__icon svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.25;
+}
+#tray-clipboard .tray-row__icon {
+  --t1: #5ee08e;
+  --t2: #1fa957;
+}
+#tray-transcribe .tray-row__icon {
+  --t1: #cf8aff;
+  --t2: #9447e2;
+}
+#tray-delayedCapture .tray-row__icon,
+#tray-update .tray-row__icon {
+  --t1: #66d4ff;
+  --t2: #1e9fe2;
+}
+#tray-quit .tray-row__icon {
+  --t1: #ff8273;
+  --t2: #e2453a;
+}
+.tray-row--danger {
+  color: var(--text-2);
+}
+.tray-row--danger.is-active {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.095), rgba(255, 255, 255, 0.065));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  color: #ff8a82;
+}
+.tray-row--danger .tray-row__icon {
+  color: #fff;
+}
+.tray-row--update {
+  background: transparent;
+  color: var(--text);
+  font-weight: 500;
+}
+.tray-row--update .tray-row__icon,
+.tray-row--note-ok .tray-row__icon,
+.tray-row--note-error .tray-row__icon,
+.tray-row--note-info .tray-row__icon,
+.tray-row--paused .tray-row__icon {
+  color: #fff;
+}
+.tray-row--note-ok .tray-row__icon {
+  --t1: #5ee08e;
+  --t2: #1fa957;
+}
+.tray-row--note-error .tray-row__icon {
+  --t1: #ff8273;
+  --t2: #e2453a;
+}
+.tray-row--note-error {
+  color: #ff8a82;
+}
+.tray-badge {
+  border-radius: 6px;
+  background: linear-gradient(180deg, #8ff2e6, #54e0d0);
+  color: #032a26;
+  box-shadow: none;
+}
+.tray__sep {
+  margin: 4px 8px;
+  background: rgba(255, 255, 255, 0.06);
 }
 
 @media (prefers-reduced-motion: reduce) {

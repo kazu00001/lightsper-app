@@ -22,10 +22,11 @@ import { app, capture, clipboard, dictation, recording, updates } from "../share
 import { useSettings } from "../shared/bootstrap";
 import { on, onSelf, type RpcError } from "../shared/rpc";
 import type { AppStatus, UpdateState } from "../shared/types";
-import { CinemaCamera, Keycaps, Logo, Spinner, StatusPill } from "../shared/ui";
+import { CinemaCamera, Keycaps, Logo, Spinner, statusText } from "../shared/ui";
 import { popupClass, usePopupMotion } from "../shared/ui/popupMotion";
 import { useBackgroundAccess } from "../settings/background";
 import { EVENT_HOTKEYS_PAUSED, trayExtras } from "./extrasApi";
+import { CURRENT_REST, stepCurrent, type CurrentMode } from "./current";
 import { keyToNav, moveFocus } from "./menuNav";
 
 const IDLE: AppStatus = { dictation: "idle", video: false, replay: false, label: "ready" };
@@ -239,12 +240,15 @@ export function TrayMenu() {
       onPointerLeave={() => setActive(-1)}
     >
       <header className="tray__head">
-        <Logo size={30} />
+        <Logo size={22} />
         <div className="tray__brand">
           <strong>Lightsper</strong>
           <span>{version ? `v${version}` : " "}</span>
         </div>
-        <StatusPill label={status.label} />
+        {/* The state in words, coloured by what is happening; no dot. */}
+        <span className="tray__state" data-label={status.label} role="status">
+          {statusText(status.label)}
+        </span>
       </header>
 
       <div className="tray__big">
@@ -257,6 +261,7 @@ export function TrayMenu() {
           icon={transcribing ? <Spinner size={20} /> : <Mic size={20} />}
           label={dictating ? "Terminar dictado" : "Dictado"}
           accel={hk.dictation}
+          light={dictating ? "voice" : transcribing ? "busy" : "off"}
         />
         <BigButton
           {...bind("record")}
@@ -317,8 +322,9 @@ function BigButton({
   label,
   accel,
   className,
+  light,
   ...rest
-}: Bound & { lit?: boolean; busy?: boolean; tone?: "video"; icon: ReactNode; label: string; accel: string }) {
+}: Bound & { lit?: boolean; busy?: boolean; tone?: "video"; icon: ReactNode; label: string; accel: string; light?: "off" | "voice" | "busy" }) {
   return (
     <button
       type="button"
@@ -326,6 +332,9 @@ function BigButton({
       aria-busy={busy || undefined}
       className={`tray-big ${lit ? "is-lit" : ""} ${tone === "video" ? "tray-big--video" : ""} ${className}`}
     >
+      {/* "Corriente": one turquoise light that keeps circling the key while
+          you dictate, faster while it transcribes. It never restarts. */}
+      {light && <CurrentLight mode={light} />}
       <span className="tray-big__icon">{icon}</span>
       <span className="tray-big__label">{label}</span>
       {/* Absolute (sr-only), so it takes no place in the key's flex column. */}
@@ -333,6 +342,32 @@ function BigButton({
       <Keycaps accel={accel} size="s" />
     </button>
   );
+}
+
+/** The light on the dictation key; animates only while it is lit or fading. */
+function CurrentLight({ mode }: { mode: CurrentMode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const state = useRef(CURRENT_REST);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || (mode === "off" && state.current.alpha < 0.01)) return;
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    let raf = 0;
+    let last = performance.now();
+    const frame = (now: number) => {
+      const s = (state.current = stepCurrent(state.current, modeRef.current, Math.min(64, now - last)));
+      last = now;
+      el.style.setProperty("--a", `${still ? 0 : s.angle.toFixed(1)}deg`);
+      el.style.setProperty("--al", s.alpha.toFixed(3));
+      el.style.setProperty("--tl", `${(still ? 1 : s.tail) * 100}%`);
+      if (modeRef.current !== "off" || s.alpha > 0.01) raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [mode]);
+  return <span ref={ref} className="tray-big__light" data-mode={mode} aria-hidden="true" />;
 }
 
 function Row({ icon, label, aside, danger, className, ...rest }: Bound & { icon: ReactNode; label: ReactNode; aside?: ReactNode; danger?: boolean }) {
