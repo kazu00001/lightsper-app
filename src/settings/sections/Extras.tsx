@@ -11,6 +11,7 @@ import { accelKeys } from "../../shared/hotkeyFormat";
 import { Keycaps, Toggle } from "../../shared/ui";
 import type { Settings } from "../../shared/types";
 import { goToSection } from "../nav";
+import { CostNote, GROQ_COST } from "../CostNote";
 import { SectionHeader } from "../parts";
 import { Segmented } from "../Segmented";
 import { useSectionSave } from "../useSectionSave";
@@ -520,6 +521,8 @@ interface Feature {
   steps: ReactNode[];
   note?: string;
   groq?: boolean;
+  /** How much more of the Groq account the feature spends. */
+  cost?: string;
   on: boolean;
   set: (on: boolean) => void;
   options?: ReactNode;
@@ -556,6 +559,7 @@ function FeatureRow({ f, scene, noKey, open, onOpen, onToggle }: { f: Feature; s
               </span>
             ))}
           </div>
+          {f.cost && <CostNote>{f.cost}</CostNote>}
           {blocked && (
             <div className="needkey">
               {Ico.key}
@@ -684,6 +688,7 @@ export function ExtrasSection() {
           title: "Pulido con IA",
           glyph: G.spark,
           groq: true,
+          cost: GROQ_COST.polish,
           text: "Antes de pegar, saca muletillas como «eh» o «este» y las frases que empezaste dos veces.",
           facts: [{ kind: "cloud", content: "Manda el texto dictado a Groq" }],
           steps: [<>Dictá como siempre, con <Keycaps accel={h.dictation} size="s" />.</>, "Groq limpia el texto en menos de un segundo.", "Se pega la versión prolija. Si algo falla, se pega lo que dijiste, tal cual."],
@@ -701,6 +706,7 @@ export function ExtrasSection() {
           title: "Editar con la voz",
           glyph: G.edit,
           groq: true,
+          cost: GROQ_COST.voiceEdit,
           text: "Cambiá un texto que ya escribiste diciendo qué querés: «hacelo más corto», «pasalo a inglés», «más formal».",
           facts: [
             { kind: "key", content: <>Atajo <Keycaps accel={h.voiceEdit} size="s" /></> },

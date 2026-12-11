@@ -3536,3 +3536,24 @@ body {
     animation: none;
   }
 }
+
+/* A line under an option that spends more of the user's Groq account. */
+.cost-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 8px 0 0;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.cost-note svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent-text);
+}
+.cv-card > .cost-note {
+  margin: 0;
+  padding: 2px 16px 12px 55px;
+}

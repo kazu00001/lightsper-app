@@ -41,7 +41,7 @@ afterEach(() => {
   host.remove();
 });
 
-async function show(over: { replay?: object; capture?: object } = {}) {
+async function show(over: { replay?: object; capture?: object; clipboard?: object; engine?: string } = {}) {
   const settings = {
     capture: {
       copyOnRelease: true,
@@ -57,7 +57,8 @@ async function show(over: { replay?: object; capture?: object } = {}) {
     },
     replay: { enabled: false, folder: null, durationSecs: 30, audio: "both", ...over.replay },
     hotkeys: { capture: "Alt+Shift+S", record: "Alt+Shift+R", replay: "Alt+Shift+B" },
-    clipboard: { transcribeVideoVoice: false, includeTranscriptOnCopy: false },
+    clipboard: { transcribeVideoVoice: false, includeTranscriptOnCopy: false, ...over.clipboard },
+    transcription: { engine: over.engine ?? "groq" },
   };
   hook.useSectionSave.mockReturnValue({ settings, state: "saved", error: null, save, track: vi.fn() });
   const { CaptureSection } = await import("./Capture");
@@ -141,5 +142,23 @@ describe("Capturas y video: Hacia atrás", () => {
     expect(byText(keep, "30 s").getAttribute("aria-checked")).toBe("true");
     await act(async () => byText(keep, "1 min").click());
     expect(save).toHaveBeenCalledWith({ replay: { durationSecs: 60 } });
+  });
+});
+
+describe("Capturas y video: Groq cost note", () => {
+  const NOTE = "Con Groq, cada minuto de video gasta lo mismo que un minuto de dictado: los videos largos suman más.";
+  it("says video transcription spends like dictation when the engine is Groq", async () => {
+    await show({ clipboard: { transcribeVideoVoice: true } });
+    await act(async () => tabs()[1].click());
+    expect(host.querySelector(".cost-note")?.textContent).toBe(NOTE);
+  });
+
+  it("shows no cost note with the local engine or with the switch off", async () => {
+    await show({ clipboard: { transcribeVideoVoice: true }, engine: "local" });
+    await act(async () => tabs()[1].click());
+    expect(host.querySelector(".cost-note")).toBeNull();
+    await show();
+    await act(async () => tabs()[1].click());
+    expect(host.querySelector(".cost-note")).toBeNull();
   });
 });
