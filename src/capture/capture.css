@@ -468,7 +468,7 @@
   color: var(--accent-ink);
 }
 .cap-bar .cap-btn--primary::before {
-  background: rgba(255, 246, 228, 0.16);
+  background: rgba(255, 255, 255, 0.16);
 }
 .cap-bar .cap-btn--primary:active:not(:disabled) {
   box-shadow: var(--lit-shadow-pressed);

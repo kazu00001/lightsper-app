@@ -1,6 +1,6 @@
 /* Floating dictation window. Content is anchored at the bottom-center, the
    same anchor Rust uses when it resizes the window, so nothing jumps.
-   Estudio: hardware panels, keys with relief, an amber Big Shoulders timer
+   Estudio: hardware panels, keys with relief, an accent Big Shoulders timer
    and LED lamps. The window is sized to this element (padding included), so
    every shadow and glow stays within a few pixels of its element, inside the
    padding. No backdrop-filter, no animated blur: this is an overlay. */
@@ -101,7 +101,7 @@
   background: var(--panel);
   border: 1px solid var(--panel-border);
   box-shadow:
-    inset 0 1px 0 rgba(255, 236, 214, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
     0 2px 3px rgba(12, 7, 3, 0.4),
     0 4px 8px rgba(12, 7, 3, 0.3);
   opacity: 0;
@@ -269,7 +269,7 @@
   background: var(--panel);
   border: 1px solid var(--panel-border);
   box-shadow:
-    inset 0 1px 0 rgba(255, 236, 214, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
     0 2px 4px rgba(12, 7, 3, 0.35);
   white-space: nowrap;
   transition:
@@ -329,7 +329,7 @@
   letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
   color: var(--accent-text);
-  text-shadow: 0 0 10px rgba(255, 181, 71, 0.35);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--accent) 35%, transparent);
   transition:
     color var(--dur) var(--ease-out),
     text-shadow var(--dur) var(--ease-out);
@@ -383,7 +383,7 @@
   background: var(--panel);
   border: 1px solid var(--panel-border);
   box-shadow:
-    inset 0 1px 0 rgba(255, 236, 214, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
     0 2px 3px rgba(12, 7, 3, 0.4),
     0 5px 10px rgba(12, 7, 3, 0.3);
   /* Latency: compositor-only entrance, done in 160 ms. */
@@ -497,7 +497,7 @@
   box-shadow: var(--key-shadow-pressed);
   transition-duration: var(--dur-press);
 }
-/* Primary: the lit amber key. */
+/* Primary: the lit accent key. */
 .dw-chip--primary {
   background: var(--lit);
   border-color: var(--lit-border);

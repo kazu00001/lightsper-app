@@ -195,12 +195,7 @@ fn watch_settings(app: &AppHandle) {
                 hotkeys::register_all(&app);
             }
             if next.appearance.theme != prev.appearance.theme || next.appearance.mode != prev.appearance.mode {
-                let bg = winmgr::theme_bg(&app);
-                for (label, w) in app.webview_windows() {
-                    if matches!(label.as_str(), "settings" | "onboarding" | "recorder") || label.starts_with("trimmer") {
-                        let _ = w.set_background_color(Some(bg));
-                    }
-                }
+                winmgr::repaint_ground(&app);
             }
             if next.capture.search_text && !prev.capture.search_text {
                 capture::search_text_turned_on(&app);
@@ -263,6 +258,8 @@ pub fn run() {
                 }
             }
             WindowEvent::Destroyed => winmgr::forget_ready(window.label()),
+            // Windows switched between light and dark: "Como Windows" follows.
+            WindowEvent::ThemeChanged(_) => winmgr::repaint_ground(window.app_handle()),
             _ => {}
         })
         .setup(|app| {
