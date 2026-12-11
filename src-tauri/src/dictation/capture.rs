@@ -500,6 +500,11 @@ pub fn prewarm(device: Option<String>) {
 }
 
 /// Apply the "micrófono siempre listo" setting for `device`.
+/// Whether "Micrófono siempre listo" is on.
+pub fn keep_ready() -> bool {
+    KEEP_READY.load(Ordering::Relaxed)
+}
+
 pub fn set_keep_ready(on: bool, device: Option<String>) {
     let was = KEEP_READY.swap(on, Ordering::Relaxed);
     if on {

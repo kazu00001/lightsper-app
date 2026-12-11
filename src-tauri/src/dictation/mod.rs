@@ -66,7 +66,10 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
     let a = app.clone();
     std::thread::Builder::new().name("ct-mic-ready".into()).spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(3));
-        capture::keep_alive(crate::settings::get(&a).transcription.mic_device);
+        // Off by default: skip the settings copy unless the mic is kept ready.
+        if capture::keep_ready() {
+            capture::keep_alive(crate::settings::get(&a).transcription.mic_device);
+        }
     })?;
     // 48 h retention: shortly after startup, then every hour.
     let a = app.clone();
