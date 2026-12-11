@@ -46,9 +46,27 @@ describe("Apariencia: indicador de dictado", () => {
     expect(host.textContent).not.toContain("Movimiento de los papeles");
   });
 
-  it("offers only the island and the realistic 3D folder", async () => {
+  it("offers the island, the realistic 3D folder and the three light folders", async () => {
     await show("island");
-    expect(radios().map((r) => r.querySelector("b")!.textContent)).toEqual(["Isla", "Realista 3D"]);
+    expect(radios().map((r) => r.querySelector("b")!.textContent)).toEqual(["Isla", "Realista 3D", "Filo de luz", "Vidrio", "Trazo de luz"]);
+  });
+
+  it("previews and adjusts the light folders like the other folders", async () => {
+    for (const m of ["edge", "glass"]) {
+      await show(m);
+      expect(host.querySelector(`.ap-stage .ctf--${m}`)).not.toBeNull();
+      expect(host.textContent).toContain("Posición de los controles");
+      expect(host.textContent).toContain("Movimiento de los papeles");
+    }
+    await act(async () => radios()[4].click());
+    expect(save).toHaveBeenCalledWith({ appearance: { folderModel: "line" } });
+  });
+
+  it("the light stroke has no papers, so it has no papers motion", async () => {
+    await show("line");
+    expect(host.querySelector(".ap-stage .ctf--line")).not.toBeNull();
+    expect(host.textContent).toContain("Posición de los controles");
+    expect(host.textContent).not.toContain("Movimiento de los papeles");
   });
 
   it("keeps the folder settings for the folder models", async () => {

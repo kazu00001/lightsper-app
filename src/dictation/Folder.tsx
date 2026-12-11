@@ -6,6 +6,9 @@
 // runs on the compositor (CSS keyframes, no JS per frame), no filters, and
 // nothing animates in the "idle" state. The level is a CSS variable updated
 // at most 20 times per second. "pill" is the minimal model and the fallback.
+// "edge", "glass" and "line" are the light folders: a matte folder with a lit
+// lip, a tinted see-through folder that draws the voice wave on its paper,
+// and a folder drawn only as a line of light.
 
 import type { CSSProperties } from "react";
 import type { ControlsPosition, FolderModel, PapersMotion } from "../shared/types";
@@ -56,6 +59,25 @@ export function Folder({ model, color, scale, motion, state, level = 0, surface 
       </div>
     );
   }
+  if (model === "line") {
+    return (
+      <div className="ctf ctf--line" data-state={state} data-motion={motion} data-surface={surface} style={style} role="img" aria-label={label}>
+        <i className="ctf__shadow" />
+        <div className="ctf__body">
+          <svg className="ctf-line__svg" viewBox="0 0 96 84" aria-hidden>
+            <path className="ctf-line__glow" d={LINE_PATH} />
+            <path className="ctf-line__stroke" d={LINE_PATH} />
+          </svg>
+          <span className="ctf-line__lines" aria-hidden>
+            <i className="ctf-line__row" />
+            <i className="ctf-line__row" />
+            <i className="ctf-line__row" />
+          </span>
+          <Badge state={state} />
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={`ctf ctf--${model}`} data-state={state} data-motion={motion} data-surface={surface} style={style} role="img" aria-label={label}>
       <i className="ctf__shadow" />
@@ -66,17 +88,32 @@ export function Folder({ model, color, scale, motion, state, level = 0, surface 
         <div className="ctf__papers">
           <i className="ctf__paper ctf__paper--1" />
           <i className="ctf__paper ctf__paper--2" />
-          <i className="ctf__paper ctf__paper--3" />
+          <i className="ctf__paper ctf__paper--3">
+            {model === "glass" && (
+              <span className="ctf__wave" aria-hidden>
+                {WAVE.map((k, i) => (
+                  <i key={i} className="ctf__wave-bar" style={{ "--k": k } as CSSProperties} />
+                ))}
+              </span>
+            )}
+          </i>
         </div>
         <div className="ctf__front">
           <i className="ctf__shine" />
           {model === "realistic" && <i className="ctf__clasp" />}
+          {model === "edge" && <i className="ctf__lip" />}
         </div>
         <Badge state={state} />
       </div>
     </div>
   );
 }
+
+/** The light stroke's outline, in the folder's 96 x 84 box. */
+const LINE_PATH = "M4 16a6 6 0 0 1 6-6h24l7 7h45a6 6 0 0 1 6 6v51a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z";
+
+/** Resting heights of the glass folder's voice wave (0..1). */
+const WAVE = [0.4, 0.7, 1, 0.8, 0.55, 0.9, 0.6, 0.35];
 
 const LABELS: Record<FolderVisualState, string> = {
   idle: "Dictado en espera",

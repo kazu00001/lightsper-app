@@ -14,6 +14,9 @@ type A = Settings["appearance"];
 const MODELS: { id: FolderModel; name: string; short: string; hint: string; original: string }[] = [
   { id: "island", name: "Isla", short: "Arriba, al centro", hint: "Una píldora negra arriba de la pantalla. La luz turquesa del borde sigue tu voz.", original: "#54e0d0" },
   { id: "realistic", name: "Realista 3D", short: "Obsidiana y oro", hint: "Obsidiana y oro.", original: "#c9a24a" },
+  { id: "edge", name: "Filo de luz", short: "Negra con borde de luz", hint: "Negra mate. El borde de arriba se prende con tu voz.", original: "#54e0d0" },
+  { id: "glass", name: "Vidrio", short: "Con la onda de tu voz", hint: "Una carpeta translúcida. En el papel se dibuja la onda de tu voz.", original: "#54e0d0" },
+  { id: "line", name: "Trazo de luz", short: "Solo una línea de luz", hint: "La carpeta dibujada con una línea de luz. La que menos tapa.", original: "#54e0d0" },
 ];
 
 const PALETTE = ["#8e55f0", "#e0457b", "#ff7a45", "#f0b429", "#5bbf72", "#1fa2a8", "#3b82f6", "#9aa3b5", "#2a2a2e"];
@@ -50,6 +53,8 @@ export function AppearanceSection() {
 
   const model = MODELS.find((m) => m.id === a.folderModel) ?? MODELS[0];
   const island = a.folderModel === "island";
+  // The light stroke has no papers, so it has no papers motion.
+  const papers = a.folderModel !== "line";
 
   const pickBackground = async () => {
     setBgError(null);
@@ -165,17 +170,19 @@ export function AppearanceSection() {
                 ]}
               />
             </Field>
-            <Field label="Movimiento de los papeles" hint="Cómo se mueven los papeles de la carpeta con tu voz.">
-              <Segmented
-                label="Movimiento de los papeles"
-                value={a.papersMotion}
-                onChange={(papersMotion) => set({ papersMotion })}
-                options={[
-                  { value: "wave", label: "Ola" },
-                  { value: "stairs", label: "Escalera" },
-                ]}
-              />
-            </Field>
+            {papers && (
+              <Field label="Movimiento de los papeles" hint="Cómo se mueven los papeles de la carpeta con tu voz.">
+                <Segmented
+                  label="Movimiento de los papeles"
+                  value={a.papersMotion}
+                  onChange={(papersMotion) => set({ papersMotion })}
+                  options={[
+                    { value: "wave", label: "Ola" },
+                    { value: "stairs", label: "Escalera" },
+                  ]}
+                />
+              </Field>
+            )}
           </div>
         )}
       </section>
