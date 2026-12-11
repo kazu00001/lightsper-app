@@ -5,6 +5,23 @@ body {
   background: transparent;
 }
 
+/* Repaint flush (Frame.tsx): one barely-there layer over the whole window,
+   re-created when a tool turns on or off, so the next frame covers every
+   pixel WebView2 may have left white after the region change. It fades out
+   (1/255 black is invisible, also in the video). */
+.rf-flush {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.004);
+  pointer-events: none;
+  animation: rf-flush 160ms linear forwards;
+}
+@keyframes rf-flush {
+  to {
+    opacity: 0;
+  }
+}
+
 .rf-draw {
   position: fixed;
   pointer-events: none;

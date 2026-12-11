@@ -111,26 +111,48 @@ pub fn show(app: &AppHandle, monitor: &MonitorInfo, area: Rect, full_screen: boo
     super::clicks::show(app, monitor.rect);
 }
 
+/// What the frame is doing besides showing its border.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Interact {
+    Idle,
+    /// A drawing tool is on: the area takes the clicks.
+    Drawing,
+    /// A grip is being dragged: the border follows the cursor anywhere.
+    Dragging,
+}
+
 /// Clickable/visible part of the frame window, relative to the monitor it
 /// covers. `px` is device px per CSS px (monitor scale × text size).
-pub fn frame_region(area: Rect, monitor: Rect, px: f64, full_screen: bool, interactive: bool, bar: Option<Rect>) -> Region {
-    if interactive {
-        // The whole window, minus a hole over the bar: overlapping topmost
-        // windows do not reliably keep the bar on top, a hole always works.
-        return match bar {
-            Some(b) if b.w > 0 && b.h > 0 => Region::Ring {
-                outer: Rect::new(0, 0, monitor.w, monitor.h),
-                inner: Rect::new(b.x - monitor.x, b.y - monitor.y, b.w, b.h),
-            },
-            _ => Region::Full,
-        };
+pub fn frame_region(area: Rect, monitor: Rect, px: f64, full_screen: bool, mode: Interact, bar: Option<Rect>) -> Region {
+    let out = platform::web_px_with(BAND_OUT, px, 1.0);
+    let (x, y) = (area.x - monitor.x, area.y - monitor.y);
+    // Always minus a hole over the bar: overlapping topmost windows do not
+    // reliably keep the bar on top, a hole always works.
+    let hole = match bar {
+        Some(b) if b.w > 0 && b.h > 0 => Some(Rect::new(b.x - monitor.x, b.y - monitor.y, b.w, b.h)),
+        _ => None,
+    };
+    match mode {
+        Interact::Dragging => {
+            return match hole {
+                Some(inner) => Region::Ring { outer: Rect::new(0, 0, monitor.w, monitor.h), inner },
+                None => Region::Full,
+            };
+        }
+        // Only the area and its band: the rest of the window is never shown,
+        // so nothing WebView2 left unpainted there can flash white.
+        Interact::Drawing => {
+            return Region::Ring {
+                outer: Rect::new(x - out, y - out, area.w + 2 * out, area.h + 2 * out),
+                inner: hole.unwrap_or(Rect::new(0, 0, 0, 0)),
+            };
+        }
+        Interact::Idle => {}
     }
     if full_screen {
         return Region::Empty;
     }
-    let out = platform::web_px_with(BAND_OUT, px, 1.0);
     let inn = platform::web_px_with(BAND_IN, px, 1.0);
-    let (x, y) = (area.x - monitor.x, area.y - monitor.y);
     Region::Ring {
         outer: Rect::new(x - out, y - out, area.w + 2 * out, area.h + 2 * out),
         inner: Rect::new(x + inn, y + inn, area.w - 2 * inn, area.h - 2 * inn),
@@ -141,8 +163,15 @@ fn current_region() -> Region {
     match frame_info().filter(|i| i.visible) {
         Some(i) => {
             let px = i.scale * platform::text_scale();
-            let interactive = DRAW.load(Ordering::Relaxed) || DRAGGING.load(Ordering::Relaxed);
-            frame_region(i.rect, i.monitor, px, i.full_screen, interactive, *BAR_RECT.lock())
+            let mode = if DRAGGING.load(Ordering::Relaxed) {
+                Interact::Dragging
+            } else if DRAW.load(Ordering::Relaxed) {
+                Interact::Drawing
+            } else {
+                Interact::Idle
+            };
+            let bar = *BAR_RECT.lock();
+            frame_region(i.rect, i.monitor, px, i.full_screen, mode, bar)
         }
         None => Region::Empty,
     }
@@ -309,7 +338,7 @@ mod tests {
     #[test]
     fn idle_frame_is_a_ring_around_the_area_in_window_coordinates() {
         let area = Rect::new(-1820, 1110, 400, 300);
-        let r = frame_region(area, MON, 1.0, false, false, None);
+        let r = frame_region(area, MON, 1.0, false, Interact::Idle, None);
         assert_eq!(
             r,
             Region::Ring {
@@ -322,7 +351,7 @@ mod tests {
     #[test]
     fn ring_band_follows_the_web_scale() {
         let area = Rect::new(-1820, 1110, 400, 300);
-        let Region::Ring { outer, inner } = frame_region(area, MON, 1.1, false, false, None) else {
+        let Region::Ring { outer, inner } = frame_region(area, MON, 1.1, false, Interact::Idle, None) else {
             panic!("expected a ring");
         };
         assert_eq!(outer.x, 100 - 18); // ceil(16 × 1.1)
@@ -330,27 +359,48 @@ mod tests {
     }
 
     #[test]
-    fn drawing_or_dragging_takes_the_whole_window() {
+    fn dragging_takes_the_whole_window() {
+        // The border follows the cursor anywhere on the monitor.
         let area = Rect::new(-1820, 1110, 400, 300);
-        assert_eq!(frame_region(area, MON, 1.0, false, true, None), Region::Full);
-        assert_eq!(frame_region(area, MON, 1.0, true, true, None), Region::Full);
+        assert_eq!(frame_region(area, MON, 1.0, false, Interact::Dragging, None), Region::Full);
+        assert_eq!(frame_region(area, MON, 1.0, true, Interact::Dragging, None), Region::Full);
     }
 
     #[test]
-    fn drawing_leaves_a_hole_over_the_bar() {
+    fn dragging_leaves_a_hole_over_the_bar() {
         // MON starts at (-1920, 1010); the bar sits at (-1500, 1900).
         let area = Rect::new(-1820, 1110, 400, 300);
         let bar = Rect::new(-1500, 1900, 300, 50);
         assert_eq!(
-            frame_region(area, MON, 1.0, false, true, Some(bar)),
+            frame_region(area, MON, 1.0, false, Interact::Dragging, Some(bar)),
             Region::Ring { outer: Rect::new(0, 0, 1920, 1080), inner: Rect::new(420, 890, 300, 50) }
         );
-        assert_eq!(frame_region(area, MON, 1.0, true, true, Some(bar)), frame_region(area, MON, 1.0, false, true, Some(bar)));
+    }
+
+    // Drawing only happens inside the area. Showing the whole window exposed
+    // parts WebView2 never repainted after the region change: a white strip.
+    #[test]
+    fn drawing_covers_only_the_area_and_its_band() {
+        let area = Rect::new(-1820, 1110, 400, 300);
+        assert_eq!(
+            frame_region(area, MON, 1.0, false, Interact::Drawing, None),
+            Region::Ring { outer: Rect::new(100 - 16, 100 - 16, 400 + 32, 300 + 32), inner: Rect::new(0, 0, 0, 0) }
+        );
+    }
+
+    #[test]
+    fn drawing_leaves_a_hole_over_the_bar() {
+        // Full screen: the bar sits inside the area.
+        let bar = Rect::new(-1500, 1900, 300, 50);
+        assert_eq!(
+            frame_region(MON, MON, 1.0, true, Interact::Drawing, Some(bar)),
+            Region::Ring { outer: Rect::new(-16, -16, 1920 + 32, 1080 + 32), inner: Rect::new(420, 890, 300, 50) }
+        );
     }
 
     #[test]
     fn full_screen_frame_lets_every_click_through() {
-        assert_eq!(frame_region(MON, MON, 1.0, true, false, Some(Rect::new(-1500, 1900, 300, 50))), Region::Empty);
+        assert_eq!(frame_region(MON, MON, 1.0, true, Interact::Idle, Some(Rect::new(-1500, 1900, 300, 50))), Region::Empty);
     }
 
     // v0.5.4 froze the app: the bar's resize held BAR_RECT while it stored

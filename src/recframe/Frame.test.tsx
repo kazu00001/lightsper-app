@@ -107,4 +107,25 @@ describe("Frame look", () => {
     frame({ drawMode: true });
     expect(host.querySelector(".rf-frame")!.classList.contains("is-drawing")).toBe(true);
   });
+
+  it("hides the move tab and the grips while drawing, they do nothing then", () => {
+    frame({ drawMode: true });
+    expect(host.querySelector(".rf-move")).toBeNull();
+    expect(host.querySelectorAll(".rf-grip")).toHaveLength(0);
+    frame({ drawMode: false });
+    expect(host.querySelector(".rf-move")).not.toBeNull();
+    expect(host.querySelectorAll(".rf-grip")).toHaveLength(8);
+  });
+
+  it("repaints the whole window when a tool turns on or off", () => {
+    // A region change leaves WebView2 white until the page paints a new
+    // frame; a fresh full-window layer makes that frame cover everything.
+    frame({ drawMode: true });
+    const on = host.querySelector(".rf-flush");
+    expect(on).not.toBeNull();
+    frame({ drawMode: false });
+    const off = host.querySelector(".rf-flush");
+    expect(off).not.toBeNull();
+    expect(off).not.toBe(on);
+  });
 });
