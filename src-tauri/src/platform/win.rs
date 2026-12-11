@@ -673,12 +673,25 @@ fn put_to_rest<R: Runtime>(w: &WebviewWindow<R>, ticket: u64) {
             return;
         }
         if crate::power::closes_when_hidden(crate::power::level(), &label) {
-            // Freed for good; it is built again on its next use.
-            rest_book(|b| b.shown(&label));
+            // Freed for good; it is built again on its next use. Checked again
+            // in the same UI-thread step as the close, so a show that came in
+            // between wins and nothing on screen is ever closed.
             use tauri::Manager as _;
             let w = close.clone();
             let _ = close.app_handle().run_on_main_thread(move || {
-                let _ = w.destroy();
+                let hwnd = hwnd_of(&w);
+                if !rest_book(|b| b.still_due(&label, ticket)) {
+                    return;
+                }
+                let on_screen = hwnd != 0 && IsWindowVisible(h(hwnd)).as_bool();
+                let recording = crate::recording::running();
+                if on_screen || !crate::power::may_close_now(crate::power::level(), &label, recording) {
+                    rest_book(|b| b.skipped(&label, ticket));
+                    return;
+                }
+                if rest_book(|b| b.close(&label, ticket)) {
+                    let _ = w.destroy();
+                }
             });
             return;
         }

@@ -47,6 +47,16 @@ impl RestBook {
         self.0.get(label).is_some_and(|p| p.turn == ticket && p.resting)
     }
 
+    /// "Ultra ahorro" is about to close the window of `ticket`. True, once,
+    /// when no show came since the timer; the page then starts over.
+    pub fn close(&mut self, label: &str, ticket: u64) -> bool {
+        if !self.still_due(label, ticket) {
+            return false;
+        }
+        self.0.remove(label);
+        true
+    }
+
     /// The hide that armed `ticket` is still the latest and its page is not
     /// resting: the timer may keep waiting (a page that is still loading).
     pub fn current(&self, label: &str, ticket: u64) -> bool {
@@ -73,6 +83,20 @@ impl RestBook {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_due_close_happens_once_and_a_show_first_cancels_it() {
+        let mut b = RestBook::default();
+        let t = b.hidden("toast");
+        assert!(b.due("toast", t));
+        assert!(b.close("toast", t));
+        assert!(!b.close("toast", t), "only once");
+
+        let t = b.hidden("recbar");
+        assert!(b.due("recbar", t));
+        b.shown("recbar");
+        assert!(!b.close("recbar", t), "a show between the timer and the close wins");
+    }
 
     #[test]
     fn a_page_hidden_long_enough_rests_once() {
