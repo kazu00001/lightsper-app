@@ -5,6 +5,7 @@ import type { DeepPartial, Settings } from "../../shared/types";
 import { Button, ConfirmButton, Field, Group, Select, Slider, TextField, Toggle, formatBytes } from "../../shared/ui";
 import { ColorField, Notice, SectionHeader, themeHex, useEvent } from "../parts";
 import { pruneWarning } from "../prune";
+import { ShortcutChip } from "../ShortcutChip";
 import { errorText, useSectionSave } from "../useSectionSave";
 
 type CB = Settings["clipboard"];
@@ -84,9 +85,12 @@ export function ClipboardSection() {
         id="clipboard"
         save={sv}
         aside={
-          <Button size="s" icon={<ClipboardList size={14} />} onClick={run(() => clipboard.togglePanel())}>
-            Abrir el panel
-          </Button>
+          <>
+            <ShortcutChip label="Panel" accel={sv.settings.hotkeys.clipboard} />
+            <Button size="s" icon={<ClipboardList size={14} />} onClick={run(() => clipboard.togglePanel())}>
+              Abrir el panel
+            </Button>
+          </>
         }
       />
       <p className="sec-intro">

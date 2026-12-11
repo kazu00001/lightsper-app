@@ -15,8 +15,8 @@ Branch: `feat/epic-improvements`. Delivery: `ask-on-risk`. Tests: `npx vitest ru
 
 - [x] T1 (S1, S2, S5) Settings look and the Riel de luz sidebar. Route: inline. Commit: see L4.
 - [x] T2 (S3, S5) Funciones opcionales rows, chips, switch light and "Cómo se usa". Route: inline. Commit: see L4.
-- [ ] T3 (S4) Clear hints in every section, with the real shortcut as keys. Route: inline.
-- [ ] T4 (S1-S5) Full checks and a look in the browser preview. Route: inline.
+- [x] T3 (S4) Clear hints in every section, with the real shortcut as keys. Route: inline. Commit: see L5.
+- [x] T4 (S1-S5) Full checks and a look in the browser preview. Route: inline. See L4, L5.
 
 ## Log
 
@@ -24,3 +24,4 @@ Branch: `feat/epic-improvements`. Delivery: `ask-on-risk`. Tests: `npx vitest ru
 - L2 (2026-12-10) User, earlier in the redesign track: "las explicaciones deben ser mas claras, que atajo? donde esta? todo eso debe ser claro, en todas las opciones de la app, sobre todo en funciones que no sabes como funcionan".
 - L3 Route: inline for every task (no writer reason: one person-sized change per task; agent policy is one agent at most).
 - L4 (2026-12-10) T1+T2 in one commit (the sidebar and the row styles share settings.css). RED seen for sections.test.ts, nav.test.ts, Extras.test.ts and ExtrasSection.test.tsx before the code. Checks: typecheck 0; vitest 74 files / 491 passed. Browser preview: rows, switch, "Cómo se usa" demos, no-key notice (`&key=0`) and Capturas y video checked by screenshot. Deviation from the mockup: a feature's options show under its row while it is on (not hidden in the expander), so they are easy to find.
+- L5 (2026-12-10) T3: every section's hints read; the ones that did not say which shortcut or where now do. Transcripción, Capturas y video and Portapapeles show their shortcut with the user's keys at the top (a chip that leads to Atajos); in Atajos, "Grabación hacia atrás" and "Editar con la voz" link to the section that turns them on; the replay hint shows its keys; Apariencia says the controls and papers belong to the dictation folder. RED seen for ShortcutChip.test.tsx and HotkeysVoiceEdit.test.tsx. Checks: typecheck 0; vitest 75 files / 495 passed; preview checked (chips, link navigation). Left for the user (L24 of epic-improvements): "Dictar y enviar" and "Mantener apretado para hablar" work but have no switch; Atajos still says "Se activa en Funciones opcionales" for Dictar y enviar, shown only while it is on.

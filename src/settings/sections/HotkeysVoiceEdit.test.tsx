@@ -9,6 +9,8 @@ const hook = vi.hoisted(() => ({ useSectionSave: vi.fn() }));
 const api = vi.hoisted(() => ({ hotkeys: { status: vi.fn() }, settingsApi: { defaults: vi.fn() } }));
 vi.mock("../useSectionSave", () => hook);
 vi.mock("../../shared/api", () => api);
+const nav = vi.hoisted(() => ({ goToSection: vi.fn() }));
+vi.mock("../nav", () => nav);
 vi.mock("../parts", () => ({ Notice: () => null, SectionHeader: () => null, isBusy: () => false, useAppStatus: () => null }));
 vi.mock("../HotkeyField", () => ({
   HotkeyField: (p: { action: string; value: string; defaultAccel?: string }) => (
@@ -70,5 +72,15 @@ describe("HotkeysSection, the voice edit hotkey", () => {
     expect(field()?.dataset.default).toBe("Alt+Shift+KeyM");
     expect(host.textContent ?? "").toContain("Editar con la voz");
     expect(host.textContent ?? "").toContain("Se activa en Funciones opcionales.");
+    const link = Array.from(host.querySelectorAll<HTMLButtonElement>(".section-link")).find((b) => b.textContent === "Funciones opcionales")!;
+    await act(async () => link.click());
+    expect(nav.goToSection).toHaveBeenCalledWith("extras");
+  });
+
+  it("leads from the replay hotkey to Capturas y video, where the replay is turned on", async () => {
+    await show(false);
+    const link = Array.from(host.querySelectorAll<HTMLButtonElement>(".section-link")).find((b) => b.textContent === "Capturas y video")!;
+    await act(async () => link.click());
+    expect(nav.goToSection).toHaveBeenCalledWith("capture");
   });
 });

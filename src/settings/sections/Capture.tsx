@@ -3,8 +3,9 @@ import { Download, FolderOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { app, recording } from "../../shared/api";
 import type { AudioSource, DeepPartial, Settings, ToolStatus } from "../../shared/types";
-import { Button, Field, Group, Segmented, Slider, Toggle } from "../../shared/ui";
+import { Button, Field, Group, Keycaps, Segmented, Slider, Toggle } from "../../shared/ui";
 import { ColorField, DeviceSelect, Notice, ProgressBar, SectionHeader, useEvent } from "../parts";
+import { ShortcutChip } from "../ShortcutChip";
 import { errorText, useSectionSave, type SectionSave } from "../useSectionSave";
 
 type C = Settings["capture"];
@@ -35,7 +36,16 @@ export function CaptureSection() {
 
   return (
     <>
-      <SectionHeader id="capture" save={sv} />
+      <SectionHeader
+        id="capture"
+        save={sv}
+        aside={
+          <>
+            <ShortcutChip label="Capturar" accel={sv.settings.hotkeys.capture} />
+            <ShortcutChip label="Grabar" accel={sv.settings.hotkeys.record} />
+          </>
+        }
+      />
 
       <Group title="Captura de pantalla">
         <Field label="Copiar sin abrir el editor" hint="Al soltar el recuadro, la imagen se copia directo para pegarla. Apagado, se abre el editor para marcar o recortar antes.">
@@ -215,7 +225,14 @@ function Replay({ sv }: { sv: SectionSave }) {
 
   return (
     <Group title="Grabación hacia atrás">
-      <Field label="Activar" hint="Como la repetición de los juegos: la pantalla principal se graba todo el tiempo en segundo plano y, con su atajo (en Atajos), guardás lo que acaba de pasar y se abre el recortador. No guarda nada hasta que apretás el atajo.">
+      <Field
+        label="Activar"
+        hint={
+          <>
+            Como la repetición de los juegos: la pantalla principal se graba todo el tiempo en segundo plano y, con <Keycaps accel={sv.settings.hotkeys.replay} size="s" />, guardás lo que acaba de pasar y se abre el recortador. No guarda nada hasta que apretás el atajo.
+          </>
+        }
+      >
         <Toggle label="Activar la grabación hacia atrás" checked={r.enabled} onChange={(enabled) => set({ enabled })} />
       </Field>
       {r.enabled && state && (

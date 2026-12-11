@@ -4,6 +4,7 @@ import type { HotkeyAction, Settings } from "../../shared/types";
 import { Field, Group, Toggle } from "../../shared/ui";
 import { HotkeyField } from "../HotkeyField";
 import { Notice, SectionHeader, isBusy, useAppStatus } from "../parts";
+import { SectionLink } from "../ShortcutChip";
 import { useSectionSave } from "../useSectionSave";
 
 export const HOTKEY_ROWS: { action: HotkeyAction; label: string; hint: string }[] = [
@@ -65,7 +66,14 @@ export function HotkeysSection() {
             <HotkeyField action={r.action} label={r.label} value={hk[r.action]} defaultAccel={defaults?.[r.action]} locked={locked} track={sv.track} />
           </Field>
         ))}
-        <Field label="Grabación hacia atrás" hint="Guarda lo que acaba de pasar. Se configura en Capturas y video.">
+        <Field
+          label="Grabación hacia atrás"
+          hint={
+            <>
+              Guarda lo que acaba de pasar. Se activa en <SectionLink to="capture">Capturas y video</SectionLink>.
+            </>
+          }
+        >
           <HotkeyField action="replay" label="Grabación hacia atrás" value={hk.replay} defaultAccel={defaults?.replay} locked={locked} track={sv.track} />
         </Field>
         {sv.settings.transcription.dictateAndSend && (
@@ -74,7 +82,14 @@ export function HotkeysSection() {
           </Field>
         )}
         {sv.settings.transcription.voiceEdit && (
-          <Field label="Editar con la voz" hint="Reemplaza el texto seleccionado según lo que le dictes. Se activa en Funciones opcionales.">
+          <Field
+            label="Editar con la voz"
+            hint={
+              <>
+                Reemplaza el texto seleccionado según lo que le dictes. Se activa en <SectionLink to="extras">Funciones opcionales</SectionLink>.
+              </>
+            }
+          >
             <HotkeyField action="voiceEdit" label="Editar con la voz" value={hk.voiceEdit} defaultAccel={defaults?.voiceEdit} locked={locked} track={sv.track} />
           </Field>
         )}
