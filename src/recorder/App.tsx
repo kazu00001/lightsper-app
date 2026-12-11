@@ -200,9 +200,13 @@ function RecordTab({ st, receivedAt, level, onRecordingStart }: { st: DictationS
           <Button size="l" icon={<Save size={16} />} onClick={() => void stop(false)}>
             Guardar sin transcribir
           </Button>
-          <Button variant="ghost" size="l" icon={<X size={16} />} onClick={() => void dictation.cancel()}>
-            Descartar
-          </Button>
+          <ConfirmButton
+            size="l"
+            icon={<X size={16} />}
+            label="Descartar"
+            confirmLabel="Sí, descartar"
+            onConfirm={() => orTell(dictation.cancel(), "No se pudo descartar la grabación.")}
+          />
         </div>
       </section>
     );
@@ -373,7 +377,12 @@ function PendingTab({ refreshKey }: { refreshKey: number }) {
   };
 
   const remove = async (id: string) => {
-    await dictation.deletePending(id).catch(() => {});
+    try {
+      await dictation.deletePending(id);
+    } catch {
+      setErrors((m) => ({ ...m, [id]: "No se pudo eliminar este audio. Probá de nuevo." }));
+      return;
+    }
     setLeaving((s) => new Set(s).add(id));
     leaveTimers.current.push(
       window.setTimeout(() => {

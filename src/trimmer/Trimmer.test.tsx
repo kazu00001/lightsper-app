@@ -98,6 +98,18 @@ describe("Copiar como GIF (optional)", () => {
     expect(ok.textContent).toContain("GIF copiado para pegar");
     expect(ok.querySelector(".tr__ok-text")!.getAttribute("title")).toBe("C:\\v\\clip.gif");
   });
+
+  it("says so when the folder cannot be shown", async () => {
+    opts.gif = true;
+    await render();
+    const gif = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Copiar como GIF"))!;
+    await act(async () => gif.click());
+    rpc.call.mockImplementationOnce(() => Promise.reject(new Error("gone")) as never);
+    const reveal = host.querySelector<HTMLButtonElement>(".tr__ok button[aria-label='Mostrar en la carpeta']")!;
+    await act(async () => reveal.click());
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(rpc.call).toHaveBeenCalledWith("app", "toast", { text: "No se pudo abrir la carpeta.", kind: "error" });
+  });
 });
 
 describe("Keyboard shortcuts", () => {

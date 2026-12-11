@@ -5,8 +5,24 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
-  dictation: { historyUpdate: vi.fn(() => Promise.resolve(true)), historyDelete: vi.fn(() => Promise.resolve(true)) },
+  dictation: {
+    historyUpdate: vi.fn(() => Promise.resolve(true)),
+    historyDelete: vi.fn(() => Promise.resolve(true)),
+    history: vi.fn(() =>
+      Promise.resolve({
+        total: 3,
+        items: ["a", "b", "c"].map((id) => ({ id, text: "texto " + id, createdAt: 0, durationMs: 1000, engine: "groq", sessionId: null })),
+      }),
+    ),
+  },
+  app: { toast: vi.fn(() => Promise.resolve(true)) },
+  media: {},
 }));
+const hook = vi.hoisted(() => ({ useSectionSave: vi.fn(), errorText: (_e: unknown, m: string) => m }));
+vi.mock("../useSectionSave", () => hook);
+vi.mock("../../shared/rpc", () => ({ on: () => () => {} }));
+vi.mock("../PendingVideos", () => ({ PendingVideos: () => null }));
+vi.mock("../parts", async (actual) => ({ ...(await actual<typeof import("../parts")>()), SectionHeader: () => null }));
 vi.mock("../../shared/api", () => api);
 
 let root: Root;
@@ -16,6 +32,7 @@ const item = { id: "t1", text: "hola", createdAt: 0, durationMs: 1000, engine: "
 beforeEach(() => {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   api.dictation.historyUpdate.mockClear();
+  api.app.toast.mockClear();
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -53,5 +70,34 @@ describe("TranscriptEditor", () => {
     await act(async () => root.render(<TranscriptEditor item={item} track={track} onClose={() => {}} onSaved={() => {}} onDeleted={() => {}} />));
     await act(async () => root.render(<></>));
     expect(api.dictation.historyUpdate).not.toHaveBeenCalled();
+  });
+
+  it("says so when the text kept on close could not be saved", async () => {
+    const { TranscriptEditor } = await import("./History");
+    const track = <T,>(p: Promise<T>) => p.catch(() => undefined) as Promise<T | undefined>;
+    api.dictation.historyUpdate.mockImplementationOnce(() => Promise.reject(new Error("disk")));
+    await act(async () => root.render(<TranscriptEditor item={item} track={track} onClose={() => {}} onSaved={() => {}} onDeleted={() => {}} />));
+    await type("hola mundo");
+    await act(async () => root.render(<></>));
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(api.app.toast).toHaveBeenCalledWith("No se pudieron guardar los cambios de la transcripción.", "error");
+  });
+});
+
+describe("Historial › Transcripciones", () => {
+  it("puts focus on the next transcript after one is deleted", async () => {
+    const settings = { transcription: { transcriptRetention: "48h" }, capture: { searchText: false } };
+    const track = <T,>(p: Promise<T>) => p as Promise<T | undefined>;
+    hook.useSectionSave.mockReturnValue({ settings, state: "saved", error: null, save: vi.fn(), track });
+    const { HistorySection } = await import("./History");
+    await act(async () => root.render(<HistorySection />));
+    await act(async () => new Promise((r) => setTimeout(r, 10)));
+    const row = host.querySelector<HTMLButtonElement>(".transcript-row[data-id='b']")!;
+    await act(async () => row.click());
+    const del = () => [...host.querySelectorAll<HTMLButtonElement>(".transcript-editor button")].find((b) => b.textContent === "Borrar" || b.textContent === "¿Borrar la transcripción?")!;
+    await act(async () => del().click());
+    await act(async () => del().click());
+    expect(host.querySelector(".transcript-row[data-id='b']")).toBeNull();
+    expect((document.activeElement as HTMLElement | null)?.dataset.id).toBe("c");
   });
 });

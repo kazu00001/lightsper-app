@@ -1081,7 +1081,7 @@ pub fn voice_edit(app: &AppHandle) {
         Some(Cmd::Stop) => {
             stop(app, true);
         }
-        _ => crate::toast::show(app, "Todavía estoy transcribiendo.", crate::toast::Kind::Info),
+        _ => crate::toast::show(app, "Todavía se está transcribiendo el dictado anterior.", crate::toast::Kind::Info),
     }
 }
 
@@ -1175,7 +1175,7 @@ fn toggle_as(app: &AppHandle, send: bool) -> Option<u64> {
         }
         _ => {
             // Transcribing: the folder shows it; say why the key did nothing.
-            crate::toast::show(app, "Todavía estoy transcribiendo.", crate::toast::Kind::Info);
+            crate::toast::show(app, "Todavía se está transcribiendo el dictado anterior.", crate::toast::Kind::Info);
         }
     }
     None

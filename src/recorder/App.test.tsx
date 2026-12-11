@@ -7,15 +7,17 @@ import type { DictationState } from "../shared/types";
 
 const status = vi.hoisted(() => ({ state: null as DictationState | null }));
 const drop = vi.hoisted(() => ({ handler: null as ((e: { payload: unknown }) => void) | null }));
-const pending = vi.hoisted(() => ({ list: [] as { sessionId: string; createdAt: number; durationMs: number; error: string | null }[], deleted: [] as string[] }));
+const pending = vi.hoisted(() => ({ list: [] as { sessionId: string; createdAt: number; durationMs: number; error: string | null }[], deleted: [] as string[], failDelete: false, calls: [] as string[] }));
 
 vi.mock("../shared/rpc", () => ({
   RpcError: class extends Error {},
-  call: vi.fn((_module: string, method: string, args?: unknown) => {
+  call: vi.fn((module: string, method: string, args?: unknown) => {
+    pending.calls.push(`${module}.${method}`);
     if (method === "recorderStatus") return Promise.resolve({ active: !!status.state, state: status.state });
     if (method === "recorderTab") return Promise.resolve(null);
     if (method === "pendingList") return Promise.resolve(pending.list);
     if (method === "deletePending") {
+      if (pending.failDelete) return Promise.reject(new Error("locked"));
       pending.deleted.push((args as { sessionId: string }).sessionId);
       return Promise.resolve(true);
     }
@@ -46,6 +48,8 @@ beforeEach(() => {
   status.state = null;
   pending.list = [];
   pending.deleted = [];
+  pending.failDelete = false;
+  pending.calls = [];
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -120,5 +124,37 @@ describe("Recorder pending tab", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("Recorder discard", () => {
+  it("asks once more before throwing a recording away", async () => {
+    status.state = { phase: "recording", elapsedMs: 42_000, muted: false, text: null, error: null, sessionId: "s" };
+    await render();
+    const discard = () => [...host.querySelectorAll<HTMLButtonElement>(".rec-live__actions button")].at(-1)!;
+    expect(discard().textContent).toBe("Descartar");
+    await act(async () => discard().click());
+    expect(pending.calls).not.toContain("dictation.cancel");
+    expect(discard().textContent).toBe("Sí, descartar");
+    await act(async () => discard().click());
+    expect(pending.calls).toContain("dictation.cancel");
+  });
+});
+
+describe("Recorder pending delete failure", () => {
+  it("keeps the audio and says so when it could not be deleted", async () => {
+    pending.list = [{ sessionId: "a", createdAt: Date.now(), durationMs: 4_000, error: null }];
+    pending.failDelete = true;
+    await render();
+    const tab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === "Pendientes")!;
+    await act(async () => tab.click());
+    const del = () => [...host.querySelectorAll<HTMLButtonElement>(".rec-item button")].find((b) => b.textContent === "Eliminar" || b.textContent === "¿Seguro?")!;
+    await act(async () => del().click());
+    await act(async () => del().click());
+    await act(async () => new Promise((r) => setTimeout(r, 200)));
+    const items = host.querySelectorAll(".rec-item");
+    expect(items).toHaveLength(1);
+    expect(items[0].classList.contains("is-leaving")).toBe(false);
+    expect(items[0].querySelector(".rec-notice--error")!.textContent).toBe("No se pudo eliminar este audio. Probá de nuevo.");
   });
 });

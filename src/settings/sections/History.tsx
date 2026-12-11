@@ -1,6 +1,6 @@
 import { Clock, MessageSquareText, Search, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { dictation } from "../../shared/api";
+import { app, dictation } from "../../shared/api";
 import { retentionEmptyHint, retentionNotice, type TranscriptRetention } from "../../dictation/logic";
 import type { DictationState, TranscriptItem } from "../../shared/types";
 import { Button, ConfirmButton, Group, IconButton, Segmented, Spinner, TextField, formatDuration, formatWhen } from "../../shared/ui";
@@ -192,6 +192,9 @@ function Transcripts({ track, retention }: { track: <T>(p: Promise<T>) => Promis
                   }}
                   onSaved={(text) => patch(t.id, (x) => ({ ...x, text }))}
                   onDeleted={() => {
+                    // Focus moves to the next transcript (or the one before), not to the page.
+                    const at = items.findIndex((x) => x.id === t.id);
+                    refocus.current = (items[at + 1] ?? items[at - 1])?.id ?? null;
                     patch(t.id, () => null);
                     setTotal((n) => Math.max(0, n - 1));
                     setOpen(null);
@@ -242,6 +245,7 @@ export function TranscriptEditor({
       onSaved(value);
       setError(null);
     } else setError("No se pudieron guardar los cambios. Probá de nuevo.");
+    return !!ok;
   };
   // Closing (or opening another transcript) keeps what was typed, like every
   // other setting here. Refs: the cleanup must see the latest values.
@@ -251,7 +255,11 @@ export function TranscriptEditor({
   useEffect(
     () => () => {
       const l = latest.current;
-      if (!deleted.current && l.text !== l.item.text) void l.save(l.text);
+      // The editor is gone by now, so a failure is told with a toast.
+      if (!deleted.current && l.text !== l.item.text)
+        void l.save(l.text).then((ok) => {
+          if (!ok) void app.toast("No se pudieron guardar los cambios de la transcripción.", "error").catch(() => {});
+        });
     },
     [],
   );
