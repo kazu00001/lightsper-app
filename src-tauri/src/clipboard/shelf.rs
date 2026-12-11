@@ -28,9 +28,46 @@ fn opts() -> WinOpts {
     o.always_on_top = true;
     o.skip_taskbar = true;
     o.tool_window = true;
-    // Keep Tauri's file-drop handler: dropped files arrive with their paths.
-    o.file_drop = true;
+    // No Tauri file-drop handler: it refuses any drag without file paths
+    // (text, links, browser images). The page takes every drop and posts
+    // dropped files here with their paths (`on_dropped_files`).
+    o.file_drop = false;
     o
+}
+
+/// Message the shelf page posts with dropped files (src/shelf/drop.ts).
+const DROP_MESSAGE: &str = "lightsper:shelf-drop";
+
+fn is_drop_message(m: &str) -> bool {
+    m == DROP_MESSAGE
+}
+
+/// Is `p` inside the temp folder? Browsers hand a dragged image or video
+/// over as a temp file they delete later; the shelf keeps its own copy.
+fn needs_own_copy(p: &Path, temp: &Path) -> bool {
+    let norm = |p: &Path| p.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_lowercase();
+    let (p, t) = (norm(p), norm(temp));
+    p.len() > t.len() && p.starts_with(&t) && p.as_bytes()[t.len()] == b'/'
+}
+
+/// A copy of a temp file in the shelf folder; the original path if that fails.
+fn keep_copy(app: &AppHandle, p: &Path) -> PathBuf {
+    let dir = paths::clipboard_dir(app).join("shelf");
+    let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Archivo".into());
+    let ext = p.extension().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let name = if ext.is_empty() {
+        stem
+    } else {
+        unique_name(&stem, &ext, |n| dir.join(n).exists())
+    };
+    let dest = dir.join(name);
+    match std::fs::create_dir_all(&dir).and_then(|_| std::fs::copy(p, &dest)) {
+        Ok(_) => dest,
+        Err(e) => {
+            log::warn!("shelf: could not keep a copy of a dropped temp file: {e}");
+            p.to_path_buf()
+        }
+    }
 }
 
 pub fn open(app: &AppHandle) {
@@ -44,6 +81,13 @@ pub fn open(app: &AppHandle) {
         }
     };
     if fresh {
+        let a = app.clone();
+        platform::on_dropped_files(&w, is_drop_message, move |list| {
+            if let Err(e) = add_paths(&a, &list) {
+                log::warn!("shelf drop: {}", e.message);
+                toast::error(&a, &e.message);
+            }
+        });
         // First open: dock to the right edge of the monitor under the cursor.
         if let Some(m) = platform::monitor_under_cursor() {
             let (pw, ph) = (platform::web_px(W, m.scale), platform::web_px(H, m.scale));
@@ -77,11 +121,16 @@ pub fn add_paths(app: &AppHandle, list: &[String]) -> AppResult<bool> {
     let mut images: Vec<(String, PathBuf)> = Vec::new();
     {
         let conn = db::conn(app);
+        let temp = std::env::temp_dir();
         for (i, s) in list.iter().enumerate() {
-            let p = PathBuf::from(s);
+            let mut p = PathBuf::from(s);
             if !p.exists() {
                 continue;
             }
+            if p.is_file() && needs_own_copy(&p, &temp) {
+                p = keep_copy(app, &p);
+            }
+            let s = &p.to_string_lossy().to_string();
             let kind = if p.is_file() && classify::is_image_path(&p) {
                 "image"
             } else {
@@ -1151,5 +1200,28 @@ mod thumb_tests {
         let left = std::fs::read_dir(&thumbs).map(|r| r.count()).unwrap_or(0);
         assert_eq!(left, 0, "no file may be left");
         let _ = std::fs::remove_dir_all(&scratch);
+    }
+}
+
+#[cfg(test)]
+mod drop_tests {
+    use super::*;
+
+    // A browser hands a dragged image over as a file in its temp folder,
+    // which it deletes later: the shelf keeps its own copy of those.
+    #[test]
+    fn only_files_in_the_temp_folder_are_copied() {
+        let temp = Path::new("C:/Users/u/AppData/Local/Temp");
+        assert!(needs_own_copy(Path::new("C:/Users/u/AppData/Local/Temp/chrome_drag1/foto.png"), temp));
+        assert!(needs_own_copy(Path::new("c:/users/U/appdata/local/temp/x.mp4"), temp));
+        assert!(!needs_own_copy(Path::new("C:/Users/u/Videos/clip.mp4"), temp));
+        assert!(!needs_own_copy(Path::new("C:/Users/u/AppData/Local/Temporal/x.png"), temp));
+    }
+
+    #[test]
+    fn only_the_shelf_drop_message_is_taken() {
+        assert!(is_drop_message("lightsper:shelf-drop"));
+        assert!(!is_drop_message("{\"cmd\":\"x\"}"));
+        assert!(!is_drop_message(""));
     }
 }

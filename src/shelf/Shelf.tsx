@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type PointerEvent } from "react";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { app as appApi, clipboard } from "../shared/api";
 import { on, ctUrl } from "../shared/rpc";
 import type { ShelfItem } from "../shared/types";
@@ -7,6 +6,7 @@ import { ConfirmButton, IconButton } from "../shared/ui";
 import { clipInternal, EV_SHELF_CHANGED } from "../clipboard/api";
 import { IconClose, IconCopy, IconFile, IconImage, IconPaste, IconShelf, IconText, IconTrash } from "../clipboard/icons";
 import { markLoaded, markLoading } from "../clipboard/thumb";
+import { dropPlan, postFiles } from "./drop";
 import { flipShifts, measureTops } from "./flip";
 import "./shelf.css";
 
@@ -158,27 +158,29 @@ export function Shelf() {
     return on(EV_SHELF_CHANGED, reload);
   }, [reload]);
 
-  // Files dropped from Explorer or the clipboard panel arrive with their paths.
-  useEffect(() => {
-    let un: (() => void) | null = null;
-    let dead = false;
-    getCurrentWebview()
-      .onDragDropEvent((e) => {
-        const p = e.payload;
-        if (p.type === "enter" || p.type === "over") setOver(true);
-        else if (p.type === "leave") setOver(false);
-        else if (p.type === "drop") {
-          setOver(false);
-          if (p.paths.length) clipboard.shelfAddPaths(p.paths).catch((err) => flashError(errorText(err)));
-        }
-      })
-      .then((u) => (dead ? u() : (un = u)))
-      .catch(() => {});
-    return () => {
-      dead = true;
-      un?.();
-    };
-  }, [flashError]);
+  // Any drag is welcome: the window has no Tauri drop handler (it refused
+  // everything but files with paths), so the page takes the drop itself.
+  // Files go to the app with their paths; links and text are kept as text.
+  const onDragOver = (e: DragEvent) => {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    setOver(true);
+  };
+  const onDragLeave = (e: DragEvent) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+  };
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setOver(false);
+    const dt = e.dataTransfer;
+    const plan = dt ? dropPlan(dt) : null;
+    if (!plan) return;
+    if (plan.kind === "text") {
+      clipboard.shelfAddText(plan.text).catch((err) => flashError(errorText(err)));
+    } else if (!postFiles(dt.files)) {
+      flashError("No se pudieron recibir esos archivos. Probá con Ctrl+V.");
+    }
+  };
 
   const paste = useCallback(() => {
     clipInternal.shelfPaste().catch((e) => flashError(errorText(e)));
@@ -202,7 +204,7 @@ export function Shelf() {
   const count = items?.length ?? 0;
 
   return (
-    <div className={`sh ${over ? "is-over" : ""}`}>
+    <div className={`sh ${over ? "is-over" : ""}`} onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <header className="sh-head" data-tauri-drag-region>
         <span className="sh-title" data-tauri-drag-region>
           <IconShelf />
@@ -222,8 +224,8 @@ export function Shelf() {
           <span className="sh-drop">
             <IconShelf />
           </span>
-          <strong>Soltá archivos acá</strong>
-          <span>Quedan a mano para arrastrarlos después a otra app. También podés pegar con Ctrl+V.</span>
+          <strong>Soltá lo que quieras acá</strong>
+          <span>Archivos, imágenes, links o texto, vengan de donde vengan. Quedan a mano para arrastrarlos después a otra app. También podés pegar con Ctrl+V.</span>
         </div>
       ) : (
         <ul className="sh-list" ref={listRef}>

@@ -8,6 +8,7 @@ import { IconImage } from "../clipboard/icons";
 import type { ShelfItem } from "../shared/types";
 
 vi.mock("@tauri-apps/api/webview", () => ({
+  // Kept for older imports; drops now go through the page itself.
   getCurrentWebview: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }),
 }));
 
@@ -17,12 +18,16 @@ vi.mock("../shared/rpc", () => ({
   ctUrl: (path: string) => `ct://localhost/${path}`,
 }));
 
-const state = vi.hoisted(() => ({ items: [] as unknown[], listError: null as Error | null, removed: [] as string[], removeError: null as Error | null }));
+const state = vi.hoisted(() => ({ items: [] as unknown[], listError: null as Error | null, removed: [] as string[], removeError: null as Error | null, added: [] as string[] }));
 
 vi.mock("../shared/api", () => ({
   app: { hideWindow: () => Promise.resolve(true) },
   clipboard: {
     shelfList: () => (state.listError ? Promise.reject(state.listError) : Promise.resolve(state.items)),
+    shelfAddText: (text: string) => {
+      state.added.push(text);
+      return Promise.resolve(true);
+    },
     shelfRemove: (id: string) => {
       state.removed.push(id);
       return state.removeError ? Promise.reject(state.removeError) : Promise.resolve(true);
@@ -50,6 +55,7 @@ beforeEach(() => {
   state.listError = null;
   state.removed = [];
   state.removeError = null;
+  state.added = [];
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
 
@@ -126,5 +132,45 @@ describe("Shelf item removal", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("Shelf drops from anywhere", () => {
+  function drop(entries: Record<string, string>, files: unknown[] = []) {
+    const ev = new Event("drop", { bubbles: true, cancelable: true }) as Event & { dataTransfer: unknown };
+    ev.dataTransfer = { files, types: Object.keys(entries), getData: (t: string) => entries[t] ?? "" };
+    act(() => void host.querySelector(".sh")!.dispatchEvent(ev));
+    return ev;
+  }
+
+  it("keeps dragged text and links, wherever they come from", async () => {
+    await mount();
+    const ev = drop({ "text/plain": "una nota" });
+    expect(ev.defaultPrevented).toBe(true);
+    drop({ "text/uri-list": "https://example.com/a", "text/plain": "A" });
+    expect(state.added).toEqual(["una nota", "https://example.com/a"]);
+  });
+
+  it("hands dropped files to the app with their paths", async () => {
+    const posted: unknown[] = [];
+    (window as unknown as { chrome: unknown }).chrome = {
+      webview: { postMessageWithAdditionalObjects: (m: string, o: unknown) => posted.push([m, o]) },
+    };
+    await mount();
+    const files = [{ name: "clip.mp4" }];
+    drop({ "text/uri-list": "https://x.test/clip.mp4" }, files);
+    expect(posted).toEqual([["lightsper:shelf-drop", files]]);
+    expect(state.added).toEqual([]);
+    delete (window as unknown as { chrome?: unknown }).chrome;
+  });
+
+  it("accepts the drag instead of showing the no-drop cursor", async () => {
+    await mount();
+    const ev = new Event("dragover", { bubbles: true, cancelable: true }) as Event & { dataTransfer: { dropEffect: string } };
+    ev.dataTransfer = { dropEffect: "none" };
+    act(() => void host.querySelector(".sh")!.dispatchEvent(ev));
+    expect(ev.defaultPrevented).toBe(true);
+    expect(ev.dataTransfer.dropEffect).toBe("copy");
+    expect(host.querySelector(".sh")!.classList.contains("is-over")).toBe(true);
   });
 });
