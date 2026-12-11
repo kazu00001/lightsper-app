@@ -67,6 +67,6 @@ jobs:
         with:
           name: lightsper-windows
           path: |
-            src-tauri/target/release/captiontool.exe
+            src-tauri/target/release/Lightsper.exe
             src-tauri/target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
