@@ -54,3 +54,37 @@ describe("Apariencia: indicador de dictado", () => {
     expect(save).toHaveBeenCalledWith({ appearance: { folderModel: "island" } });
   });
 });
+
+const group = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(`[aria-label='${label}'] [role='radio']`)];
+
+describe("Apariencia: the new layout", () => {
+  it("opens on a live preview of the chosen indicator", async () => {
+    await show("island");
+    const stage = host.querySelector(".ap-stage")!;
+    expect(stage).not.toBeNull();
+    expect(stage.querySelector(".isl")).not.toBeNull();
+  });
+
+  it("chooses the colour mode by picture and saves it", async () => {
+    await show("island");
+    const modes = group("Modo de color");
+    expect(modes.map((b) => b.textContent)).toEqual(["Oscuro", "Claro", "Como Windows"]);
+    expect(modes[0].getAttribute("aria-checked")).toBe("true");
+    await act(async () => modes[1].click());
+    expect(save).toHaveBeenCalledWith({ appearance: { mode: "light" } });
+  });
+
+  it("says the island has nothing to adjust", async () => {
+    await show("island");
+    expect(host.textContent).toContain("La isla no tiene nada que ajustar");
+    await show("animated");
+    expect(host.textContent).not.toContain("La isla no tiene nada que ajustar");
+  });
+
+  it("shows the app background as a row with its image or none", async () => {
+    await show("island");
+    const row = host.querySelector(".ap-bg")!;
+    expect(row.textContent).toContain("Sin imagen");
+    expect(row.textContent).toContain("Elegir imagen");
+  });
+});

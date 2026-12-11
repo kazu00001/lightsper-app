@@ -1,5 +1,5 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { ImagePlus, Play, X } from "lucide-react";
+import { ImagePlus, Info, Play, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Folder, type FolderVisualState } from "../../dictation/Folder";
 import { Island } from "../../dictation/Island";
@@ -11,12 +11,12 @@ import { errorText, useSectionSave } from "../useSectionSave";
 
 type A = Settings["appearance"];
 
-const MODELS: { id: FolderModel; name: string; hint: string; original: string }[] = [
-  { id: "island", name: "Isla", hint: "Una píldora negra arriba de la pantalla. La luz turquesa del borde sigue tu voz.", original: "#54e0d0" },
-  { id: "animated", name: "Animada original", hint: "La clásica, en violeta.", original: "#8e55f0" },
-  { id: "metallic", name: "Metálica", hint: "Se tiñe de cualquier color y conserva los brillos.", original: "#9aa3b5" },
-  { id: "realistic", name: "Realista 3D", hint: "Obsidiana y oro.", original: "#c9a24a" },
-  { id: "pill", name: "Píldora", hint: "La más liviana: una pastilla mínima.", original: "#8e55f0" },
+const MODELS: { id: FolderModel; name: string; short: string; hint: string; original: string }[] = [
+  { id: "island", name: "Isla", short: "Arriba, al centro", hint: "Una píldora negra arriba de la pantalla. La luz turquesa del borde sigue tu voz.", original: "#54e0d0" },
+  { id: "animated", name: "Carpeta", short: "Animada, en violeta", hint: "La clásica, en violeta.", original: "#8e55f0" },
+  { id: "metallic", name: "Metálica", short: "De cualquier color", hint: "Se tiñe de cualquier color y conserva los brillos.", original: "#9aa3b5" },
+  { id: "realistic", name: "Realista 3D", short: "Obsidiana y oro", hint: "Obsidiana y oro.", original: "#c9a24a" },
+  { id: "pill", name: "Píldora", short: "La más liviana", hint: "La más liviana: una pastilla mínima.", original: "#8e55f0" },
 ];
 
 const PALETTE = ["#8e55f0", "#e0457b", "#ff7a45", "#f0b429", "#5bbf72", "#1fa2a8", "#3b82f6", "#9aa3b5", "#2a2a2e"];
@@ -71,113 +71,160 @@ export function AppearanceSection() {
     }
   };
 
+  const mode = a.mode ?? "dark";
+  const bgName = a.customBackground ? a.customBackground.split(/[\\/]/).pop() : null;
+
   return (
     <>
       <SectionHeader id="appearance" save={sv} />
 
-      <Group title="Colores">
-        <Field label="Modo de color" hint="Oscuro es el aspecto de siempre. «Como Windows» cambia solo cuando cambia el tema del sistema. Una imagen de fondo oscura mantiene sus colores.">
-          <Segmented label="Modo de color" value={a.mode ?? "dark"} onChange={(mode) => set({ mode })} options={COLOR_MODES} />
-        </Field>
-      </Group>
+      {/* A live preview first: what you pick below shows up here. */}
+      <div className="ap-stage" data-mode={mode} data-island={island || undefined}>
+        <div className="ap-stage__ind" data-controls={island ? undefined : a.controlsPosition}>
+          {island ? (
+            <IslandPreview state={previewState} />
+          ) : (
+            <>
+              <Folder model={a.folderModel} color={liveColor} scale={liveScale} motion={a.papersMotion} state={previewState} level={0.55} />
+              <ControlsDots position={a.controlsPosition} />
+            </>
+          )}
+        </div>
+        <div className="ap-stage__win" aria-hidden="true">
+          <span className="ap-stage__side">
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
+          <span className="ap-stage__body">
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
+        </div>
+      </div>
+      <div className="ap-stage__states">
+        <Segmented label="Estado de la vista previa" value={previewState} onChange={setPreviewState} options={PREVIEW_STATES} />
+      </div>
 
-      <Group title="Fondo de la app">
-        <Field label="Fondo personalizado" hint="Una imagen de fondo para la app. Los textos se adaptan para mantener el contraste.">
-          {a.customBackground && !bgMissing && <img className="bg-thumb" src={fileSrc(a.customBackground)!} alt="Fondo actual" onError={() => setBgMissing(true)} />}
-          <Button icon={<ImagePlus size={16} />} onClick={() => void pickBackground()}>
-            {a.customBackground ? "Cambiar imagen…" : "Elegir imagen…"}
-          </Button>
+      <section className="ap-block">
+        <h2 className="secret-title" onClick={onSecretTitle}>
+          Indicador de dictado
+        </h2>
+        <p className="ap-lead">Lo que ves mientras hablás. Elegilo por cómo se ve; la vista previa de arriba lo muestra en vivo.</p>
+        <div className="ap-picks ap-picks--models" role="radiogroup" aria-label="Indicador de dictado">
+          {MODELS.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={a.folderModel === m.id}
+              title={m.hint}
+              className="ap-pick"
+              onClick={() => set({ folderModel: m.id })}
+            >
+              <span className="ap-pick__art" aria-hidden="true">
+                <span className={`ap-art ap-art--${m.id}`} style={{ "--c": m.original } as React.CSSProperties} />
+              </span>
+              <b>{m.name}</b>
+              <small>{m.short}</small>
+            </button>
+          ))}
+        </div>
+        {island ? (
+          <p className="ap-note">
+            <Info size={16} aria-hidden="true" />
+            <span>La isla no tiene nada que ajustar: aparece arriba de la pantalla en la que estás, se agranda para los controles y se esconde cuando terminás.</span>
+          </p>
+        ) : (
+          <div className="ap-card">
+            <Field stacked label="Color" hint="Tocá un color rápido, arrastrá en el cuadro o escribí su código. «Volver al original» recupera el color del modelo.">
+              <ColorField value={a.folderColor} original={model.original} palette={PALETTE} onPreview={setLiveColor} onCommit={(folderColor) => (setLiveColor(folderColor), set({ folderColor }))} />
+            </Field>
+            <Field label="Tamaño" hint="De 60 % a 125 %.">
+              <Slider
+                label="Tamaño de la carpeta"
+                min={60}
+                max={125}
+                step={5}
+                value={Math.round(liveScale * 100)}
+                format={(v) => `${v} %`}
+                onChange={(v) => setLiveScale(v / 100)}
+                onCommit={(v) => set({ folderScale: v / 100 })}
+              />
+            </Field>
+            <Field label="Posición de los controles" hint="Silenciar, pausar y detener, al lado de la carpeta mientras dictás.">
+              <Segmented
+                label="Posición de los controles"
+                value={a.controlsPosition}
+                onChange={(controlsPosition) => set({ controlsPosition })}
+                options={[
+                  { value: "left", label: "Izquierda" },
+                  { value: "top", label: "Arriba" },
+                  { value: "bottom", label: "Abajo" },
+                  { value: "right", label: "Derecha" },
+                ]}
+              />
+            </Field>
+            <Field label="Movimiento de los papeles" hint="Cómo se mueven los papeles de la carpeta con tu voz.">
+              <Segmented
+                label="Movimiento de los papeles"
+                value={a.papersMotion}
+                onChange={(papersMotion) => set({ papersMotion })}
+                options={[
+                  { value: "wave", label: "Ola" },
+                  { value: "stairs", label: "Escalera" },
+                ]}
+              />
+            </Field>
+          </div>
+        )}
+      </section>
+
+      <section className="ap-block">
+        <h2>Modo de color</h2>
+        <p className="ap-lead">«Como Windows» cambia solo cuando cambia el tema del sistema. Una imagen de fondo oscura mantiene sus colores.</p>
+        <div className="ap-picks ap-picks--modes" role="radiogroup" aria-label="Modo de color">
+          {COLOR_MODES.map((m) => (
+            <button key={m.value} type="button" role="radio" aria-checked={mode === m.value} className="ap-pick" onClick={() => set({ mode: m.value })}>
+              <span className="ap-pick__art" aria-hidden="true">
+                <span className={`ap-win ap-win--${m.value}`}>
+                  <i />
+                </span>
+              </span>
+              <b>{m.label}</b>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="ap-block">
+        <h2>Fondo de la app</h2>
+        <p className="ap-lead">Una imagen detrás de todo. Los textos se ajustan para que se sigan leyendo.</p>
+        <div className="ap-bg">
+          <span className="ap-bg__thumb">
+            {a.customBackground && !bgMissing ? (
+              <img src={fileSrc(a.customBackground)!} alt="Fondo actual" onError={() => setBgMissing(true)} />
+            ) : (
+              <ImagePlus size={18} aria-hidden="true" />
+            )}
+          </span>
+          <span className="ap-bg__text">
+            <b>{bgName ?? "Sin imagen"}</b>
+            <span>PNG, JPG, WebP, BMP o GIF.</span>
+          </span>
+          <Button onClick={() => void pickBackground()}>{a.customBackground ? "Cambiar" : "Elegir imagen"}</Button>
           {a.customBackground && (
             <Button variant="ghost" icon={<X size={14} />} onClick={() => set({ customBackground: null })}>
               Quitar
             </Button>
           )}
-        </Field>
+        </div>
         {bgError && <Notice tone="error">{bgError}</Notice>}
         {bgMissing && <Notice tone="warn">No se encuentra la imagen de fondo. Puede que se haya movido o borrado: elegí otra o quitala.</Notice>}
-      </Group>
-
-      <Group
-        title={
-          <span className="secret-title" onClick={onSecretTitle}>
-            Indicador de dictado
-          </span>
-        }
-      >
-        <div className="folder-editor">
-          <div className="folder-editor__preview">
-            <div className="folder-stage" data-controls={island ? undefined : a.controlsPosition} data-island={island || undefined}>
-              {island ? (
-                <IslandPreview state={previewState} />
-              ) : (
-                <>
-                  <Folder model={a.folderModel} color={liveColor} scale={liveScale} motion={a.papersMotion} state={previewState} level={0.55} />
-                  <ControlsDots position={a.controlsPosition} />
-                </>
-              )}
-            </div>
-            <Segmented label="Estado de la vista previa" value={previewState} onChange={setPreviewState} options={PREVIEW_STATES} />
-          </div>
-          <div className="folder-editor__models" role="radiogroup" aria-label="Indicador de dictado">
-            {MODELS.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                role="radio"
-                aria-checked={a.folderModel === m.id}
-                className={`model-card ${a.folderModel === m.id ? "is-on" : ""}`}
-                onClick={() => set({ folderModel: m.id })}
-              >
-                <strong>{m.name}</strong>
-                <span>{m.hint}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-        {!island && (
-          <>
-        <Field stacked label="Color" hint="Tocá un color rápido, arrastrá en el cuadro o escribí su código. «Volver al original» recupera el color del modelo.">
-          <ColorField value={a.folderColor} original={model.original} palette={PALETTE} onPreview={setLiveColor} onCommit={(folderColor) => (setLiveColor(folderColor), set({ folderColor }))} />
-        </Field>
-        <Field label="Tamaño" hint="De 60 % a 125 %.">
-          <Slider
-            label="Tamaño de la carpeta"
-            min={60}
-            max={125}
-            step={5}
-            value={Math.round(liveScale * 100)}
-            format={(v) => `${v} %`}
-            onChange={(v) => setLiveScale(v / 100)}
-            onCommit={(v) => set({ folderScale: v / 100 })}
-          />
-        </Field>
-        <Field label="Posición de los controles" hint="Los botones de silenciar, pausar y detener, al lado de la carpeta mientras dictás.">
-          <Segmented
-            label="Posición de los controles"
-            value={a.controlsPosition}
-            onChange={(controlsPosition) => set({ controlsPosition })}
-            options={[
-              { value: "right", label: "Derecha" },
-              { value: "left", label: "Izquierda" },
-              { value: "top", label: "Arriba" },
-              { value: "bottom", label: "Abajo" },
-            ]}
-          />
-        </Field>
-        <Field label="Movimiento de los papeles" hint="Cómo se mueven los papeles de la carpeta con tu voz mientras dictás.">
-          <Segmented
-            label="Movimiento de los papeles"
-            value={a.papersMotion}
-            onChange={(papersMotion) => set({ papersMotion })}
-            options={[
-              { value: "wave", label: "Ola" },
-              { value: "stairs", label: "Escalera" },
-            ]}
-          />
-        </Field>
-          </>
-        )}
-      </Group>
+      </section>
 
       {sv.settings.dev.prototypes && <Prototypes settings={sv.settings} liveColor={liveColor} onHide={() => sv.save({ dev: { prototypes: false } })} />}
     </>
