@@ -167,6 +167,37 @@ describe("RecBar look", () => {
   });
 });
 
+// The voice meter draws only while there is a voice to draw: paused or idle,
+// it settles and then asks for no more frames.
+describe("RecBar voice meter", () => {
+  it("animates while recording, rests when paused, and wakes up again", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => frames.push(cb));
+    vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation(() => {});
+    let now = 1_000;
+    const run = (count: number) => {
+      for (let i = 0; i < count; i++) frames.shift()?.((now += 16));
+    };
+    try {
+      push({});
+      expect(frames).toHaveLength(1);
+      run(10);
+      expect(frames).toHaveLength(1);
+
+      push({ phase: "paused" });
+      run(600); // about ten seconds: far longer than the bars take to settle
+      expect(frames).toHaveLength(0);
+      const bar = host.querySelector<HTMLElement>(".rb__meter i")!;
+      expect(bar.style.transform).toBe("scaleY(0.120)");
+
+      push({ phase: "recording" });
+      expect(frames).toHaveLength(1);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+});
+
 // The bar is moved by its body (on any monitor, full screen included); its
 // buttons keep working as buttons.
 describe("RecBar drag", () => {

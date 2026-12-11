@@ -414,12 +414,17 @@ export function RecBar() {
 /** Bars per meter and their share of the level: a voice-like hump. */
 const SHAPE = [0.55, 0.8, 1, 0.92, 0.72, 0.5];
 const REST = 0.12;
+/** Close enough to rest to stop drawing. */
+const SETTLED = 0.004;
 
 /** Your voice while recording: polls the mic level and eases each bar
  *  (up in ~90 ms, down in ~500 ms) so it moves smoothly, never flickers. */
 function Meter({ active }: { active: boolean }) {
   const wrap = useRef<HTMLSpanElement>(null);
   const target = useRef(0);
+  const level = useRef(SHAPE.map(() => REST));
+  const live = useRef(false);
+  const raf = useRef(0);
 
   useEffect(() => {
     if (!active) {
@@ -439,29 +444,42 @@ function Meter({ active }: { active: boolean }) {
     };
   }, [active]);
 
+  // The drawing loop runs while there is a voice to draw. When the clock
+  // stops it lets the bars fall to rest and then asks for no more frames.
   useEffect(() => {
+    live.current = active;
+    if (!active || raf.current || typeof requestAnimationFrame !== "function") return;
     const bars = wrap.current ? [...wrap.current.querySelectorAll<HTMLElement>("i")] : [];
-    if (!bars.length || typeof requestAnimationFrame !== "function") return;
+    if (!bars.length) return;
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const cur = SHAPE.map(() => REST);
-    let last = performance.now();
-    let raf = 0;
+    const cur = level.current;
+    let last = 0;
     const step = (now: number) => {
-      const dt = Math.min(64, now - last);
+      const dt = last ? Math.min(64, now - last) : 0;
       last = now;
       const t = now / 1000;
+      let moving = live.current;
       bars.forEach((el, k) => {
         const sway = still ? 1 : 0.78 + 0.22 * Math.sin(t * 6 + k * 1.3);
         const want = Math.max(REST, Math.min(1, target.current * SHAPE[k] * sway));
         const tau = want > cur[k] ? 90 : 500;
         cur[k] += (want - cur[k]) * (1 - Math.exp(-dt / tau));
+        if (!live.current && Math.abs(cur[k] - REST) < SETTLED) cur[k] = REST;
+        else moving = true;
         el.style.transform = `scaleY(${cur[k].toFixed(3)})`;
       });
-      raf = requestAnimationFrame(step);
+      raf.current = moving ? requestAnimationFrame(step) : 0;
     };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, []);
+    raf.current = requestAnimationFrame(step);
+  }, [active]);
+
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(raf.current);
+      raf.current = 0;
+    },
+    [],
+  );
 
   return (
     <span className={`rb__meter ${active ? "is-on" : ""}`} ref={wrap} aria-hidden>
