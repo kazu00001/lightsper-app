@@ -35,7 +35,7 @@ describe("preflightProblems", () => {
   });
   it("lists each problem", () => {
     const p = preflightProblems({ ...ok, porcelain: " M a.ts", ghAuthOk: false, tagExists: true, remoteTagExists: true, keyExists: false, changelogEntry: null });
-    expect(p).toHaveLength(6);
+    expect(p).toHaveLength(5);
   });
   it("requires a higher version", () => {
     expect(preflightProblems({ ...ok, version: "0.1.7" })).toHaveLength(1);
@@ -101,14 +101,26 @@ describe("changelog notes", () => {
     expect(changelogEntry(changelog, "9.9.9")).toBeNull();
   });
 
-  it("refuses a release without an entry, or with an empty one", () => {
-    const missing = "src/whatsnew/changelog.json has no entry for v0.2.0.";
-    expect(preflightProblems({ ...ok, changelogEntry: null })).toEqual([missing]);
-    expect(preflightProblems({ ...ok, changelogEntry: { ...entry, items: [] } })).toEqual([missing]);
+  it("allows a release with only fixes: no entry, no cards", () => {
+    expect(preflightProblems({ ...ok, changelogEntry: null })).toEqual([]);
+  });
+
+  it("refuses an entry without cards: a version with only fixes has no entry", () => {
+    expect(preflightProblems({ ...ok, changelogEntry: { ...entry, items: [] } })).toEqual([
+      "src/whatsnew/changelog.json: the entry for v0.2.0 has no cards. Remove it if this version only has fixes.",
+    ]);
   });
 
   it("writes one line per card", () => {
     expect(notesFromEntry(changelogEntry(changelog, "0.2.0"))).toBe("- Uno: Primero.\n- Dos: Segundo.");
+  });
+
+  it("says fixes and improvements when the version has no cards", () => {
+    expect(notesFromEntry(null)).toBe("Correcciones y mejoras.");
+  });
+
+  it("leaves the changelog as it is when the version has no entry", () => {
+    expect(stampChangelogDate(changelog, "9.9.9", "2026-12-24")).toBe(changelog);
   });
 
   it("stamps the release date on that entry only, keeping the layout", () => {

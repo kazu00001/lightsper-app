@@ -25,13 +25,14 @@ const KEY_FILE = process.env.TAURI_SIGNING_PRIVATE_KEY_PATH || join(homedir(), "
 const args = parseArgs(process.argv.slice(2));
 if (!args.versionOk || args.unknown.length) {
   console.error('Usage: npm run release -- <x.y.z> ["release notes"] [--promote] [--push] [--skip-checks]');
-  console.error("Notes default to the version's cards in src/whatsnew/changelog.json.");
+  console.error("Notes default to the version's cards in src/whatsnew/changelog.json (new features only), or \"Correcciones y mejoras.\" without cards.");
   if (args.unknown.length) console.error(`Unknown flags: ${args.unknown.join(", ")}`);
   process.exit(1);
 }
 const { version } = args;
 const tag = `v${version}`;
-// The "what's new" cards of this version: required, and the default notes.
+// The "what's new" cards of this version (new features only; a version with
+// only fixes has none) and the default notes.
 const CHANGELOG = "src/whatsnew/changelog.json";
 const changelogText = readFileSync(CHANGELOG, "utf8");
 const entry = changelogEntry(changelogText, version);

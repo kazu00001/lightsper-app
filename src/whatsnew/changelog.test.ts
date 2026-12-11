@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import pkg from "../../package.json";
 import { ART_IDS, RELEASES, WELCOME, cardFor, compareVersions } from "./changelog";
 
 const allItems = [...RELEASES.flatMap((r) => r.items), ...WELCOME];
@@ -29,8 +28,8 @@ describe("changelog data", () => {
     }
   });
 
-  it("has an entry for the version in package.json", () => {
-    expect(RELEASES.some((r) => r.version === pkg.version)).toBe(true);
+  it("gives every listed version at least one card (a version with only fixes is not listed)", () => {
+    for (const r of RELEASES) expect(r.items.length, r.version).toBeGreaterThan(0);
   });
 });
 
