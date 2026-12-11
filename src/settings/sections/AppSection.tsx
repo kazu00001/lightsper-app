@@ -1,6 +1,7 @@
 import { Compass, Download, RotateCcw, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 import { app, settingsApi } from "../../shared/api";
+import { orTell } from "../../shared/tell";
 import { Button, ConfirmButton, Field, Group, Toggle } from "../../shared/ui";
 import { Notice, SectionHeader } from "../parts";
 import { errorText, useSectionSave } from "../useSectionSave";
@@ -41,7 +42,7 @@ export function AppSection() {
 
       <Group title="Guía de inicio">
         <Field label="Guía de inicio" hint="Volvé a recorrer la configuración guiada.">
-          <Button icon={<Compass size={16} />} onClick={() => void app.openOnboarding().catch(() => {})}>
+          <Button icon={<Compass size={16} />} onClick={() => orTell(app.openOnboarding(), "No se pudo abrir la guía de inicio.")}>
             Abrir la guía
           </Button>
         </Field>

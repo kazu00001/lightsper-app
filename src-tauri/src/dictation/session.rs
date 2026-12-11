@@ -424,7 +424,7 @@ impl Uploader {
 fn mic_error(detail: impl std::fmt::Display) -> AppError {
     AppError::new(
         "mic_unavailable",
-        "No se pudo usar el micrófono. Conectá uno o elegí otro en Configuración > Transcripción.",
+        "No se pudo usar el micrófono. Conectá uno o elegí otro en Configuración › Transcripción.",
     )
     .with_detail(detail.to_string())
 }

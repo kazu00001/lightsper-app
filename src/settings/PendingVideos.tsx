@@ -4,6 +4,7 @@
 import { FolderOpen, RotateCcw, Scissors, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { app, recording } from "../shared/api";
+import { orTell } from "../shared/tell";
 import type { PendingVideo } from "../shared/types";
 import { Button, ConfirmButton, Group, formatBytes, formatWhen } from "../shared/ui";
 import { Notice } from "./parts";
@@ -61,7 +62,7 @@ export function PendingVideos() {
             </div>
             {path ? (
               <>
-                <Button size="s" icon={<FolderOpen size={14} />} onClick={() => void app.revealPath(path).catch(() => {})}>
+                <Button size="s" icon={<FolderOpen size={14} />} onClick={() => orTell(app.revealPath(path), "No se pudo mostrar el archivo.")}>
                   Mostrar
                 </Button>
                 <Button size="s" icon={<Scissors size={14} />} onClick={() => void recording.openTrimmer(path).catch((e) => setError(errorText(e)))}>

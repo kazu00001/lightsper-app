@@ -8,6 +8,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Copy, FileAudio, FolderOpen, History, Mic, MicOff, Pause, Play, RotateCcw, Save, Square, Trash2, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { app, dictation } from "../shared/api";
+import { orTell } from "../shared/tell";
 import { useSettings } from "../shared/bootstrap";
 import { on, RpcError } from "../shared/rpc";
 import { playSound, warmUpSounds } from "../shared/sounds";
@@ -80,7 +81,7 @@ function ResultEditor({ result, onRetry, retrying }: { result: Result; onRetry?:
         aria-label="Transcripción"
       />
       <div className="rec-result__bar">
-        <Button variant="primary" icon={<Copy size={15} />} onClick={() => void dictation.copyText(text).catch(() => {})} disabled={!text.trim()}>
+        <Button variant="primary" icon={<Copy size={15} />} onClick={() => orTell(dictation.copyText(text), "No se pudo copiar el texto.")} disabled={!text.trim()}>
           Copiar
         </Button>
         {result.historyId && (
@@ -390,7 +391,7 @@ function PendingTab({ refreshKey }: { refreshKey: number }) {
     <section className="rec-pending">
       <header className="rec-pending__head">
         <p className="rec-hint">Audios que no se transcribieron o que guardaste sin transcribir. Se borran solos a las 48 horas.</p>
-        <Button size="s" icon={<FolderOpen size={14} />} onClick={() => void dictation.openSessionsFolder().catch(() => {})}>
+        <Button size="s" icon={<FolderOpen size={14} />} onClick={() => orTell(dictation.openSessionsFolder(), "No se pudo abrir la carpeta.")}>
           Abrir carpeta
         </Button>
       </header>

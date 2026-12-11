@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { app as appApi, clipboard } from "../shared/api";
+import { orTell } from "../shared/tell";
 import { useSettings } from "../shared/bootstrap";
 import { on } from "../shared/rpc";
 import { Button, IconButton } from "../shared/ui";
@@ -513,7 +514,7 @@ export function Panel() {
             </button>
           )}
         </label>
-        <IconButton label="Configurar el portapapeles" onClick={() => void appApi.openSettings("clipboard").catch(() => {})}>
+        <IconButton label="Configurar el portapapeles" onClick={() => orTell(appApi.openSettings("clipboard"), "No se pudo abrir Configuración.")}>
           <IconGear />
         </IconButton>
       </header>

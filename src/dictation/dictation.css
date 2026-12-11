@@ -440,6 +440,9 @@
 .dw-bubble__text--btn:hover span:not(.dw-detail) {
   color: var(--text);
 }
+.dw-bubble__text--btn:active {
+  opacity: 0.75;
+}
 /* Inside .dw-bubble__text, so it outranks the span rule's font size. */
 .dw-bubble__text .dw-detail {
   max-height: 72px;

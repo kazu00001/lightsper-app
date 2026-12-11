@@ -6,6 +6,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowLeft, ArrowRight, Check, ClipboardPaste, Cloud, Cpu, ExternalLink, Keyboard, Mic, MonitorUp, Power, ShieldCheck, UserX, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { app, HOTKEYS_STATUS_EVENT, hotkeys as hotkeysApi } from "../shared/api";
+import { orTell } from "../shared/tell";
 import { useSettings } from "../shared/bootstrap";
 import { on } from "../shared/rpc";
 import type { DeepPartial, HotkeyStatus, Settings } from "../shared/types";
@@ -263,7 +264,7 @@ function StepView({
             <>
               <div className="ob-guide-head">
                 <h3>{t.groqGuideTitle}</h3>
-                <Button size="s" icon={<ExternalLink size={14} />} onClick={() => void openUrl(GROQ_CONSOLE).catch(() => {})}>
+                <Button size="s" icon={<ExternalLink size={14} />} onClick={() => orTell(openUrl(GROQ_CONSOLE), "No se pudo abrir el enlace.")}>
                   {t.openConsole}
                 </Button>
               </div>

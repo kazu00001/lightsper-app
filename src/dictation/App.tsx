@@ -7,6 +7,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Mic, MicOff, Pause, Play, Square } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { app, dictation } from "../shared/api";
+import { orTell } from "../shared/tell";
 import { useSettings } from "../shared/bootstrap";
 import { on } from "../shared/rpc";
 import { playSound, warmUpSounds } from "../shared/sounds";
@@ -241,7 +242,7 @@ export function App() {
       details={bubble.details}
       onToggleDetails={() => setDetails((d) => !d)}
       onHold={(on) => void dictInternal.hold(on).catch(() => {})}
-      onCopy={() => void dictation.copyLast().catch(() => {})}
+      onCopy={() => orTell(dictation.copyLast(), "No se pudo copiar el texto.")}
       onRetry={() => void dictInternal.retryLast().catch(() => {})}
       onSettings={() => {
         void app.openSettings("transcription");
