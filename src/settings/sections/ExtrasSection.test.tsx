@@ -252,3 +252,20 @@ describe("ExtrasSection", () => {
     expect(save).toHaveBeenLastCalledWith({ app: { pauseHotkeysMenu: false } });
   });
 });
+
+describe("Funciones opcionales: Groq cost notes", () => {
+  it("says AI polish can up to double what each dictation spends", async () => {
+    await show();
+    expect(row(POLISH).querySelector(".cost-note")?.textContent).toBe("Usa más tokens de Groq: cada dictado pasa también por un modelo de texto y puede gastar hasta el doble. Con la clave gratis llegás antes al límite diario.");
+  });
+
+  it("says voice edit spends by the length of the selected text", async () => {
+    await show();
+    expect(row(EDIT).querySelector(".cost-note")?.textContent).toBe("Usa tokens de Groq en cada edición. Cuanto más largo el texto seleccionado, más gasta: un párrafo, más o menos lo mismo que un dictado.");
+  });
+
+  it("local features carry no cost note", async () => {
+    await show();
+    expect(row(SEND).querySelector(".cost-note")).toBeNull();
+  });
+});

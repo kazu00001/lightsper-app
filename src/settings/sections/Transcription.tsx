@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { dictation } from "../../shared/api";
 import type { DeepPartial, LocalModelStatus, Settings } from "../../shared/types";
 import { Button, ConfirmButton, Field, Group, Segmented, Select, Toggle, formatBytes } from "../../shared/ui";
+import { CostNote, GROQ_COST } from "../CostNote";
 import { GroqKeyField } from "../GroqKeyField";
 import { MicTest } from "../MicTest";
 import { ShortcutChip } from "../ShortcutChip";
@@ -49,7 +50,15 @@ export function TranscriptionSection() {
           />
         </Field>
         {t.engine === "groq" ? (
-          <Field label="Modelo de Groq" hint="Turbo responde más rápido; Large v3 es un poco más preciso.">
+          <Field
+            label="Modelo de Groq"
+            hint={
+              <>
+                Turbo responde más rápido; Large v3 es un poco más preciso.
+                {t.groqModel === "whisper-large-v3" && <CostNote>{GROQ_COST.largeV3}</CostNote>}
+              </>
+            }
+          >
             <Select
               label="Modelo de Groq"
               value={t.groqModel}

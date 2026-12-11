@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { app, recording } from "../../shared/api";
 import type { AudioSource, DeepPartial, Settings, ToolStatus } from "../../shared/types";
 import { Button, Keycaps, Segmented, Toggle } from "../../shared/ui";
+import { CostNote, GROQ_COST } from "../CostNote";
 import { ColorField, DeviceSelect, Notice, ProgressBar, SectionHeader, useEvent } from "../parts";
 import { ShortcutChip } from "../ShortcutChip";
 import { errorText, useSectionSave, type SectionSave } from "../useSectionSave";
@@ -279,6 +280,7 @@ function VideoPanel({ sv }: { sv: SectionSave }) {
           >
             <Toggle label="Transcribir lo que decís en el video" checked={cb.transcribeVideoVoice} onChange={(transcribeVideoVoice) => sv.save({ clipboard: { transcribeVideoVoice } })} />
           </Line>
+          {cb.transcribeVideoVoice && sv.settings.transcription?.engine === "groq" && <CostNote>{GROQ_COST.video}</CostNote>}
           {cb.transcribeVideoVoice && (
             <Line icon={<Clipboard size={16} />} title="Pegarlo junto al video" hint="Al copiar el video se pega también un .md con el minuto de cada frase, listo para pasarle a una IA.">
               <Toggle
