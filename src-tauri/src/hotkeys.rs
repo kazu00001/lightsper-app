@@ -399,13 +399,56 @@ fn busy(app: &AppHandle) -> bool {
     crate::dictation::is_busy(app) || crate::recording::is_busy(app)
 }
 
+// ---------------------------------------------------------- held hotkeys ----
+
+/// Hotkeys that are down: reported pressed and not yet released.
+///
+/// Windows registers them without repeat, but that only skips repeats that
+/// follow each other: after any other key event, a key that is still held is
+/// reported as pressed again (measured with a spare key: press 1, repeats 0,
+/// repeat after another key 1). Our own menu mask key is such an event, sent
+/// on every press while Alt or Win is down. So holding Alt+Z turned each key
+/// repeat into a new press, and "Mantener apretado para hablar" started and
+/// stopped the dictation in a loop.
+#[derive(Default)]
+struct Held(std::collections::HashSet<u32>);
+
+impl Held {
+    /// A press was reported. False when the hotkey never went up since its
+    /// last press: the same hold, not a new press.
+    fn press(&mut self, id: u32) -> bool {
+        self.0.insert(id)
+    }
+
+    fn release(&mut self, id: u32) {
+        self.0.remove(&id);
+    }
+
+    /// Registration changed: releases of the old set may never be reported.
+    fn forget(&mut self) {
+        self.0.clear();
+    }
+}
+
+static HELD: Mutex<Option<Held>> = Mutex::new(None);
+
+fn held<T>(f: impl FnOnce(&mut Held) -> T) -> T {
+    f(HELD.lock().get_or_insert_with(Default::default))
+}
+
 // ---------------------------------------------------------- registration ----
 
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_global_shortcut::Builder::new()
         .with_handler(|app: &AppHandle, shortcut, event| {
+            let id = shortcut.id();
             if event.state != ShortcutState::Pressed {
+                held(|h| h.release(id));
                 released(app, shortcut);
+                return;
+            }
+            if !held(|h| h.press(id)) {
+                // Still held since its press: a key repeat, not a new press.
                 return;
             }
             // Right away, while the modifier is still held.
@@ -496,6 +539,7 @@ pub fn register_all(app: &AppHandle) -> Vec<(Action, Invalid)> {
 fn register_all_locked(app: &AppHandle) -> Vec<(Action, Invalid)> {
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
+    held(Held::forget);
     let mut map = HashMap::new();
     let mut errors = Vec::new();
     if *SUSPENDED.lock() {
@@ -705,6 +749,46 @@ pub async fn rpc(app: &AppHandle, method: &str, a: Value) -> AppResult<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hotkey_still_held_is_not_pressed_again() {
+        let mut h = Held::default();
+        assert!(h.press(7), "the first report is the press");
+        assert!(!h.press(7), "reported again while held: the same hold");
+        assert!(!h.press(7));
+        h.release(7);
+        assert!(h.press(7), "after it went up, the next report is a new press");
+    }
+
+    #[test]
+    fn each_hotkey_is_held_on_its_own() {
+        let mut h = Held::default();
+        assert!(h.press(1));
+        assert!(h.press(2), "another hotkey pressed meanwhile is its own press");
+        h.release(1);
+        assert!(!h.press(2));
+        assert!(h.press(1));
+    }
+
+    #[test]
+    fn a_release_reported_twice_or_never_pressed_is_harmless() {
+        let mut h = Held::default();
+        h.release(3);
+        assert!(h.press(3));
+        h.release(3);
+        h.release(3);
+        assert!(h.press(3));
+    }
+
+    #[test]
+    fn a_new_registration_forgets_what_was_held() {
+        // The release of a hotkey that was unregistered while held is never
+        // reported: it must not stay held forever.
+        let mut h = Held::default();
+        assert!(h.press(4));
+        h.forget();
+        assert!(h.press(4));
+    }
 
     #[test]
     fn only_the_dictation_hotkeys_time_a_hold_and_only_when_it_is_on() {
