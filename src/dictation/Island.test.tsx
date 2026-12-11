@@ -31,6 +31,16 @@ const island = () => host.querySelector<HTMLElement>(".isl")!;
 const button = (name: string) => host.querySelector<HTMLButtonElement>(`button[aria-label='${name}']`);
 
 describe("Island", () => {
+  it('is dragged by its body, never by its keys', async () => {
+    const onDragStart = vi.fn();
+    await show({ state: 'listening', onDragStart });
+    const down = (el: Element) => act(async () => { el.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })); });
+    await down(host.querySelector('.isl__body')!);
+    expect(onDragStart).toHaveBeenCalledTimes(1);
+    await down(button('Detener y transcribir')!);
+    expect(onDragStart).toHaveBeenCalledTimes(1);
+  });
+
   it("while listening shows the time and stops, pauses and mutes", async () => {
     const h = await show({ state: "listening", elapsedMs: 5000 });
     expect(island().dataset.shown).toBe("true");

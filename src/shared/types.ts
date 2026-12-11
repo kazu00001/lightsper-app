@@ -105,6 +105,7 @@ export interface Settings {
   uiState: {
     sidebarCollapsed: boolean;
     folderPos: [number, number] | null;
+    islandPos: [number, number] | null;
     captureToolbarOrientation: "vertical" | "horizontal" | null;
     captureColor: string | null;
     captureStroke: number | null;

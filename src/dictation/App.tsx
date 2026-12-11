@@ -265,6 +265,10 @@ export function App() {
           onPause={() => void dictation.pause()}
           onResume={() => void dictation.resume()}
           onMute={(m) => void dictation.setMuted(m)}
+          onDragStart={() => {
+            draggedAt.current = Date.now();
+            void getCurrentWindow().startDragging().catch(() => {});
+          }}
         />
         {bubbleEl}
       </div>

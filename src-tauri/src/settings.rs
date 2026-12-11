@@ -396,6 +396,9 @@ pub struct UiState {
     pub sidebar_collapsed: bool,
     /// Floating dictation folder position (physical px, virtual desktop).
     pub folder_pos: Option<(i32, i32)>,
+    /// Dictation island position the user dragged it to: its top-center
+    /// (physical px, virtual desktop). None: hangs from the top of the screen.
+    pub island_pos: Option<(i32, i32)>,
     /// Capture tools bar orientation: "vertical" | "horizontal".
     pub capture_toolbar_orientation: Option<String>,
     pub capture_color: Option<String>,

@@ -4,6 +4,8 @@
 
 .isl {
   --isl-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  /* Dragged by its body to anywhere on screen; the keys keep a pointer. */
+  cursor: grab;
   position: relative;
   display: flex;
   align-items: center;
