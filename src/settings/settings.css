@@ -3564,15 +3564,19 @@ body {
 
 /* Consumo: one key per level, stacked, each saying what it takes away.
    Same key look as the option cards; the chosen one gets the accent edge. */
+/* The group body pads only the sides; the content brings its own 16px top
+   and bottom, like the sound lab. */
 .power-lead {
   max-width: 60ch;
-  margin: 0 0 12px;
+  margin: 0;
+  padding: 16px 0 12px;
   color: var(--text-3);
 }
 .power-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding-bottom: 16px;
 }
 .power-card {
   border-radius: var(--r-m);
