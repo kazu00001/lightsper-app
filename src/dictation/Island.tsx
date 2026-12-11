@@ -26,6 +26,8 @@ export interface IslandProps {
   onPause: () => void;
   onResume: () => void;
   onMute: (muted: boolean) => void;
+  /** A press on the body (not a key): the window starts moving with the cursor. */
+  onDragStart?: () => void;
 }
 
 const BARS = 12;
@@ -53,7 +55,7 @@ function doneText(d: DeliveryOutcome | null): string {
   return "Listo";
 }
 
-export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPause, onResume, onMute }: IslandProps) {
+export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPause, onResume, onMute, onDragStart }: IslandProps) {
   const shown = state !== "idle";
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -167,7 +169,20 @@ export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPau
 
   const capturing = state === "listening" || state === "paused";
   return (
-    <div ref={boxRef} className="isl" data-state={state} data-shown={shown} aria-hidden={!shown} role="status" aria-label={LABEL[state]}>
+    <div
+      ref={boxRef}
+      className="isl"
+      data-state={state}
+      data-shown={shown}
+      aria-hidden={!shown}
+      role="status"
+      aria-label={LABEL[state]}
+      title={onDragStart ? "Arrastrá para mover" : undefined}
+      onPointerDown={(e) => {
+        if (e.button !== 0 || (e.target as Element).closest("button")) return;
+        onDragStart?.();
+      }}
+    >
       <canvas ref={canvasRef} className="isl__rim" aria-hidden="true" />
       <div className="isl__body" key={capturing ? "capture" : state}>
         {capturing && (

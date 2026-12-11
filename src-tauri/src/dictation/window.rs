@@ -64,11 +64,25 @@ pub(crate) fn rect_at(ax: i32, ay: i32, pw: i32, ph: i32, kind: Anchor) -> Rect 
     }
 }
 
-/// Anchor point (physical px). The island: top-center of the work area of
-/// the monitor under the cursor. The folder: saved by the user, else above
-/// the taskbar of the monitor under the cursor.
+/// The anchor point of a window at `top_left` with `size` (physical px):
+/// what is saved when the user drags it, and what `rect_at` builds from.
+pub(crate) fn anchor_of(top_left: (i32, i32), size: (i32, i32), kind: Anchor) -> (i32, i32) {
+    match kind {
+        Anchor::Bottom => (top_left.0 + size.0 / 2, top_left.1 + size.1),
+        Anchor::Top => (top_left.0 + size.0 / 2, top_left.1),
+    }
+}
+
+/// Anchor point (physical px). Where the user dragged it, if that spot is
+/// still on a monitor; else the island hangs from the top-center of the work
+/// area of the monitor under the cursor, and the folder sits above its taskbar.
 fn anchor(app: &AppHandle) -> (i32, i32, f64) {
     if anchor_kind(app) == Anchor::Top {
+        if let Some((x, y)) = crate::settings::get(app).ui_state.island_pos {
+            if let Some(m) = platform::monitor_at(x, y) {
+                return (x, y, m.scale);
+            }
+        }
         let m = platform::monitor_under_cursor().or_else(platform::primary_monitor);
         return match m {
             Some(m) => (m.work.x + m.work.w / 2, m.work.y + (10.0 * m.scale) as i32, m.scale),
@@ -150,21 +164,24 @@ pub fn set_size(app: &AppHandle, width: f64, height: f64) {
     }
 }
 
-/// The user dragged the folder: `x, y` = new top-left (physical px).
+/// The user dragged the folder or the island: `x, y` = new top-left
+/// (physical px). Each model keeps its own spot.
 pub fn save_position(app: &AppHandle, x: i32, y: i32) {
-    // The island always hangs from the top edge; only the folder is moved.
-    if anchor_kind(app) == Anchor::Top {
-        return;
-    }
+    let kind = anchor_kind(app);
     let Some(w) = folder(app) else { return };
     let size = w.outer_size().map(|s| (s.width as i32, s.height as i32)).unwrap_or((0, 0));
-    let a = (x + size.0 / 2, y + size.1);
-    if crate::settings::get(app).ui_state.folder_pos == Some(a) {
+    let a = anchor_of((x, y), size, kind);
+    let ui = crate::settings::get(app).ui_state;
+    let saved = if kind == Anchor::Top { ui.island_pos } else { ui.folder_pos };
+    if saved == Some(a) {
         return;
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        let _ = crate::settings::mutate(&app, |s| s.ui_state.folder_pos = Some(a));
+        let _ = crate::settings::mutate(&app, |s| match kind {
+            Anchor::Top => s.ui_state.island_pos = Some(a),
+            Anchor::Bottom => s.ui_state.folder_pos = Some(a),
+        });
     });
 }
 
@@ -214,5 +231,16 @@ mod tests {
     #[test]
     fn the_island_hangs_down_from_its_top_centre() {
         assert_eq!(rect_at(500, 12, 200, 100, Anchor::Top), Rect::new(400, 12, 200, 100));
+    }
+
+    #[test]
+    fn a_dragged_island_is_saved_by_its_top_centre() {
+        assert_eq!(anchor_of((-1500, 300), (200, 40), Anchor::Top), (-1400, 300));
+        assert_eq!(rect_at(-1400, 300, 200, 40, Anchor::Top), Rect::new(-1500, 300, 200, 40));
+    }
+
+    #[test]
+    fn a_dragged_folder_is_saved_by_its_bottom_centre() {
+        assert_eq!(anchor_of((300, 800), (200, 100), Anchor::Bottom), (400, 900));
     }
 }
