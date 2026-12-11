@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.6",
+      "date": "2026-12-11",
+      "items": [
+        { "title": "Mové la isla del dictado", "body": "Arrastrala desde cualquier parte que no sea un botón y queda donde la dejes, también la próxima vez que dictes.", "art": "dictation" },
+        { "title": "Descartar, bien centrado", "body": "El anillo que cuenta el tiempo para descartar una grabación ahora rodea el botón entero.", "art": "record" }
+      ]
+    },
+    {
       "version": "0.5.5",
       "date": "2026-12-11",
       "items": [
