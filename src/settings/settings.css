@@ -940,6 +940,39 @@ body {
   box-shadow: var(--well-shadow);
   overflow: hidden;
 }
+/* Removing a local model: the download bar, full, empties to the left. */
+.progress--drain i {
+  transform: scaleX(0);
+  animation: progress-drain 0.9s cubic-bezier(0.77, 0, 0.175, 1) both;
+}
+@keyframes progress-drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+/* "Modelo quitado": the check arrives, then the line fades in. */
+.model-removed {
+  animation: model-removed-in 0.3s cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+.model-removed__check {
+  animation: model-removed-check 0.3s cubic-bezier(0.2, 0, 0, 1) both;
+}
+@keyframes model-removed-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+@keyframes model-removed-check {
+  from {
+    opacity: 0;
+    transform: scale(0.25);
+    filter: blur(4px);
+  }
+}
 .progress i {
   position: absolute;
   inset: 0;
