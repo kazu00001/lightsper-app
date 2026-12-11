@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { CircleAlert } from "lucide-react";
 import { app as appApi } from "../shared/api";
 import { fontsLoaded } from "../shared/settle";
 
@@ -59,6 +60,7 @@ export function Toast() {
     <div className="toast-stage" aria-live={toast?.kind === "error" ? "assertive" : "polite"}>
       {toast && (
         <div key={toast.id} className={`toast toast--${toast.kind} ${leaving ? "is-leaving" : ""}`} role="status">
+          {toast.kind === "error" && <CircleAlert className="toast__mark" size={17} strokeWidth={2} aria-hidden="true" />}
           <span className="toast__text">{toast.text}</span>
         </div>
       )}

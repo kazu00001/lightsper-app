@@ -57,6 +57,19 @@ describe("toast page", () => {
     expect(span.hasAttribute("title")).toBe(false);
   });
 
+  // An error is told apart at a glance by a mark, not only by its edge.
+  it("marks an error, and only an error", async () => {
+    const { Toast } = await import("./Toast");
+    await act(async () => root.render(<Toast />));
+    const show = (payload: unknown) => act(async () => handlers.get("toast:show")!({ payload }));
+    await show({ id: 1, text: "No se pudo abrir la carpeta.", kind: "error", durationMs: 3200 });
+    const mark = host.querySelector(".toast__mark");
+    expect(mark).not.toBeNull();
+    expect(mark!.getAttribute("aria-hidden")).toBe("true");
+    await show({ id: 2, text: "Copiado", kind: "success", durationMs: 1200 });
+    expect(host.querySelector(".toast__mark")).toBeNull();
+  });
+
   // S9: the delayed capture counts down in one pill (one id, the text changes
   // each second), then clears it at once so it is gone before the capture.
   it("updates a countdown in place and clears it at once at the end", async () => {

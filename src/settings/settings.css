@@ -1031,6 +1031,7 @@ body {
 }
 
 .field-eye {
+  position: relative;
   display: grid;
   place-items: center;
   flex: none;
@@ -1040,6 +1041,12 @@ body {
   background: transparent;
   color: var(--text-3);
   transition: color var(--dur-fast);
+}
+/* A 28 px target around the 20 px eye. */
+.field-eye::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
 }
 .field-eye:hover {
   color: var(--text);
