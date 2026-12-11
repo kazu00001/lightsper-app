@@ -1,8 +1,7 @@
 // Fixed-width digits for the recording readouts (bar clock, recorder timer,
-// trimmer times). The display face has proportional digits and no `tnum`
-// feature, so `font-variant-numeric: tabular-nums` does nothing; each digit
-// gets a cell as wide as the widest one instead. Kept with the recording
-// windows (recbar, recorder, trimmer), like ./icons.
+// trimmer times). Each digit gets a cell that uses the face's tabular
+// figures (digits.css), so a ticking readout keeps its width. Kept with the
+// recording windows (recbar, recorder, trimmer), like ./icons.
 
 import "./digits.css";
 
