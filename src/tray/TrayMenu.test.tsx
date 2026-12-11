@@ -154,6 +154,21 @@ describe("tray menu", () => {
     expect(key.querySelector(".sr-only")).toBeNull();
   });
 
+  it("says the state in words in the header, with no coloured dot", () => {
+    const state = host.querySelector(".tray__state")!;
+    expect(state.textContent).toBe("Listo");
+    expect(host.querySelector(".ct-status")).toBeNull();
+  });
+
+  it("runs the turquoise light round the dictation key while dictating and faster while transcribing", async () => {
+    const rim = () => host.querySelector<HTMLElement>("#tray-dictation .tray-big__light")!;
+    expect(rim().dataset.mode).toBe("off");
+    await act(async () => listeners.get("status:changed")!({ dictation: "recording", video: false, replay: false, label: "recording" }));
+    expect(rim().dataset.mode).toBe("voice");
+    await act(async () => listeners.get("status:changed")!({ dictation: "transcribing", video: false, replay: false, label: "transcribing" }));
+    expect(rim().dataset.mode).toBe("busy");
+  });
+
   it("turns the update item into 'Actualizar Lightsper vX' when a version is available", async () => {
     await act(async () => listeners.get("update:state")!({ phase: "available", version: "2.0.0" }));
     expect(host.querySelector("#tray-update")!.textContent).toContain("Actualizar Lightsper v2.0.0");
