@@ -6,7 +6,6 @@ import { ISLAND_SCALE, Island } from "../../dictation/Island";
 import { app } from "../../shared/api";
 import type { DeepPartial, FolderModel, Settings } from "../../shared/types";
 import { Button, Field, Group, Segmented, Slider } from "../../shared/ui";
-import type { PowerLevel } from "../../shared/types";
 import { ColorField, Notice, SectionHeader, dirOf, fileSrc } from "../parts";
 import { errorText, useSectionSave } from "../useSectionSave";
 
@@ -35,24 +34,10 @@ const COLOR_MODES: { value: A["mode"]; label: string }[] = [
   { value: "system", label: "Como Windows" },
 ];
 
-const POWER_LEVELS: { value: PowerLevel; label: string }[] = [
-  { value: "normal", label: "Completo" },
-  { value: "light", label: "Liviano" },
-  { value: "saver", label: "Ultra ahorro" },
-];
-
-const POWER_HINT: Record<PowerLevel, string> = {
-  normal: "Todo cargado y animado: cada ventana se abre al instante.",
-  light: "Sin animaciones, luces en movimiento ni medidor de voz en vivo. Las ventanas que no usás liberan memoria antes.",
-  saver:
-    "Como Liviano, y además solo quedan cargados el dictado y la captura. El portapapeles, los avisos y la barra de grabación tardan un poco más en abrirse si no los usaste hace rato.",
-};
-
 export function AppearanceSection() {
   const sv = useSectionSave();
   const onSecretTitle = useSecretClicks(() => sv.save({ dev: { prototypes: true } }));
   const a = sv.settings.appearance;
-  const power: PowerLevel = a.power === "light" || a.power === "saver" ? a.power : "normal";
   const set = (p: DeepPartial<A>) => sv.save({ appearance: p });
 
   // Live values while dragging; persisted on release.
@@ -229,13 +214,6 @@ export function AppearanceSection() {
             </button>
           ))}
         </div>
-      </section>
-
-      <section className="ap-block">
-        <h2>Consumo</h2>
-        <p className="ap-lead">Cuánto de la app queda listo en memoria. Todas las funciones andan en los tres niveles, y los colores y el diseño no cambian.</p>
-        <Segmented label="Consumo" value={power} onChange={(p) => set({ power: p })} options={POWER_LEVELS} />
-        <p className="ap-lead ap-power-hint">{POWER_HINT[power]}</p>
       </section>
 
       <section className="ap-block">

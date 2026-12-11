@@ -7,7 +7,7 @@ describe("settings sections model", () => {
     const byGroup = (g: string) => SECTIONS.filter((s) => s.group === g).map((s) => s.id);
     expect(byGroup("prefs")).toEqual(["transcription", "appearance", "hotkeys", "capture", "sounds", "extras"]);
     expect(byGroup("space")).toEqual(["dictionary", "history", "clipboard"]);
-    expect(byGroup("app")).toEqual(["app", "updates", "diagnostics"]);
+    expect(byGroup("app")).toEqual(["app", "power", "updates", "diagnostics"]);
   });
 
   it("lists every group on the sidebar rail, Tu espacio included", () => {

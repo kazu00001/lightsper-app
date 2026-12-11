@@ -14,6 +14,7 @@ export type SectionId =
   | "history"
   | "clipboard"
   | "app"
+  | "power"
   | "updates"
   | "diagnostics";
 
@@ -104,6 +105,13 @@ export const SECTIONS: SectionDef[] = [
     title: "Aplicación",
     subtitle: "Arranque y guía de inicio",
     keywords: ["iniciar", "inicio", "arranque", "computadora", "guía", "bienvenida", "privacidad", "bandeja", "segundo plano", "windows"],
+  },
+  {
+    id: "power",
+    group: "app",
+    title: "Consumo",
+    subtitle: "Cuánta memoria usa la app",
+    keywords: ["consumo", "memoria", "ram", "rendimiento", "ahorro", "ultra ahorro", "liviano", "completo", "bajo consumo", "batería", "bateria", "animaciones", "lento", "pesado"],
   },
   {
     id: "updates",

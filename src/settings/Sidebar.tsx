@@ -12,6 +12,7 @@ import {
   Camera,
   ClipboardList,
   Download,
+  Gauge,
   History,
   Keyboard,
   Mic,
@@ -46,6 +47,7 @@ const ICONS: Record<SectionId, LucideIcon> = {
   history: History,
   clipboard: ClipboardList,
   app: AppWindow,
+  power: Gauge,
   updates: Download,
   diagnostics: Activity,
 };

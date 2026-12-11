@@ -127,26 +127,10 @@ describe("Apariencia: the new layout", () => {
   });
 });
 
-describe("Apariencia: Consumo", () => {
-  const levels = () => [...host.querySelectorAll<HTMLButtonElement>("[role='radio']")].filter((b) => b.closest("[aria-label='Consumo']"));
-
-  it("offers three levels, Completo chosen by default, and says what each keeps", async () => {
+describe("Apariencia: sin Consumo", () => {
+  it("leaves the power levels to their own section", async () => {
     await show("island");
-    expect(levels().map((b) => b.textContent)).toEqual(["Completo", "Liviano", "Ultra ahorro"]);
-    expect(levels()[0].getAttribute("aria-checked")).toBe("true");
-    expect(host.textContent).toContain("Todo cargado y animado");
-  });
-
-  it("saves the chosen level and explains it", async () => {
-    await show("island");
-    await act(async () => levels()[2].click());
-    expect(save).toHaveBeenCalledWith({ appearance: { power: "saver" } });
-    await show("island", "saver");
-    expect(levels()[2].getAttribute("aria-checked")).toBe("true");
-    expect(host.textContent).toContain("si no los usaste hace rato");
-    await show("island", "light");
-    expect(host.textContent).toContain("animaciones");
-    await act(async () => levels()[0].click());
-    expect(save).toHaveBeenCalledWith({ appearance: { power: "normal" } });
+    expect(host.querySelector("[aria-label='Consumo']")).toBeNull();
+    expect([...host.querySelectorAll("h2")].map((h) => h.textContent)).not.toContain("Consumo");
   });
 });

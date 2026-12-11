@@ -24,6 +24,7 @@ import { DictionarySection } from "./sections/Dictionary";
 import { ExtrasSection } from "./sections/Extras";
 import { HistorySection } from "./sections/History";
 import { HotkeysSection } from "./sections/Hotkeys";
+import { PowerSection } from "./sections/Power";
 import { SoundsSection } from "./sections/Sounds";
 import { TranscriptionSection } from "./sections/Transcription";
 import { UpdatesSection, useUpdateState } from "./sections/Updates";
@@ -40,6 +41,7 @@ const VIEWS: Record<SectionId, ComponentType> = {
   history: HistorySection,
   clipboard: ClipboardSection,
   app: AppSection,
+  power: PowerSection,
   updates: UpdatesSection,
   diagnostics: DiagnosticsSection,
 };
