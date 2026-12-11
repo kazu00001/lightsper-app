@@ -765,6 +765,11 @@ pub fn startup_approved(name: &str) -> Option<Vec<u8>> {
 /// Clip a window to `r`: outside it the window is neither drawn nor clickable.
 /// Unlike `set_ignore_cursor_events`, this never touches tao's window flags,
 /// so it cannot hide a window shown with `show_no_activate`.
+/// `style` without the title bar and frame bits.
+fn without_caption(style: u32) -> u32 {
+    style & !(WS_CAPTION | WS_SYSMENU | WS_SIZEBOX | WS_MAXIMIZEBOX | WS_MINIMIZEBOX).0
+}
+
 pub fn set_window_region<R: Runtime>(w: &WebviewWindow<R>, r: super::Region) {
     let hwnd = hwnd_of(w);
     if hwnd == 0 {
@@ -782,6 +787,23 @@ pub fn set_window_region<R: Runtime>(w: &WebviewWindow<R>, r: super::Region) {
                 Some(o)
             }
         };
+        // tao keeps a hidden caption on undecorated windows; with a region
+        // set, Windows may paint it (a white "Lightsper" title strip). Drop
+        // it, every time: tao re-applies its styles when its flags change.
+        let style = GetWindowLongW(h(hwnd), GWL_STYLE) as u32;
+        let bare = without_caption(style);
+        if bare != style {
+            SetWindowLongW(h(hwnd), GWL_STYLE, bare as i32);
+            let _ = SetWindowPos(
+                h(hwnd),
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
         // On success the system owns the region; on failure we still do.
         // No redraw: it erases WebView2's child window to white, which stays
         // visible until the page paints a new frame (a white flash). The
@@ -1452,5 +1474,21 @@ mod elevation_tests {
     #[test]
     fn this_process_can_read_its_own_elevation() {
         assert!(own_elevated().is_some());
+    }
+}
+
+#[cfg(test)]
+mod caption_tests {
+    use super::*;
+
+    // tao keeps WS_CAPTION on undecorated windows. Once a window region is
+    // set, Windows may paint that caption: a white "Lightsper" title strip.
+    #[test]
+    fn a_clipped_window_loses_its_hidden_caption_and_frame() {
+        let tao = (WS_CAPTION | WS_CLIPSIBLINGS | WS_SYSMENU | WS_SIZEBOX | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_VISIBLE).0;
+        let s = without_caption(tao);
+        assert_eq!(s & (WS_CAPTION | WS_SYSMENU | WS_SIZEBOX | WS_MAXIMIZEBOX | WS_MINIMIZEBOX).0, 0);
+        assert_eq!(s, (WS_CLIPSIBLINGS | WS_VISIBLE).0);
+        assert_eq!(without_caption(s), s);
     }
 }
