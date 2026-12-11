@@ -2605,3 +2605,22 @@ body {
   .settings .ct-toggle .ct-toggle__knob { background: ButtonText; }
   .settings .ct-toggle.is-on .ct-toggle__knob { background: Highlight; }
 }
+
+/* "¿Qué atajo?": a chip with what the shortcut does and the user's keys;
+   it leads to Atajos. "¿Dónde está?": an inline link to another section. */
+.settings .shortcut-chip {
+  display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px 0 11px; border: 0; border-radius: 999px;
+  background: var(--sheet); box-shadow: 0 0 0 1px var(--hair) inset;
+  color: var(--ink-3); font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer;
+  transition: background 0.16s, color 0.16s, transform 0.12s var(--snap);
+}
+.settings .shortcut-chip:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink-2); }
+.settings .shortcut-chip:active { transform: scale(0.97); }
+.settings .shortcut-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.settings .section-link {
+  display: inline; padding: 0; border: 0; background: none; font: inherit; color: var(--accent-text); cursor: pointer;
+  text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent-text) 40%, transparent); text-underline-offset: 2px;
+  transition: text-decoration-color 0.16s;
+}
+.settings .section-link:hover { text-decoration-color: currentColor; }
+.settings .section-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }

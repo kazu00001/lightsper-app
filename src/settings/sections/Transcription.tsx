@@ -5,6 +5,7 @@ import type { DeepPartial, LocalModelStatus, Settings } from "../../shared/types
 import { Button, ConfirmButton, Field, Group, Segmented, Select, Toggle, formatBytes } from "../../shared/ui";
 import { GroqKeyField } from "../GroqKeyField";
 import { MicTest } from "../MicTest";
+import { ShortcutChip } from "../ShortcutChip";
 import { DeviceSelect, ExternalLinkButton, Notice, ProgressBar, SectionHeader, useEvent } from "../parts";
 import { errorText, useSectionSave } from "../useSectionSave";
 
@@ -26,7 +27,7 @@ export function TranscriptionSection() {
 
   return (
     <>
-      <SectionHeader id="transcription" save={sv} />
+      <SectionHeader id="transcription" save={sv} aside={<ShortcutChip label="Dictar" accel={sv.settings.hotkeys.dictation} />} />
 
       <Group title="Motor">
         <Field

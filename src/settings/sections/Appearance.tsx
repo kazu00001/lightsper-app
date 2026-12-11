@@ -140,7 +140,7 @@ export function AppearanceSection() {
             onCommit={(v) => set({ folderScale: v / 100 })}
           />
         </Field>
-        <Field label="Posición de los controles" hint="Dónde aparecen silenciar, pausar y detener.">
+        <Field label="Posición de los controles" hint="Los botones de silenciar, pausar y detener, al lado de la carpeta mientras dictás.">
           <Segmented
             label="Posición de los controles"
             value={a.controlsPosition}
@@ -153,7 +153,7 @@ export function AppearanceSection() {
             ]}
           />
         </Field>
-        <Field label="Movimiento de los papeles" hint="Cómo se mueven mientras escucha.">
+        <Field label="Movimiento de los papeles" hint="Cómo se mueven los papeles de la carpeta con tu voz mientras dictás.">
           <Segmented
             label="Movimiento de los papeles"
             value={a.papersMotion}
