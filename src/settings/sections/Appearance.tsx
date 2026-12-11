@@ -13,10 +13,7 @@ type A = Settings["appearance"];
 
 const MODELS: { id: FolderModel; name: string; short: string; hint: string; original: string }[] = [
   { id: "island", name: "Isla", short: "Arriba, al centro", hint: "Una píldora negra arriba de la pantalla. La luz turquesa del borde sigue tu voz.", original: "#54e0d0" },
-  { id: "animated", name: "Carpeta", short: "Animada, en violeta", hint: "La clásica, en violeta.", original: "#8e55f0" },
-  { id: "metallic", name: "Metálica", short: "De cualquier color", hint: "Se tiñe de cualquier color y conserva los brillos.", original: "#9aa3b5" },
   { id: "realistic", name: "Realista 3D", short: "Obsidiana y oro", hint: "Obsidiana y oro.", original: "#c9a24a" },
-  { id: "pill", name: "Píldora", short: "La más liviana", hint: "La más liviana: una pastilla mínima.", original: "#8e55f0" },
 ];
 
 const PALETTE = ["#8e55f0", "#e0457b", "#ff7a45", "#f0b429", "#5bbf72", "#1fa2a8", "#3b82f6", "#9aa3b5", "#2a2a2e"];

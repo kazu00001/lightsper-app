@@ -58,6 +58,35 @@ function useHotkeysPaused(): boolean {
   return paused;
 }
 
+/** How to change a hotkey, read before the list: three steps in a sunken
+ *  strip, like the recording bar's track, and one quiet line of rules. */
+function HowToChange() {
+  return (
+    <div className="hk-guide">
+      <ol className="hk-guide__steps">
+        <li className="hk-guide__step">
+          <svg viewBox="0 0 16 16" aria-hidden>
+            <path d="M4 2.5l8 4.6-3.6 1 2.2 3.9-1.6.9-2.2-3.9L4 11.5z" />
+          </svg>
+          Hacé clic en un atajo
+        </li>
+        <li className="hk-guide__step">
+          <svg viewBox="0 0 16 16" aria-hidden>
+            <rect x="1.5" y="4" width="13" height="8.5" rx="2" />
+            <path d="M4.5 7h1M7.5 7h1M10.5 7h1M5 9.8h6" />
+          </svg>
+          Presioná la combinación nueva
+        </li>
+        <li className="hk-guide__step">
+          <kbd className="hk-guide__esc">Esc</kbd>
+          Cancela
+        </li>
+      </ol>
+      <p className="hk-guide__note">Cada atajo tiene que ser distinto. Mientras editás, Lightsper suelta los suyos para que puedas escribirlos.</p>
+    </div>
+  );
+}
+
 export function HotkeysSection() {
   const sv = useSectionSave();
   const hk = sv.settings.hotkeys;
@@ -87,6 +116,7 @@ export function HotkeysSection() {
           <KeyboardMap shortcuts={map} active={active} />
           <p className="kbmap-hint">Pasá el mouse por un atajo para verlo en el teclado. Las teclas con el borde encendido ya están en uso.</p>
         </div>
+        <HowToChange />
         {HOTKEY_ROWS.map((r) => (
           <div key={r.action} className="hk-row" {...pick(r.action)}>
           <Field label={r.label} hint={r.action === "dictation" && sv.settings.transcription.holdToTalk ? HOLD_HINT : r.hint}>
@@ -142,11 +172,6 @@ export function HotkeysSection() {
           />
         </Field>
       </Group>
-
-      <Notice tone="info">
-        Hacé clic en un campo y presioná la combinación. Mientras editás, Lightsper suelta sus atajos para que puedas escribirlos. Cada atajo
-        tiene que ser distinto, y Escape queda reservado para salir.
-      </Notice>
     </>
   );
 }

@@ -84,6 +84,11 @@ describe("ExtrasSection", () => {
   it("counts the features that are on", async () => {
     await show({ aiPolish: true, autoStopSecs: 2, holdToTalk: true }, true, { searchText: true });
     expect(host.querySelector(".tally")?.textContent).toBe("4 de 9 prendidas");
+    // One segment per feature; the ones that are on are lit.
+    const segs = [...host.querySelectorAll(".tally__meter i")];
+    expect(segs).toHaveLength(9);
+    expect(segs.filter((i) => i.classList.contains("is-on"))).toHaveLength(4);
+    expect(host.querySelector(".tally")?.getAttribute("aria-label")).toBe("4 de 9 prendidas");
   });
 
   it("turns holding the dictation shortcut on and off, and shows that shortcut", async () => {

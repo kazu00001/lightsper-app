@@ -278,13 +278,33 @@ export function Field({ label, hint, children, stacked }: { label: ReactNode; hi
 
 export type SaveState = "idle" | "saving" | "saved" | "error";
 
+const SAVE_TEXT: Record<SaveState, string> = {
+  idle: "",
+  saving: "Guardando…",
+  saved: "Guardado",
+  error: "No se pudo guardar",
+};
+
+/** Autosave state as a small sunken chip: a turning ring while it saves, a
+ *  check that draws itself and then rests, coral when it fails. One element
+ *  in every state, so each change eases instead of popping. */
 export function SaveIndicator({ state }: { state: SaveState }) {
-  if (state === "idle") return <span className="ct-save" aria-live="polite" />;
   return (
-    <span className={`ct-save ct-save--${state}`} aria-live="polite">
-      {state === "saving" && "Guardando…"}
-      {state === "saved" && "Guardado automáticamente"}
-      {state === "error" && "No se pudo guardar"}
+    <span className={`ct-save ct-save--${state}`} aria-live="polite" title={state === "saved" ? "Los cambios se guardan solos" : undefined}>
+      <span className="ct-save__icon" aria-hidden>
+        <svg className="ct-save__ring" viewBox="0 0 16 16">
+          <circle cx="8" cy="8" r="5.6" pathLength={100} />
+        </svg>
+        <svg className="ct-save__check" viewBox="0 0 16 16">
+          <path d="M4.3 8.4l2.4 2.4 5-5.2" pathLength={100} />
+        </svg>
+        <svg className="ct-save__x" viewBox="0 0 16 16">
+          <path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" />
+        </svg>
+      </span>
+      <span key={state} className="ct-save__text">
+        {SAVE_TEXT[state]}
+      </span>
     </span>
   );
 }

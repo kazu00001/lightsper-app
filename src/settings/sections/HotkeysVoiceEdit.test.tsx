@@ -84,3 +84,16 @@ describe("HotkeysSection, the voice edit hotkey", () => {
     expect(nav.goToSection).toHaveBeenCalledWith("capture");
   });
 });
+
+describe("HotkeysSection, how to change a hotkey", () => {
+  it("explains it above the hotkeys, as steps under the keyboard", async () => {
+    await show(false);
+    const guide = host.querySelector<HTMLElement>(".hk-guide")!;
+    expect(guide).not.toBeNull();
+    const steps = [...guide.querySelectorAll(".hk-guide__step")].map((s) => s.textContent);
+    expect(steps).toEqual(["Hacé clic en un atajo", "Presioná la combinación nueva", "EscCancela"]);
+    expect(guide.textContent).toContain("Cada atajo tiene que ser distinto");
+    const firstRow = host.querySelector('[data-action="dictation"]')!;
+    expect(guide.compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});

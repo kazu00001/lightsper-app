@@ -719,26 +719,111 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 
+/* Autosave chip: sunken like the recording bar's track. Turquoise ring
+   while saving, a check that draws itself and then rests, coral on error. */
 .ct-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 11px 0 8px;
+  border-radius: 999px;
+  background: var(--well);
+  box-shadow:
+    var(--well-shadow),
+    inset 0 0 0 1px var(--panel-border);
   font-size: var(--fs-xs);
-  color: var(--text-3);
-  min-height: 1em;
-  transition: color var(--dur);
-}
-/* Each state fades in as it replaces the last; the saved lamp lights. */
-.ct-save--saving,
-.ct-save--error {
-  animation: ct-fade-in var(--dur) var(--ease-out);
-}
-.ct-save--saved {
-  animation: ct-rise-in var(--dur-enter) var(--ease-out);
-}
-.ct-save--saving {
+  font-weight: 500;
   color: var(--text-2);
+  white-space: nowrap;
+  transition:
+    opacity 0.25s ease,
+    transform 0.35s var(--ease-out),
+    color 0.4s ease,
+    box-shadow 0.4s ease;
 }
-
+.ct-save--idle {
+  opacity: 0;
+  transform: scale(0.96);
+}
+.ct-save__icon {
+  position: relative;
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.ct-save__icon svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+  transform: scale(0.7);
+  transition:
+    opacity 0.2s ease,
+    transform 0.35s var(--ease-out);
+}
+.ct-save__ring {
+  stroke: var(--accent);
+}
+.ct-save__ring circle {
+  stroke-dasharray: 32 68;
+  transform-origin: 8px 8px;
+}
+.ct-save--saving .ct-save__ring {
+  opacity: 1;
+  transform: none;
+}
+.ct-save--saving .ct-save__ring circle {
+  animation: ct-spin 0.9s linear infinite;
+}
+.ct-save__check {
+  stroke: var(--accent);
+}
+.ct-save__check path {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+}
+.ct-save--saved .ct-save__check {
+  opacity: 1;
+  transform: none;
+}
+.ct-save--saved .ct-save__check path {
+  animation: ct-save-draw 0.45s var(--ease-out) 0.06s forwards;
+}
+/* After a moment the chip rests: quieter text, the check stays. */
+.ct-save--saved {
+  animation: ct-save-rest 0.9s ease 2.4s forwards;
+}
+.ct-save__x {
+  stroke: var(--danger);
+}
+.ct-save--error .ct-save__x {
+  opacity: 1;
+  transform: none;
+}
 .ct-save--error {
   color: var(--danger);
+  box-shadow:
+    var(--well-shadow),
+    inset 0 0 0 1px color-mix(in srgb, var(--danger) 45%, transparent);
+}
+.ct-save__text {
+  animation: ct-fade-in var(--dur) var(--ease-out);
+}
+@keyframes ct-save-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes ct-save-rest {
+  to {
+    color: var(--text-3);
+  }
 }
 
 .ct-spinner {
