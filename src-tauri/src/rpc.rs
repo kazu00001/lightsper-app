@@ -243,7 +243,7 @@ async fn app_rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
         }
         "takePendingWhatsNew" => ok(crate::whatsnew::take_pending()),
         "hideWindow" => {
-            let _ = window.hide();
+            crate::platform::hide_window(window);
             ok(true)
         }
         "quit" => {

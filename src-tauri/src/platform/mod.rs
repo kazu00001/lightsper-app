@@ -22,6 +22,8 @@ pub struct WindowInfo {
 }
 
 #[cfg(windows)]
+mod rest;
+#[cfg(windows)]
 mod win;
 #[cfg(windows)]
 pub use win::*;
