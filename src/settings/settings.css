@@ -2797,11 +2797,13 @@ body {
 }
 
 /* The rows under the map: the one shown on the keyboard is lit. */
+/* The highlight sits 6px inside the group card on every side, so its corners
+   follow the card (16px radius - 6px gap). */
 .hk-row {
   position: relative;
   margin: 0 -12px;
   padding: 0 12px;
-  border-radius: 12px;
+  border-radius: 10px;
   transition: background-color 0.16s ease, box-shadow 0.2s ease;
 }
 .hk-row > .ct-row {
@@ -2819,8 +2821,12 @@ body {
   background: rgba(255, 255, 255, 0.025);
   box-shadow: inset 0 0 0 1px rgba(84, 224, 208, 0.3);
 }
-.hk-row[data-active]::after {
+.hk-row[data-active]::after,
+.hk-row:has(+ .hk-row[data-active])::after {
   opacity: 0;
+}
+.hk-row:last-child {
+  margin-bottom: 6px;
 }
 
 @media (prefers-reduced-motion: reduce) {
