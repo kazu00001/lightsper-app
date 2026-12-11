@@ -1,6 +1,17 @@
 {
   "releases": [
     {
+      "version": "0.5.2",
+      "date": "2026-12-11",
+      "items": [
+        { "title": "Ajustes rediseñados", "body": "Apariencia y Capturas y video tienen diseño nuevo, con vista previa en vivo. Los selectores son un riel de luz, los interruptores un tubo que se llena y los atajos, teclas de verdad.", "art": "settings" },
+        { "title": "Barra de grabación nueva", "body": "Mientras grabás video, la barra de abajo es negro mate con una luz coral, y unas esquinas blancas marcan lo que se graba.", "art": "record" },
+        { "title": "Tres carpetas nuevas", "body": "Si no usás la isla, en Apariencia ahora podés elegir Filo de luz, Vidrio o Trazo de luz. Las tres toman el color que elijas.", "art": "dictation" },
+        { "title": "Cuánto gasta Groq", "body": "Pulido con IA, Editar con la voz, Whisper Large v3 y la transcripción de videos ahora dicen cuánto más gastan de tu cuenta de Groq.", "art": "speed" },
+        { "title": "La bandeja, con luz", "body": "El borde de arriba se prende en turquesa mientras dictás y en coral mientras grabás. Los íconos van en enchufes redondos y una luz marca la fila que señalás.", "art": "startup" }
+      ]
+    },
+    {
       "version": "0.5.1",
       "date": "2026-12-10",
       "items": [
