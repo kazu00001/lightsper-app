@@ -4,7 +4,7 @@
 // it shows up and whether something leaves the PC; "Cómo se usa" opens the
 // steps next to a short animated example.
 
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { secrets } from "../../shared/api";
 import { accelKeys } from "../../shared/hotkeyFormat";
@@ -646,6 +646,30 @@ export function ExtrasSection() {
   const noKey = useGroqKey() === false;
   const [open, setOpen] = useState<Set<FeatureId>>(() => new Set());
   const [seen, setSeen] = useState<Set<FeatureId>>(() => new Set());
+  // The groups index: jumps to a group and follows the one in view.
+  const [here, setHere] = useState<string | null>(null);
+  const sections = useRef(new Map<string, HTMLElement>());
+  const jumping = useRef(0);
+  const jump = (title: string) => {
+    setHere(title);
+    jumping.current = performance.now();
+    sections.current.get(title)?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+  };
+  useEffect(() => {
+    if (typeof IntersectionObserver !== "function") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        // A click scrolls past other groups: keep its choice until it lands.
+        if (performance.now() - jumping.current < 900) return;
+        const top = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+        const title = top?.target.getAttribute("data-group");
+        if (title) setHere(title);
+      },
+      { rootMargin: "-56px 0px -60% 0px" },
+    );
+    sections.current.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, []);
   const autoOn = autoStopValue(t.autoStopSecs) !== "0";
 
   const setOpenOf = (id: FeatureId, on: boolean) => {
@@ -866,8 +890,27 @@ export function ExtrasSection() {
         }
       />
 
+      <nav className="feat-index" aria-label="Grupos de funciones">
+        {groups.map((g) => (
+          <button key={g.title} type="button" aria-current={here === g.title ? "true" : undefined} onClick={() => jump(g.title)}>
+            {g.title}
+            <span>
+              {g.items.filter((f) => f.on).length} de {g.items.length}
+            </span>
+          </button>
+        ))}
+      </nav>
+
       {groups.map((g) => (
-        <section key={g.title} className="feat-group">
+        <section
+          key={g.title}
+          className="feat-group"
+          data-group={g.title}
+          ref={(el) => {
+            if (el) sections.current.set(g.title, el);
+            else sections.current.delete(g.title);
+          }}
+        >
           <h2>{g.title}</h2>
           <div className="feat-sheet">
             {g.items.map((f) => (
