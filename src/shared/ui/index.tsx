@@ -371,8 +371,8 @@ export function StatusPill({ label }: { label: StatusLabel }) {
   );
 }
 
-/** The Lightsper mark: a lit L on a walnut tile whose foot fades out, like
- *  something said softly. Same drawing as design/lightsper-logo.svg. */
+/** The Lightsper mark: a turquoise L lit on a matte black tile, whose foot
+ *  fades out like something said softly. Same drawing as design/lightsper-logo.svg. */
 export function Logo({ size = 28 }: { size?: number }) {
   // Gradient ids must be unique per instance: several logos can share a page.
   const id = useId().replace(/:/g, "");
@@ -380,21 +380,33 @@ export function Logo({ size = 28 }: { size?: number }) {
     <svg width={size} height={size} viewBox="0 0 64 64" aria-label="Lightsper" role="img">
       <defs>
         <linearGradient id={`${id}t`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#3a3029" />
-          <stop offset="1" stopColor="#241d18" />
+          <stop offset="0" stopColor="#1c1c20" />
+          <stop offset="1" stopColor="#0a0a0b" />
+        </linearGradient>
+        <linearGradient id={`${id}e`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffffff" stopOpacity="0.22" />
+          <stop offset="1" stopColor="#ffffff" stopOpacity="0.06" />
         </linearGradient>
         <linearGradient id={`${id}s`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ffd08a" />
-          <stop offset="1" stopColor="#ffb547" />
+          <stop offset="0" stopColor="#b8fff5" />
+          <stop offset="1" stopColor="#54e0d0" />
         </linearGradient>
         <linearGradient id={`${id}f`} gradientUnits="userSpaceOnUse" x1="19" y1="0" x2="54" y2="0">
-          <stop offset="0" stopColor="#ffb547" />
-          <stop offset="0.25" stopColor="#ffb547" stopOpacity="0.9" />
-          <stop offset="1" stopColor="#ffb547" stopOpacity="0" />
+          <stop offset="0" stopColor="#54e0d0" />
+          <stop offset="0.25" stopColor="#54e0d0" stopOpacity="0.9" />
+          <stop offset="1" stopColor="#54e0d0" stopOpacity="0" />
         </linearGradient>
+        <filter id={`${id}g`} x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="2.4" />
+        </filter>
       </defs>
-      <rect x="2" y="2" width="60" height="60" rx="16" fill={`url(#${id}t)`} stroke="#5a4d41" strokeWidth="1.5" />
+      <rect x="2" y="2" width="60" height="60" rx="16" fill={`url(#${id}t)`} />
+      <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" fill="none" stroke={`url(#${id}e)`} strokeWidth="1.5" />
       <g transform="translate(4 2) scale(0.875)">
+        <g filter={`url(#${id}g)`} opacity="0.55">
+          <path d="M15 15h8v28h31v8H19a4 4 0 0 1-4-4z" fill={`url(#${id}f)`} />
+          <path d="M15 15a4 4 0 0 1 8 0v32h-8z" fill="#54e0d0" />
+        </g>
         <path d="M15 15h8v28h31v8H19a4 4 0 0 1-4-4z" fill={`url(#${id}f)`} />
         <path d="M15 15a4 4 0 0 1 8 0v32h-8z" fill={`url(#${id}s)`} />
       </g>

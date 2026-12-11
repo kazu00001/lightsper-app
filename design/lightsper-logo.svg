@@ -1,15 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 64 64">
   <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3029"/><stop offset="1" stop-color="#241d18"/></linearGradient>
-    <linearGradient id="stem" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd08a"/><stop offset="1" stop-color="#ffb547"/></linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c1c20"/><stop offset="1" stop-color="#0a0a0b"/></linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.06"/></linearGradient>
+    <linearGradient id="stem" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b8fff5"/><stop offset="1" stop-color="#54e0d0"/></linearGradient>
     <linearGradient id="foot" gradientUnits="userSpaceOnUse" x1="19" y1="0" x2="54" y2="0">
-      <stop offset="0" stop-color="#ffb547"/>
-      <stop offset="0.25" stop-color="#ffb547" stop-opacity="0.9"/>
-      <stop offset="1" stop-color="#ffb547" stop-opacity="0"/>
+      <stop offset="0" stop-color="#54e0d0"/>
+      <stop offset="0.25" stop-color="#54e0d0" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#54e0d0" stop-opacity="0"/>
     </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2.4"/></filter>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#tile)" stroke="#5a4d41" stroke-width="1.5"/>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#tile)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" fill="none" stroke="url(#edge)" stroke-width="1.5"/>
   <g transform="translate(4 2) scale(0.875)">
+    <g filter="url(#glow)" opacity="0.55">
+      <path d="M15 15h8v28h31v8H19a4 4 0 0 1-4-4z" fill="url(#foot)"/>
+      <path d="M15 15a4 4 0 0 1 8 0v32h-8z" fill="#54e0d0"/>
+    </g>
     <path d="M15 15h8v28h31v8H19a4 4 0 0 1-4-4z" fill="url(#foot)"/>
     <path d="M15 15a4 4 0 0 1 8 0v32h-8z" fill="url(#stem)"/>
   </g>
