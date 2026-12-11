@@ -1,5 +1,5 @@
-import { Cloud, Cpu, Download, HardDrive } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Check, Cloud, Cpu, Download, HardDrive } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { dictation } from "../../shared/api";
 import type { DeepPartial, LocalModelStatus, Settings } from "../../shared/types";
 import { Button, ConfirmButton, Field, Group, Segmented, Select, Toggle, formatBytes } from "../../shared/ui";
@@ -16,6 +16,11 @@ const LOCAL_MODELS: { value: T["localModel"]; name: string; label: string; size:
   { value: "small", name: "Small", label: "Small — equilibrado", size: "unos 490 MB" },
   { value: "large-v3-turbo", name: "Large v3 Turbo", label: "Large v3 Turbo — el más preciso", size: "unos 1,6 GB" },
 ];
+
+/** Removing is instant on disk; the emptying bar lasts this long so it is seen. */
+const REMOVE_MS = 900;
+/** How long "Modelo quitado" stays before the field is back to normal. */
+const REMOVED_MS = 4000;
 
 /** Friendly model name for copy ("Large v3 Turbo", not "large-v3-turbo"). */
 const modelName = (id: string) => LOCAL_MODELS.find((m) => m.value === id)?.name ?? id;
@@ -139,6 +144,12 @@ function LocalModel({ selected, onSelect }: { selected: T["localModel"]; onSelec
   const [error, setError] = useState<string | null>(null);
   // From the click until the download reports in: the key shows it is busy.
   const [starting, setStarting] = useState(false);
+  // Removing: the bytes being freed, while the bar empties. Removed: the
+  // bytes freed, said for a few seconds.
+  const [removing, setRemoving] = useState<number | null>(null);
+  const [removed, setRemoved] = useState<number | null>(null);
+  const removedTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(removedTimer.current), []);
   useEffect(() => {
     let live = true;
     dictation
@@ -166,7 +177,26 @@ function LocalModel({ selected, onSelect }: { selected: T["localModel"]; onSelec
       setError(errorText(e, "No se pudo instalar el modelo. Revisá tu conexión."));
     });
   };
-  const remove = () => dictation.localModelRemove().catch((e) => setError(errorText(e)));
+  const remove = async () => {
+    if (removing !== null || !st) return;
+    const bytes = st.sizeBytes;
+    setError(null);
+    setRemoving(bytes);
+    const seen = new Promise((r) => window.setTimeout(r, REMOVE_MS));
+    try {
+      await Promise.all([dictation.localModelRemove(), seen]);
+    } catch (e) {
+      await seen;
+      setRemoving(null);
+      setError(errorText(e));
+      return;
+    }
+    setRemoving(null);
+    setSt((s) => s && { ...s, installed: false, sizeBytes: 0 });
+    setRemoved(bytes);
+    window.clearTimeout(removedTimer.current);
+    removedTimer.current = window.setTimeout(() => setRemoved(null), REMOVED_MS);
+  };
   const err = error ?? st?.error ?? null;
 
   return (
@@ -174,8 +204,17 @@ function LocalModel({ selected, onSelect }: { selected: T["localModel"]; onSelec
       <Field label="Modelo local" hint={`Se descarga una sola vez (${info.size}).`}>
         <Select label="Modelo local" value={selected} width={280} onChange={onSelect} options={LOCAL_MODELS} />
       </Field>
-      <Field label="Estado del modelo" stacked={!!st?.installing}>
-        {st?.installing ? (
+      <Field label="Estado del modelo" stacked={!!st?.installing || removing !== null}>
+        {removing !== null ? (
+          <div className="stack">
+            <span className="muted">
+              Quitando «{info.name}»… se liberan {formatBytes(removing)}
+            </span>
+            <div className="progress progress--drain" role="progressbar" aria-label="Quitando el modelo local">
+              <i style={{ animationDuration: `${REMOVE_MS}ms` }} />
+            </div>
+          </div>
+        ) : st?.installing ? (
           <div className="stack">
             <span className="muted">Descargando el modelo… {st.progress !== null ? `${Math.round(st.progress * 100)} %` : ""}</span>
             <ProgressBar value={st.progress} label="Descarga del modelo local" />
@@ -188,9 +227,16 @@ function LocalModel({ selected, onSelect }: { selected: T["localModel"]; onSelec
             <ConfirmButton label="Quitar" confirmLabel="¿Quitar el modelo?" onConfirm={() => void remove()} />
           </>
         ) : (
+          <>
+            {removed !== null && (
+              <span className="ok-text model-removed" role="status">
+                <Check size={14} className="model-removed__check" /> Modelo quitado · {formatBytes(removed)} liberados
+              </span>
+            )}
           <Button variant="primary" icon={<Download size={16} />} loading={starting} onClick={install}>
             {st?.installed ? `Instalar ${info.name}` : "Instalar modelo"}
           </Button>
+          </>
         )}
       </Field>
       {st?.installed && !installedHere && !st.installing && (
@@ -203,7 +249,7 @@ function LocalModel({ selected, onSelect }: { selected: T["localModel"]; onSelec
           {err}
         </Notice>
       )}
-      {!st?.installed && !st?.installing && !err && (
+      {!st?.installed && !st?.installing && !err && removing === null && removed === null && (
         <Notice tone="warn">Sin un modelo instalado, el dictado local no puede transcribir.</Notice>
       )}
     </>
