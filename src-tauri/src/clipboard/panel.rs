@@ -46,14 +46,26 @@ pub fn toggle(app: &AppHandle) {
     let t0 = Instant::now();
     let w = match app.get_webview_window(LABEL) {
         Some(w) => w,
-        None => match winmgr::build(app, &opts()) {
-            Ok(w) => w,
-            Err(e) => {
+        None => {
+            // Built on demand (the prewarmed page was lost): showing it now
+            // would show an empty panel and its page would miss
+            // `popup:opened`. Open it once the page reports ready.
+            winmgr::register_popup(LABEL);
+            if let Err(e) = winmgr::build(app, &opts()) {
                 log::error!("clipboard panel window: {e}");
                 crate::toast::error(app, "No se pudo abrir el portapapeles. Probá de nuevo.");
                 return;
             }
-        },
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let until = Instant::now() + std::time::Duration::from_secs(3);
+                while !winmgr::is_ready(LABEL) && Instant::now() < until {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+                toggle(&app);
+            });
+            return;
+        }
     };
     if !w.is_visible().unwrap_or(false) {
         TARGET.store(win::paste_target(), Ordering::SeqCst);
