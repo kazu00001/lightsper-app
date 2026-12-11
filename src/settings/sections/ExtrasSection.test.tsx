@@ -21,6 +21,7 @@ const POLISH = "Pulido con IA";
 const EDIT = "Editar con la voz";
 const DELAY = "Captura con espera";
 const SEARCH = "Buscar dentro de las capturas";
+const CLICKS = "Resaltar los clics";
 const QUICK = "Pegado rápido con números";
 const PAUSE = "Pausar los atajos";
 const NO_KEY = "Necesita tu clave de Groq. Es gratis y se guarda en esta PC.";
@@ -42,12 +43,12 @@ afterEach(() => {
 });
 
 type Dictation = { autoStopSecs?: number; aiPolish?: boolean; aiPolishStyle?: string; voiceEdit?: boolean; holdToTalk?: boolean; dictateAndSend?: boolean };
-type Capture = { delayedCapture?: boolean; delaySecs?: number; searchText?: boolean };
+type Capture = { delayedCapture?: boolean; delaySecs?: number; searchText?: boolean; videoClickHighlight?: boolean };
 
 async function show(t: Dictation = {}, hasKey: boolean | "unknown" = true, c: Capture = {}, more: { quick?: boolean; pause?: boolean } = {}): Promise<void> {
   const settings = {
     transcription: { autoStopSecs: 0, aiPolish: false, aiPolishStyle: "clean", voiceEdit: false, holdToTalk: false, dictateAndSend: false, ...t },
-    capture: { delayedCapture: false, delaySecs: 3, searchText: false, ...c },
+    capture: { delayedCapture: false, delaySecs: 3, searchText: false, videoClickHighlight: false, ...c },
     clipboard: { quickPasteNumbers: more.quick ?? false },
     app: { pauseHotkeysMenu: more.pause ?? false },
     hotkeys: { dictation: "Alt+Shift+Space", capture: "Alt+Shift+KeyS", record: "Alt+Shift+KeyR", clipboard: "Alt+Shift+KeyV", voiceEdit: "Alt+Shift+KeyM", dictateSend: "Alt+Shift+KeyE" },
@@ -68,27 +69,37 @@ const button = (scope: ParentNode, text: string) => Array.from(scope.querySelect
 const click = (el: HTMLElement) => act(async () => el.click());
 
 describe("ExtrasSection", () => {
-  it("lists the nine features in their groups, every one off, and counts the ones on", async () => {
+  it("turns the click rings for recordings on and off", async () => {
+    await show();
+    expect(row(CLICKS).textContent).toContain("Se ve en tus grabaciones de video");
+    await click(sw(CLICKS));
+    expect(save).toHaveBeenLastCalledWith({ capture: { videoClickHighlight: true } });
+    await show({}, true, { videoClickHighlight: true });
+    await click(sw(CLICKS));
+    expect(save).toHaveBeenLastCalledWith({ capture: { videoClickHighlight: false } });
+  });
+
+  it("lists the ten features in their groups, every one off, and counts the ones on", async () => {
     await show();
     const text = host.textContent ?? "";
-    const order = ["Dictado", AUTO, HOLD, SEND, POLISH, EDIT, "Capturas", DELAY, SEARCH, "Portapapeles", QUICK, "Bandeja", PAUSE];
+    const order = ["Dictado", AUTO, HOLD, SEND, POLISH, EDIT, "Capturas", DELAY, SEARCH, "Grabación", CLICKS, "Portapapeles", QUICK, "Bandeja", PAUSE];
     order.reduce((at, s) => {
       const i = text.indexOf(s, at);
       expect(i, s).toBeGreaterThanOrEqual(at);
       return i;
     }, 0);
-    for (const t of [AUTO, HOLD, SEND, POLISH, EDIT, DELAY, SEARCH, QUICK, PAUSE]) expect(sw(t).getAttribute("aria-checked"), t).toBe("false");
-    expect(host.querySelector(".tally")?.textContent).toBe("0 de 9 prendidas");
+    for (const t of [AUTO, HOLD, SEND, POLISH, EDIT, DELAY, SEARCH, CLICKS, QUICK, PAUSE]) expect(sw(t).getAttribute("aria-checked"), t).toBe("false");
+    expect(host.querySelector(".tally")?.textContent).toBe("0 de 10 prendidas");
   });
 
   it("counts the features that are on", async () => {
     await show({ aiPolish: true, autoStopSecs: 2, holdToTalk: true }, true, { searchText: true });
-    expect(host.querySelector(".tally")?.textContent).toBe("4 de 9 prendidas");
+    expect(host.querySelector(".tally")?.textContent).toBe("4 de 10 prendidas");
     // One segment per feature; the ones that are on are lit.
     const segs = [...host.querySelectorAll(".tally__meter i")];
-    expect(segs).toHaveLength(9);
+    expect(segs).toHaveLength(10);
     expect(segs.filter((i) => i.classList.contains("is-on"))).toHaveLength(4);
-    expect(host.querySelector(".tally")?.getAttribute("aria-label")).toBe("4 de 9 prendidas");
+    expect(host.querySelector(".tally")?.getAttribute("aria-label")).toBe("4 de 10 prendidas");
   });
 
   it("turns holding the dictation shortcut on and off, and shows that shortcut", async () => {

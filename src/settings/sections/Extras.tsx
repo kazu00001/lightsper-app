@@ -121,6 +121,13 @@ const G = {
       <path d="M7 8l1.5-1.2V13M11.5 7.5h3l-2 2.3c1.3 0 2 .6 2 1.6s-.8 1.6-1.8 1.6c-.6 0-1-.2-1.3-.5" strokeWidth="1.4" />
     </>,
   ),
+  click: svg(
+    18,
+    <>
+      <path d="M8 7.5v9l2.4-2.3 1.7 3.6 1.6-.8-1.7-3.5h3.2z" strokeWidth="1.4" strokeLinejoin="round" />
+      <path d="M4.2 4.2 5.6 5.6M8 2.5v2M2.5 8h2M11.8 4.2l-1.4 1.4" strokeWidth="1.5" />
+    </>,
+  ),
   pause: svg(
     18,
     <>
@@ -296,7 +303,7 @@ function Tray({ items }: { items: [string, string, boolean?][] }) {
   );
 }
 
-type FeatureId = "auto" | "hold" | "send" | "polish" | "edit" | "delay" | "find" | "quick" | "pause";
+type FeatureId = "auto" | "hold" | "send" | "polish" | "edit" | "delay" | "find" | "clicks" | "quick" | "pause";
 
 interface Scene {
   cls: string;
@@ -484,6 +491,26 @@ function scenes(s: Settings): Record<FeatureId, Scene> {
             </div>
           </div>
           <div className="pasted">{Ico.check}Pegado</div>
+        </div>
+      ),
+    },
+    clicks: {
+      cls: "d-clicks",
+      beats: [
+        { wait: 0, cls: "", cap: "Grabando la pantalla", lit: 0 },
+        { wait: 900, cls: "s2", cap: "Hacés clic", lit: 1 },
+        { wait: 1300, cls: "s2 s3", cap: "En el video se ve dónde", lit: 2 },
+      ],
+      render: () => (
+        <div className="scene">
+          <div className="win">
+            <i />
+            <i />
+            <b>Enviar</b>
+          </div>
+          <span className="ring" />
+          <span className="arrow">{G.click}</span>
+          <span className="rec">REC</span>
         </div>
       ),
     },
@@ -761,6 +788,21 @@ export function ExtrasSection() {
           note: "Las capturas que ya tenías se leen de a poco, en segundo plano, sin frenar la PC.",
           on: c.searchText,
           set: (searchText) => sv.save({ capture: { searchText } }),
+        },
+      ],
+    },
+    {
+      title: "Grabación",
+      items: [
+        {
+          id: "clicks",
+          title: "Resaltar los clics",
+          glyph: G.click,
+          text: "Cada clic que hacés mientras grabás aparece como un círculo que se desvanece, así el que mira el video ve dónde tocaste.",
+          facts: [{ kind: "pin", content: "Se ve en tus grabaciones de video" }],
+          steps: ["Prendé esta función.", "Grabá un video como siempre.", "Cada clic deja un círculo en la grabación, justo donde tocaste."],
+          on: c.videoClickHighlight,
+          set: (videoClickHighlight) => sv.save({ capture: { videoClickHighlight } }),
         },
       ],
     },
