@@ -471,7 +471,9 @@ impl Settings {
         let a = &mut self.appearance;
         one_of(&mut a.theme, &["plum", "sand", "night", "forest", "graphite", "slate"], "plum");
         one_of(&mut a.mode, &["dark", "light", "system"], "dark");
-        one_of(&mut a.folder_model, &["island", "animated", "metallic", "realistic", "pill"], "island");
+        // Only the island and the realistic folder are offered; the retired
+        // models (animated, metallic, pill) open as the island.
+        one_of(&mut a.folder_model, &["island", "realistic"], "island");
         one_of(&mut a.controls_position, &["right", "left", "top", "bottom"], "right");
         one_of(&mut a.papers_motion, &["wave", "stairs"], "wave");
         hex_or_none(&mut a.folder_color);
@@ -944,8 +946,16 @@ mod tests {
         let s = parse(r#"{"version":2,"appearance":{"folderModel":"metallic","folderScale":1.1}}"#).unwrap();
         assert_eq!(s.appearance.folder_model, "island");
         assert_eq!(s.appearance.folder_scale, 1.1);
-        let s = parse(r#"{"version":3,"appearance":{"folderModel":"metallic"}}"#).unwrap();
-        assert_eq!(s.appearance.folder_model, "metallic");
+        let s = parse(r#"{"version":3,"appearance":{"folderModel":"realistic"}}"#).unwrap();
+        assert_eq!(s.appearance.folder_model, "realistic");
+    }
+
+    #[test]
+    fn retired_indicator_models_open_as_the_island() {
+        for retired in ["animated", "metallic", "pill"] {
+            let s = parse(&format!(r#"{{"version":3,"appearance":{{"folderModel":"{retired}"}}}}"#)).unwrap();
+            assert_eq!(s.appearance.folder_model, "island", "{retired}");
+        }
     }
 
     #[test]

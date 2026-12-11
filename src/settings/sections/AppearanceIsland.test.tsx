@@ -46,8 +46,13 @@ describe("Apariencia: indicador de dictado", () => {
     expect(host.textContent).not.toContain("Movimiento de los papeles");
   });
 
+  it("offers only the island and the realistic 3D folder", async () => {
+    await show("island");
+    expect(radios().map((r) => r.querySelector("b")!.textContent)).toEqual(["Isla", "Realista 3D"]);
+  });
+
   it("keeps the folder settings for the folder models", async () => {
-    await show("metallic");
+    await show("realistic");
     expect(host.querySelector(".ctf")).not.toBeNull();
     expect(host.textContent).toContain("Movimiento de los papeles");
     await act(async () => radios()[0].click());
@@ -77,7 +82,7 @@ describe("Apariencia: the new layout", () => {
   it("says the island has nothing to adjust", async () => {
     await show("island");
     expect(host.textContent).toContain("La isla no tiene nada que ajustar");
-    await show("animated");
+    await show("realistic");
     expect(host.textContent).not.toContain("La isla no tiene nada que ajustar");
   });
 

@@ -24,6 +24,11 @@
     transform 0.5s var(--isl-spring),
     opacity 0.28s ease;
 }
+/* Paused shows a wider tag ("En pausa") and three keys: the stop key keeps
+   the same 7 px from the rim as while listening. */
+.isl[data-state="paused"] {
+  width: 280px;
+}
 .isl[data-state="transcribing"] {
   width: 196px;
 }

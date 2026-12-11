@@ -804,8 +804,16 @@ export function ExtrasSection() {
         id="extras"
         save={sv}
         aside={
-          <span className="tally">
-            <b key={count}>{count}</b> de {all.length} prendidas
+          // A sunken chip with one segment per feature; the ones that are on light up.
+          <span className="tally" aria-label={`${count} de ${all.length} prendidas`}>
+            <span className="tally__meter" aria-hidden>
+              {all.map((f, i) => (
+                <i key={f.id} className={i < count ? "is-on" : ""} style={{ "--i": i } as CSSProperties} />
+              ))}
+            </span>
+            <span className="tally__text" aria-hidden>
+              <b key={count}>{count}</b> de {all.length} prendidas
+            </span>
           </span>
         }
       />
