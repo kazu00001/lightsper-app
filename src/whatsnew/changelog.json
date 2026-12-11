@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.5.3",
+      "date": "2026-12-11",
+      "items": [
+        { "title": "Usa menos memoria", "body": "Las ventanas que Lightsper deja listas en segundo plano liberan memoria si no las usás, y el micrófono no trabaja de más cuando no lo tenés siempre listo.", "art": "speed" },
+        { "title": "Demos prolijas", "body": "En Funciones opcionales, los avisos de «Cómo se usa» ya no se salen del recuadro, y el contador de funciones prendidas quedó alineado.", "art": "settings" },
+        { "title": "Acerca de, más simple", "body": "Sacamos la lista de componentes de terceros: ahí solo queda la versión, el repositorio y la licencia.", "art": "logo" }
+      ]
+    },
+    {
       "version": "0.5.2",
       "date": "2026-12-11",
       "items": [
