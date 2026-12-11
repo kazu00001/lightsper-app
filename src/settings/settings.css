@@ -2510,6 +2510,9 @@ body {
 .settings .d-edit.s3 .say { opacity: 1; max-width: 160px; }
 .settings .toast { position: absolute; left: 50%; bottom: 12px; transform: translate(-50%, 8px); opacity: 0; display: flex; align-items: center; gap: 8px; padding: 6px 11px; border-radius: 9px; background: rgba(24, 24, 28, .95); box-shadow: 0 0 0 1px rgba(255, 255, 255, .1) inset, 0 12px 24px -12px #000; font-size: 12px; color: var(--ink-2); white-space: nowrap; transition: opacity .3s, transform .5s var(--spring); z-index: 2; }
 .settings .toast svg { width: 14px; height: 14px; color: var(--light); }
+/* The demo stage is narrow: the toast may take two lines, never spill out of it. */
+.settings .scene .toast { width: max-content; max-width: calc(100% - 24px); white-space: normal; flex-wrap: wrap; justify-content: center; row-gap: 4px; column-gap: 6px; text-align: center; line-height: 1.35; }
+.settings .scene .toast svg { flex: none; }
 .settings .d-edit.s5 .toast, .settings .d-pause.s3 .toast { opacity: 1; transform: translate(-50%, 0); }
 
 /* Tray scenes (delayed capture, pause) */
