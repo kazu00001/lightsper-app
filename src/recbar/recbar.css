@@ -122,6 +122,15 @@
     opacity 0.18s ease,
     transform 0.28s var(--out);
 }
+/* Wider digit cells than the shared 0.45em: the bold face fills that cell, so
+   "14" touched and a narrow "1" left a gap after the colon. A little room
+   under the state word too. */
+.rb__clock {
+  margin-top: 2px;
+}
+.rb__clock .ct-dg {
+  width: 0.56em;
+}
 .rb__clock.is-paused {
   color: var(--rb-ink-3);
 }
