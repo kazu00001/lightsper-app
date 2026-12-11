@@ -119,7 +119,7 @@
   padding-left: 18px;
 }
 
-/* Primary: the lit amber key, the one thing in a view that glows. */
+/* Primary: the lit turquoise key, the one thing in a view that glows. */
 .ct-btn--primary {
   --wash: rgba(255, 255, 255, 0.24);
   background: var(--lit);
@@ -177,7 +177,7 @@
 .ct-btn:disabled:not([aria-busy="true"]) {
   box-shadow: var(--key-edge);
 }
-/* A disabled primary drops its amber too: dimmed amber still reads as a live
+/* A disabled primary drops its turquoise too: dimmed turquoise still reads as a live
    action. A busy one keeps it, since it is working. */
 .ct-btn--primary:disabled:not([aria-busy="true"]) {
   background: var(--key);
@@ -288,8 +288,8 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: linear-gradient(180deg, #6a5b4d, #4f433a);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.18), 0 1px 0 var(--key-drop);
+  background: linear-gradient(180deg, #3c3c42, #2b2b30);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 0 var(--key-drop);
   transition: transform var(--dur) var(--ease-detent);
 }
 .ct-toggle__knob::after {
@@ -297,13 +297,13 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: radial-gradient(circle at 50% 38%, #ffd691 0%, var(--accent) 60%, var(--accent-2) 100%);
+  background: radial-gradient(circle at 50% 38%, var(--accent-hi) 0%, var(--accent) 60%, var(--accent-2) 100%);
   box-shadow: var(--glow-amber);
   opacity: 0;
   transition: opacity var(--dur-exit) var(--ease-out);
 }
 .ct-toggle:hover:not(:disabled) .ct-toggle__knob {
-  background: linear-gradient(180deg, #766657, #574a3f);
+  background: linear-gradient(180deg, #46464d, #34343a);
 }
 .ct-toggle:active:not(:disabled) .ct-toggle__knob {
   transform: scale(0.9);
@@ -504,7 +504,7 @@
 .ct-seg button.is-on {
   background: var(--key);
   color: var(--text);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.09), 0 1px 0 var(--key-drop);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 0 var(--key-drop);
 }
 .ct-seg button.is-on svg {
   color: var(--accent-text);
@@ -520,7 +520,7 @@
   z-index: 0;
   border-radius: calc(var(--r-m) - 3px);
   background: var(--key);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.09), 0 1px 0 var(--key-drop);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 0 var(--key-drop);
   pointer-events: none;
   transition:
     transform var(--dur) var(--ease-out),
@@ -546,9 +546,9 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: linear-gradient(180deg, #6a5b4d, #4f433a);
+  background: linear-gradient(180deg, #3c3c42, #2b2b30);
   border: 1px solid var(--key-border);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.2), 0 2px 0 var(--key-drop);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 2px 0 var(--key-drop);
   transition:
     transform var(--dur-release) var(--ease-out),
     border-color var(--dur-fast),
@@ -559,12 +559,12 @@
 }
 .ct-slider input:active::-webkit-slider-thumb {
   transform: translateY(1px);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.14), 0 1px 0 var(--key-drop);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 1px 0 var(--key-drop);
   transition-duration: var(--dur-press);
 }
 .ct-slider input:focus-visible::-webkit-slider-thumb {
   border-color: color-mix(in srgb, var(--accent) 70%, var(--key-border));
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.2), 0 2px 0 var(--key-drop), 0 0 0 3px var(--accent-soft);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 2px 0 var(--key-drop), 0 0 0 3px var(--accent-soft);
 }
 .ct-slider input:disabled {
   opacity: 0.5;
@@ -635,7 +635,7 @@
   background: var(--well);
   border: 1px solid var(--key-border);
   box-shadow: 0 1px 0 var(--key-drop);
-  /* About #e3d6c4 on walnut; turns dark with a bright custom background. */
+  /* About #d8d8dc on matte black; turns dark with a bright custom background. */
   color: color-mix(in srgb, var(--text) 70%, var(--text-2));
   line-height: 1.2;
 }
@@ -716,7 +716,7 @@
   border-radius: var(--r-l);
   background: var(--panel);
   border: 1px solid var(--panel-border);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.06), 0 2px 6px rgba(12, 7, 3, 0.25);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 
 .ct-save {
@@ -799,7 +799,7 @@
   animation: ct-blink 1.4s ease-in-out infinite;
 }
 
-/* Focus ring: the amber outline from base.css draws in (it tightens from
+/* Focus ring: the turquoise outline from base.css draws in (it tightens from
    4px out and fades up) instead of snapping on. Scoped to the kit's own
    controls so it never replaces another element's animation. */
 .ct-btn:focus-visible,

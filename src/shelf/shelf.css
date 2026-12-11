@@ -1,10 +1,10 @@
 /* Shelf window ("Estante"), opaque and resizable (min 260×240).
-   Estudio: a walnut console with a Big Shoulders title, items that light
+   Estudio: a matte black console with a Big Shoulders title, items that light
    up like the tray menu rows and a recessed drop well. Theme tokens only. */
 
 .sh {
-  /* Amber and red used as ink (icons, count, drop well, errors); darkened
-     on a light custom background, where the theme's light amber and red
+  /* Turquoise and red used as ink (icons, count, drop well, errors); darkened
+     on a light custom background, where the theme's light turquoise and red
      fall below readable contrast. */
   --sh-accent-ink: var(--accent-text);
   --sh-danger-ink: var(--danger);
@@ -18,7 +18,7 @@
   background-position: center;
   color: var(--text);
   border: 1px solid var(--panel-border);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.07);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   overflow: hidden;
 }
 [data-custom-bg="true"] .sh {
@@ -26,7 +26,7 @@
   box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--bg) 55%, transparent);
 }
 [data-custom-bg="true"][data-ink="dark"] .sh {
-  --sh-accent-ink: #9a5800;
+  --sh-accent-ink: #0b7a6e;
   --sh-danger-ink: #b3261e;
 }
 
@@ -62,9 +62,9 @@
   transition: filter var(--dur) var(--ease-out);
 }
 .sh.is-over .sh-title svg {
-  filter: drop-shadow(0 0 5px rgba(255, 181, 71, 0.7));
+  filter: drop-shadow(0 0 5px rgba(84, 224, 208, 0.7));
 }
-/* Item count: an amber readout in a small well. */
+/* Item count: an turquoise readout in a small well. */
 .sh-count {
   flex: none;
   min-width: 24px;
@@ -258,7 +258,7 @@
 /* Dragging over an empty shelf lights the well like a lamp. */
 .sh.is-over .sh-drop {
   border-color: var(--sh-accent-ink);
-  box-shadow: var(--well-shadow), 0 0 14px rgba(255, 181, 71, 0.28);
+  box-shadow: var(--well-shadow), 0 0 14px rgba(84, 224, 208, 0.28);
 }
 .sh-drop svg {
   width: 24px;
@@ -322,7 +322,7 @@
   border: 2px dashed var(--sh-accent-ink);
   border-radius: var(--r-l);
   background: color-mix(in srgb, var(--bg) 86%, transparent);
-  box-shadow: inset 0 0 28px rgba(255, 181, 71, 0.16);
+  box-shadow: inset 0 0 28px rgba(84, 224, 208, 0.16);
   color: var(--sh-accent-ink);
   font-family: var(--font-display);
   font-size: var(--fs-xl);

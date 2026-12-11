@@ -36,7 +36,7 @@ const TOOLBOX: { tool: Tool; label: string; Icon: () => ReactElement }[] = [
 
 
 /** Pen colors come from theme tokens (resolved to real colors for the canvas). */
-// Four clearly different inks (amber and paused yellow are too close to pair).
+// Four clearly different inks (turquoise and paused yellow are too close to pair).
 const PEN_VARS = ["--st-recording", "--accent", "--st-ready", "--st-transcribing"] as const;
 
 function cssVar(name: string): string {

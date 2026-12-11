@@ -1,5 +1,5 @@
 /* Onboarding window (760×560, fixed). Reuses settings.css helpers.
-   Estudio look: a walnut room, hardware panels, lamps for each step. */
+   Estudio look: a matte black room, hardware panels, lamps for each step. */
 
 .ob {
   display: flex;
@@ -52,7 +52,7 @@
   border-radius: 0;
 }
 
-/* Progress: a recessed track with an amber lamp strip. */
+/* Progress: a recessed track with an turquoise lamp strip. */
 .ob-progress {
   height: 4px;
   flex: none;
@@ -63,7 +63,7 @@
   display: block;
   height: 100%;
   background: linear-gradient(90deg, var(--accent-2), var(--accent));
-  box-shadow: 0 0 10px rgba(255, 181, 71, 0.6);
+  box-shadow: 0 0 10px rgba(84, 224, 208, 0.6);
   transform-origin: left;
   transition: transform 220ms var(--ease-out);
 }
@@ -108,7 +108,7 @@
   padding: 0 28px;
   border-top: 1px solid var(--panel-border);
   background: var(--panel);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 .ob-foot__count {
   flex: 1;
@@ -163,7 +163,7 @@
   padding-top: 32px;
 }
 .ob-welcome > svg:first-child {
-  filter: drop-shadow(0 0 18px rgba(255, 181, 71, 0.35));
+  filter: drop-shadow(0 0 18px rgba(84, 224, 208, 0.35));
 }
 .ob-welcome h1 {
   margin: 10px 0 0;
@@ -196,7 +196,7 @@
   gap: 14px;
   margin-bottom: 18px;
 }
-/* The step's key: raised, with its icon lit amber. */
+/* The step's key: raised, with its icon lit turquoise. */
 .ob-head__icon {
   display: grid;
   place-items: center;
@@ -210,7 +210,7 @@
   color: var(--accent-text);
 }
 .ob-head__icon svg {
-  filter: drop-shadow(0 0 6px rgba(255, 181, 71, 0.5));
+  filter: drop-shadow(0 0 6px rgba(84, 224, 208, 0.5));
 }
 .ob-head h2 {
   margin: 0;
@@ -230,7 +230,7 @@
   border-radius: var(--r-l);
   background: var(--panel);
   border: 1px solid var(--panel-border);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.06), 0 2px 6px rgba(12, 7, 3, 0.25);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 .ob-sub {
   margin: 20px 0 8px;
@@ -259,7 +259,7 @@
   border-radius: var(--r-l);
   background: var(--panel);
   border: 1px solid var(--panel-border);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.06), 0 2px 6px rgba(12, 7, 3, 0.25);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 .ob-key .groq-key {
   width: 100%;
@@ -367,7 +367,7 @@
   border-radius: var(--r-m);
   background: var(--panel);
   border: 1px solid var(--panel-border);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.06), 0 2px 6px rgba(12, 7, 3, 0.25);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 .groq-guide p {
   margin: 0;
@@ -382,8 +382,8 @@
   height: 17px;
   margin-right: 6px;
   border-radius: 50%;
-  background: radial-gradient(circle at 50% 38%, #ffd691 0%, var(--accent) 60%, var(--accent-2) 100%);
-  box-shadow: 0 0 8px rgba(255, 181, 71, 0.55);
+  background: radial-gradient(circle at 50% 38%, var(--accent-hi) 0%, var(--accent) 60%, var(--accent-2) 100%);
+  box-shadow: 0 0 8px rgba(84, 224, 208, 0.55);
   color: var(--accent-ink);
   font-family: var(--font-display);
   font-size: 12px;
@@ -487,14 +487,14 @@
   border-radius: var(--r-l);
   background: var(--panel);
   border: 1px solid var(--panel-border);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.06), 0 2px 6px rgba(12, 7, 3, 0.25);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 2px 6px rgba(0, 0, 0, 0.25);
   font-weight: 500;
   line-height: 1.4;
 }
 .ob-privacy svg {
   flex: none;
   color: var(--accent-text);
-  filter: drop-shadow(0 0 6px rgba(255, 181, 71, 0.45));
+  filter: drop-shadow(0 0 6px rgba(84, 224, 208, 0.45));
 }
 
 .ob-done {
