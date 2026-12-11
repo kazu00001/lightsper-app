@@ -41,6 +41,44 @@ async function render(value: string) {
 const clearButton = () => host.querySelector<HTMLButtonElement>('button[aria-label="Quitar atajo"]');
 const resetButton = () => host.querySelector<HTMLButtonElement>('button[aria-label="Volver al atajo predeterminado"]');
 
+const press = (code: string, mods: KeyboardEventInit = {}) =>
+  act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { code, key: code, bubbles: true, cancelable: true, ...mods }));
+  });
+const button = (name: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === name);
+
+describe("HotkeyField: a single key", () => {
+  it("asks before saving a key that types, and saves it when you confirm", async () => {
+    await render("Alt+Shift+KeyB");
+    await act(async () => host.querySelector<HTMLElement>(".hotkey__field")!.click());
+    await press("KeyA");
+    expect(api.hotkeys.set).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("deja de escribirse en todas las apps");
+    await act(async () => button("Usar igual")!.click());
+    expect(api.hotkeys.set).toHaveBeenCalledWith("replay", "KeyA");
+  });
+
+  it("keeps the current shortcut when you choose another key", async () => {
+    await render("Alt+Shift+KeyB");
+    await act(async () => host.querySelector<HTMLElement>(".hotkey__field")!.click());
+    await press("Space", { shiftKey: true });
+    await act(async () => button("Elegir otra")!.click());
+    expect(api.hotkeys.set).not.toHaveBeenCalled();
+    expect(host.querySelector(".hotkey__field")!.classList).toContain("is-editing");
+    expect(host.textContent).not.toContain("deja de escribirse");
+  });
+
+  it("saves a key that does not type, or a combination with Ctrl, right away", async () => {
+    await render("Alt+Shift+KeyB");
+    await act(async () => host.querySelector<HTMLElement>(".hotkey__field")!.click());
+    await press("F9");
+    expect(api.hotkeys.set).toHaveBeenLastCalledWith("replay", "F9");
+    await act(async () => host.querySelector<HTMLElement>(".hotkey__field")!.click());
+    await press("KeyA", { ctrlKey: true });
+    expect(api.hotkeys.set).toHaveBeenLastCalledWith("replay", "Ctrl+KeyA");
+  });
+});
+
 describe("HotkeyField", () => {
   it("clears the hotkey with an empty combination", async () => {
     await render("Alt+Shift+KeyB");

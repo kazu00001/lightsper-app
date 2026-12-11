@@ -6,15 +6,18 @@
 import { Lock, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { hotkeys } from "../shared/api";
-import { accelFromEvent, accelText, keyLabel, loadLayout } from "../shared/hotkeyFormat";
+import { accelFromEvent, accelText, blocksTyping, keyLabel, loadLayout } from "../shared/hotkeyFormat";
 import type { RpcError } from "../shared/rpc";
 import type { HotkeyAction } from "../shared/types";
-import { IconButton, Keycaps, Spinner } from "../shared/ui";
+import { Button, IconButton, Keycaps, Spinner } from "../shared/ui";
 import { hotkeyErrorText } from "./hotkeyErrors";
 
 const STRINGS = {
   es: {
-    press: "Presioná la combinación…",
+    press: "Presioná una tecla o combinación…",
+    blocks: (key: string, single: boolean) => `Mientras sea un atajo, ${single ? `la tecla ${key}` : key} deja de escribirse en todas las apps.`,
+    useAnyway: "Usar igual",
+    other: "Elegir otra",
     hint: "Esc para cancelar",
     locked: "Terminá la grabación para cambiar los atajos.",
     reset: "Volver al atajo predeterminado",
@@ -23,7 +26,10 @@ const STRINGS = {
     saved: "Atajo guardado",
   },
   en: {
-    press: "Press the combination…",
+    press: "Press a key or combination…",
+    blocks: (key: string, single: boolean) => `While it is a shortcut, ${single ? `the ${key} key` : key} stops typing in every app.`,
+    useAnyway: "Use it anyway",
+    other: "Choose another",
     hint: "Esc to cancel",
     locked: "Finish the recording to change shortcuts.",
     reset: "Restore the default shortcut",
@@ -57,6 +63,8 @@ export function HotkeyField({
   const [mods, setMods] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // A key that types, waiting for "Usar igual" before it is saved.
+  const [pending, setPending] = useState<string | null>(null);
   const editingRef = useRef(false);
   const fieldRef = useRef<HTMLDivElement>(null);
   const [, force] = useState(0);
@@ -85,6 +93,7 @@ export function HotkeyField({
   const start = async () => {
     if (locked || editingRef.current) return;
     setError(null);
+    setPending(null);
     try {
       await hotkeys.suspend();
     } catch (e) {
@@ -135,7 +144,11 @@ export function HotkeyField({
       }
       const r = accelFromEvent(e);
       setMods(r.mods);
-      if (r.accel) void commit(r.accel);
+      if (!r.accel) return;
+      if (blocksTyping(r.accel)) {
+        setPending(r.accel);
+        void stop();
+      } else void commit(r.accel);
     };
     const up = (e: KeyboardEvent) => {
       e.preventDefault();
@@ -235,6 +248,26 @@ export function HotkeyField({
       >
         <X size={16} />
       </IconButton>
+      {pending && (
+        <div className="hotkey__warn" role="alert">
+          <span>{t.blocks(accelText(pending), !pending.includes("+"))}</span>
+          <span className="hotkey__warn-actions">
+            <Button size="s" variant="ghost" onClick={() => void start()}>
+              {t.other}
+            </Button>
+            <Button
+              size="s"
+              onClick={() => {
+                const accel = pending;
+                setPending(null);
+                void commit(accel);
+              }}
+            >
+              {t.useAnyway}
+            </Button>
+          </span>
+        </div>
+      )}
       {error && (
         <span className="field-error hotkey__error" role="alert">
           {error}
