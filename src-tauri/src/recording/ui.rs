@@ -167,7 +167,9 @@ fn place_bar(app: &AppHandle, monitor: &MonitorInfo, area: Rect) {
     let size = (platform::web_px(lw, monitor.scale), platform::web_px(lh, monitor.scale));
     // A bar the user moved stays where they put it: the tools growing or the
     // area moving do not send it back under the area.
-    let (x, y) = match *BAR_POS.lock() {
+    // Copied out first: no lock stays held while the window moves.
+    let pos = *BAR_POS.lock();
+    let (x, y) = match pos {
         Some(p) => super::logic::drag_bar(p, (0, 0), (0, 0), size, monitor.rect),
         None => super::logic::place_bar(area, monitor.work, size, (10.0 * monitor.scale) as i32),
     };
@@ -194,17 +196,24 @@ pub fn set_bar_size(app: &AppHandle, w: f64, h: f64) {
             // On screen: grow or shrink from the left edge. Re-centering
             // moved the window while the page still showed the old layout,
             // so the bar flashed doubled for a frame.
-            match (*BAR_RECT.lock(), win(app, BAR)) {
-                (Some(cur), Some(bar)) => {
-                    let (lw, lh) = *BAR_SIZE.lock();
-                    let size = (platform::web_px(lw, m.scale), platform::web_px(lh, m.scale));
-                    let (x, y) = super::logic::resize_bar(cur, size, m.rect);
-                    set_bar_rect(app, &bar, Rect::new(x, y, size.0, size.1));
-                }
+            let next = resized_bar(m.scale, m.rect);
+            match (next, win(app, BAR)) {
+                (Some(r), Some(bar)) => set_bar_rect(app, &bar, r),
                 _ => place_bar(app, &m, info.rect),
             }
         }
     }
+}
+
+/// Where the bar on screen goes at its new size, or `None` before it is
+/// placed. Every lock is released on return: the caller stores the rect in
+/// BAR_RECT, and parking_lot locks are not reentrant.
+fn resized_bar(scale: f64, monitor: Rect) -> Option<Rect> {
+    let cur = (*BAR_RECT.lock())?;
+    let (lw, lh) = *BAR_SIZE.lock();
+    let size = (platform::web_px(lw, scale), platform::web_px(lh, scale));
+    let (x, y) = super::logic::resize_bar(cur, size, monitor);
+    Some(Rect::new(x, y, size.0, size.1))
 }
 
 /// The user drags the bar by its body. `start` notes the cursor and the bar;
@@ -342,5 +351,24 @@ mod tests {
     #[test]
     fn full_screen_frame_lets_every_click_through() {
         assert_eq!(frame_region(MON, MON, 1.0, true, false, Some(Rect::new(-1500, 1900, 300, 50))), Region::Empty);
+    }
+
+    // v0.5.4 froze the app: the bar's resize held BAR_RECT while it stored
+    // the new rect, and parking_lot locks are not reentrant. The resize must
+    // hand back the rect with every lock released.
+    #[test]
+    fn a_resized_bar_releases_its_locks_before_moving() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            *BAR_RECT.lock() = Some(Rect::new(-1500, 1100, 400, 60));
+            *BAR_SIZE.lock() = (320.0, 30.0);
+            let next = resized_bar(2.0, MON);
+            // What set_bar_rect does next: store the rect.
+            *BAR_RECT.lock() = next;
+            let _ = tx.send(next);
+        });
+        let next = rx.recv_timeout(std::time::Duration::from_secs(2)).expect("the resize deadlocked");
+        let size = (platform::web_px(320.0, 2.0), platform::web_px(30.0, 2.0));
+        assert_eq!(next, Some(Rect::new(-1500, 1100, size.0, size.1)));
     }
 }
