@@ -62,7 +62,9 @@ export function preflightProblems(facts) {
   if (facts.currentVersion && compareVersions(facts.version, facts.currentVersion) <= 0)
     problems.push(`Version ${facts.version} must be higher than the current ${facts.currentVersion}.`);
   if (!facts.keyExists) problems.push("Signing key file not found.");
-  if (!facts.changelogEntry?.items?.length) problems.push(`src/whatsnew/changelog.json has no entry for v${facts.version}.`);
+  // Cards are for new features only: a version with only fixes has no entry.
+  if (facts.changelogEntry && !facts.changelogEntry.items?.length)
+    problems.push(`src/whatsnew/changelog.json: the entry for v${facts.version} has no cards. Remove it if this version only has fixes.`);
   return problems;
 }
 
@@ -74,6 +76,7 @@ export function changelogEntry(changelog, version) {
 
 /** Release notes (git tag, GitHub, latest.json): one "- Title: body" line per card. */
 export function notesFromEntry(entry) {
+  if (!entry) return "Correcciones y mejoras.";
   return entry.items.map((i) => `- ${i.title}: ${i.body}`).join("\n");
 }
 
@@ -81,7 +84,8 @@ export function notesFromEntry(entry) {
 export function stampChangelogDate(text, version, date) {
   const esc = version.replace(/\./g, "\\.");
   const re = new RegExp(`("version":\\s*"${esc}",\\s*"date":\\s*")[^"]*(")`);
-  if (!re.test(text)) throw new Error(`changelog.json: no entry for ${version}`);
+  // A version with only fixes has no entry: nothing to stamp.
+  if (!re.test(text)) return text;
   return text.replace(re, `$1${date}$2`);
 }
 

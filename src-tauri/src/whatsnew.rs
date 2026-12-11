@@ -164,8 +164,10 @@ mod tests {
     }
 
     #[test]
-    fn the_changelog_has_this_build_and_nothing_unknown() {
-        assert!(has_entry(env!("CARGO_PKG_VERSION")));
+    fn a_version_has_cards_only_when_it_brought_new_features() {
+        // A version with only fixes has no entry: the plain "updated" toast.
+        assert!(has_entry("0.5.9"));
+        assert!(!has_entry("0.5.10"));
         assert!(!has_entry("9.9.9"));
     }
 }
