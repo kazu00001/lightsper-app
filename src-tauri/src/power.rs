@@ -52,9 +52,17 @@ pub fn on_demand(label: &str) -> bool {
     matches!(label, "toast" | "clipboard" | "recbar" | "recframe" | "recclicks")
 }
 
+/// Windows that must open instantly in every level: dictation and the
+/// capture overlays. A rested page takes a moment to wake, so they rest as
+/// late as in "Completo" whatever the level.
+pub fn keeps_full_speed(label: &str) -> bool {
+    label == "dictation" || label.starts_with("capture-")
+}
+
 /// How long a hidden page waits before it rests, or in "Ultra ahorro" closes.
 pub fn hidden_grace(l: Level, label: &str) -> Duration {
     match l {
+        _ if keeps_full_speed(label) => Duration::from_secs(20),
         Level::Normal => Duration::from_secs(20),
         Level::Saver if on_demand(label) => Duration::from_secs(30),
         Level::Light | Level::Saver => Duration::from_secs(5),
@@ -105,10 +113,20 @@ mod tests {
         assert_eq!(hidden_grace(Level::Normal, "dictation"), Duration::from_secs(20));
         assert_eq!(hidden_grace(Level::Normal, "toast"), Duration::from_secs(20));
         assert_eq!(hidden_grace(Level::Light, "toast"), Duration::from_secs(5));
-        assert_eq!(hidden_grace(Level::Saver, "dictation"), Duration::from_secs(5));
         // Closed rather than rested: a little longer, so using it twice in a
         // row does not rebuild it.
         assert_eq!(hidden_grace(Level::Saver, "toast"), Duration::from_secs(30));
+    }
+
+    #[test]
+    fn dictation_and_capture_wait_as_long_as_in_completo_whatever_the_level() {
+        // A rested page takes a moment to wake: these two must feel instant.
+        for l in [Level::Normal, Level::Light, Level::Saver] {
+            for label in ["dictation", "capture-0", "capture-1"] {
+                assert_eq!(hidden_grace(l, label), Duration::from_secs(20), "{l:?} {label}");
+            }
+        }
+        assert_eq!(hidden_grace(Level::Light, "recorder"), Duration::from_secs(5));
     }
 
     #[test]

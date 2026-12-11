@@ -32,7 +32,7 @@ const LEVELS: LevelInfo[] = [
       "Las animaciones y las luces en movimiento.",
       "El medidor de voz en vivo del indicador y de la barra de grabación.",
     ],
-    keeps: "Además, las ventanas que cerrás liberan memoria a los 5 segundos en vez de 20. Los colores, el diseño y todas las funciones no cambian.",
+    keeps: "Además, las ventanas que cerrás liberan memoria a los 5 segundos en vez de 20; el dictado y la captura siguen listos al instante. Los colores, el diseño y todas las funciones no cambian.",
   },
   {
     value: "saver",
