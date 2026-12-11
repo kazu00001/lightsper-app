@@ -14,3 +14,11 @@
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${PRODUCTNAME}"
   ${EndIf}
 !macroend
+
+; Until 0.4.0 the program file was captiontool.exe; it is Lightsper.exe now,
+; so Task Manager shows the app's name. Remove the old file so nothing keeps
+; starting the old version. The "start with Windows" entry is pointed at the
+; new file by the app itself on its first start (autostart::repair).
+!macro NSIS_HOOK_POSTINSTALL
+  Delete "$INSTDIR\captiontool.exe"
+!macroend

@@ -1,7 +1,7 @@
 [package]
 name = "captiontool"
 version = "0.4.0"
-description = "CaptionTool — dictation, captures, screen recording and clipboard history"
+description = "Lightsper — dictation, captures, screen recording and clipboard history"
 edition = "2021"
 license = "MIT"
 rust-version = "1.85"
