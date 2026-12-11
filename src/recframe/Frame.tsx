@@ -156,6 +156,10 @@ export function Frame() {
 
   return (
     <>
+      {/* Turning a tool on or off changes the window region, which leaves
+          WebView2 white until the page paints a new frame. A fresh layer over
+          the whole window makes that frame cover everything, then fades. */}
+      <div key={info.drawMode ? "draw" : "idle"} className="rf-flush" aria-hidden />
       <canvas
         ref={canvas}
         className={`rf-draw ${info.drawMode ? "is-on" : ""}`}
@@ -171,7 +175,9 @@ export function Frame() {
           {CORNERS.map((c) => (
             <span key={c} className={`rf-corner rf-corner--${c}`} aria-hidden />
           ))}
-          {/* A tab hanging from the top edge, inside the clickable band (Rust BAND_OUT). */}
+          {/* A tab hanging from the top edge, inside the clickable band (Rust
+              BAND_OUT). Gone while drawing: the grips do nothing then. */}
+          {!info.drawMode && (
           <button type="button" className="rf-move" title="Mover el área" aria-label="Mover el área" {...grip("move")}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5" />
@@ -179,9 +185,8 @@ export function Frame() {
             Mover
             <span className="rf-move__size">{`${Math.round((local ?? area).w * px)} × ${Math.round((local ?? area).h * px)}`}</span>
           </button>
-          {HANDLES.map((h) => (
-            <span key={h} className={`rf-grip rf-grip--${h}`} {...grip(h)} />
-          ))}
+          )}
+          {!info.drawMode && HANDLES.map((h) => <span key={h} className={`rf-grip rf-grip--${h}`} {...grip(h)} />)}
           {/* Above the area: the recording bar sits below it, where the frame
               leaves a hole. Below only at the top of the screen. */}
           {local && (
