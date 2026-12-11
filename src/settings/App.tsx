@@ -1,6 +1,7 @@
 // Settings window (S4, L1 section 2): custom titlebar, the "Riel de luz"
 // sidebar, sections in Preferencias / Tu espacio / Aplicación, autosave.
 
+import { lessMotion } from "../shared/motion";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { flushSync } from "react-dom";
@@ -60,7 +61,7 @@ function initialSection(): SectionId {
   }
 }
 
-const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reducedMotion = () => lessMotion();
 
 export function SettingsApp() {
   const [settings, update] = useSettings();

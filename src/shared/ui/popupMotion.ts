@@ -1,3 +1,4 @@
+import { lessMotion } from "../motion";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /** Where a prewarmed popup (tray menu, clipboard panel) is in its life:
@@ -14,7 +15,7 @@ const REVEAL_FALLBACK_MS = 400;
 
 /** The exit length: the shared --dur-exit token, none under reduced motion. */
 export function popupExitMs(): number {
-  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return 0;
+  if (lessMotion()) return 0;
   const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--dur-exit"));
   return Number.isFinite(v) ? v : 130;
 }

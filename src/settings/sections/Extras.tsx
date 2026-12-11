@@ -4,6 +4,7 @@
 // it shows up and whether something leaves the PC; "Cómo se usa" opens the
 // steps next to a short animated example.
 
+import { lessMotion } from "../../shared/motion";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { secrets } from "../../shared/api";
@@ -240,7 +241,7 @@ interface DemoState {
   typed: string;
 }
 const IDLE: DemoState = { cls: "", cap: "", lit: -1, pressing: false, count: null, typed: "" };
-const reducedMotion = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reducedMotion = () => lessMotion();
 
 /** Plays the beats each time `run` changes (0 = not playing). */
 function useDemo(beats: Beat[], run: number): DemoState {

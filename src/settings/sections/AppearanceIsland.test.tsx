@@ -25,9 +25,9 @@ afterEach(() => {
   host.remove();
 });
 
-async function show(folderModel: string) {
+async function show(folderModel: string, lowPower = false) {
   const settings = {
-    appearance: { theme: "plum", customBackground: null, folderModel, folderColor: null, folderScale: 1, islandScale: 1, controlsPosition: "right", papersMotion: "wave", mode: "dark" },
+    appearance: { theme: "plum", customBackground: null, folderModel, folderColor: null, folderScale: 1, islandScale: 1, controlsPosition: "right", papersMotion: "wave", lowPower, mode: "dark" },
     dev: { prototypes: false },
   };
   hook.useSectionSave.mockReturnValue({ settings, state: "saved", error: null, save, track: vi.fn() });
@@ -124,5 +124,26 @@ describe("Apariencia: the new layout", () => {
     const row = host.querySelector(".ap-bg")!;
     expect(row.textContent).toContain("Sin imagen");
     expect(row.textContent).toContain("Elegir imagen");
+  });
+});
+
+describe("Apariencia: Bajo consumo", () => {
+  const toggle = () => host.querySelector<HTMLButtonElement>("[role='switch'][aria-label='Bajo consumo']");
+
+  it("is off by default and says what it turns off", async () => {
+    await show("island");
+    expect(toggle()).not.toBeNull();
+    expect(toggle()!.getAttribute("aria-checked")).toBe("false");
+    expect(host.textContent).toContain("animaciones");
+  });
+
+  it("saves the choice both ways", async () => {
+    await show("island");
+    await act(async () => toggle()!.click());
+    expect(save).toHaveBeenCalledWith({ appearance: { lowPower: true } });
+    await show("island", true);
+    expect(toggle()!.getAttribute("aria-checked")).toBe("true");
+    await act(async () => toggle()!.click());
+    expect(save).toHaveBeenCalledWith({ appearance: { lowPower: false } });
   });
 });

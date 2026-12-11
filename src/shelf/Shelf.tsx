@@ -1,3 +1,4 @@
+import { lessMotion } from "../shared/motion";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type PointerEvent } from "react";
 import { app as appApi, clipboard } from "../shared/api";
 import { on, ctUrl } from "../shared/rpc";
@@ -124,7 +125,7 @@ export function Shelf() {
   // their old place. Runs before paint, so nothing jumps first.
   useLayoutEffect(() => {
     const next = measureTops(listRef.current);
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const reduced = lessMotion();
     const list = listRef.current;
     const shifts = list && !reduced ? flipShifts(tops.current, next) : [];
     if (list && shifts.length > 0) {

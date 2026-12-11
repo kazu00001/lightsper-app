@@ -196,6 +196,28 @@ describe("RecBar voice meter", () => {
       vi.restoreAllMocks();
     }
   });
+
+  it("stays still in Bajo consumo: no level reads, no frames", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => frames.push(cb));
+    vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation(() => {});
+    document.documentElement.dataset.lite = "on";
+    vi.useFakeTimers();
+    try {
+      push({});
+      calls.length = 0;
+      act(() => void vi.advanceTimersByTime(300));
+      expect(calls).not.toContain("recording.micLevel");
+      expect(frames).toHaveLength(0);
+      // Never driven: the bars keep their resting pose from the stylesheet.
+      const bar = host.querySelector<HTMLElement>(".rb__meter i")!;
+      expect(bar.style.transform).toBe("");
+    } finally {
+      vi.useRealTimers();
+      delete document.documentElement.dataset.lite;
+      vi.restoreAllMocks();
+    }
+  });
 });
 
 // The bar is moved by its body (on any monitor, full screen included); its

@@ -4,6 +4,7 @@
 // marker.ts). Search, update notice and the collapse button (Ctrl+B) sit
 // around it; collapse/expand runs a FLIP animation in App (transform only).
 
+import { lessMotion } from "../shared/motion";
 import {
   Activity,
   AppWindow,
@@ -32,7 +33,7 @@ import { sameTip, type Tip } from "./tip";
 import { LIST_GROUPS, SECTIONS, searchSections, type SectionId } from "./sections";
 
 const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
-const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reducedMotion = () => lessMotion();
 
 const ICONS: Record<SectionId, LucideIcon> = {
   transcription: Mic,

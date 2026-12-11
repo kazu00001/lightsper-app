@@ -49,6 +49,8 @@ export interface Settings {
     islandScale: number;
     controlsPosition: ControlsPosition;
     papersMotion: PapersMotion;
+    /** "Bajo consumo": no frame loops, live meters, looping animations or blur. */
+    lowPower: boolean;
   };
   hotkeys: {
     dictation: string;

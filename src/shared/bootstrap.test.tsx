@@ -12,7 +12,14 @@ const api = vi.hoisted(() => ({
   settingsApi: { get: vi.fn(), update: vi.fn() },
 }));
 vi.mock("./api", () => api);
-vi.mock("./rpc", () => ({ on: () => () => {}, onSelf: () => () => {} }));
+const events = vi.hoisted(() => ({} as Record<string, (payload: unknown) => void>));
+vi.mock("./rpc", () => ({
+  on: (event: string, cb: (payload: unknown) => void) => {
+    events[event] = cb;
+    return () => {};
+  },
+  onSelf: () => () => {},
+}));
 vi.mock("@fontsource-variable/schibsted-grotesk", () => ({}));
 vi.mock("@fontsource-variable/big-shoulders-display", () => ({}));
 
@@ -108,5 +115,19 @@ describe("mount", () => {
       expect(e.defaultPrevented).toBe(true);
     }
     add.mockRestore();
+  });
+});
+
+describe("settings changes", () => {
+  it("re-applies the theme when Bajo consumo is switched", async () => {
+    const { mount } = await import("./bootstrap");
+    const { applyTheme } = await import("./theme");
+    await mount(<div />);
+    await wait(20);
+    vi.mocked(applyTheme).mockClear();
+    const next = { appearance: { customBackground: null, lowPower: true } };
+    events["settings:changed"](next);
+    await wait(20);
+    expect(applyTheme).toHaveBeenCalledWith(next, expect.anything());
   });
 });

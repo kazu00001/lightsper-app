@@ -1,3 +1,4 @@
+import { lessMotion } from "../shared/motion";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { app as appApi, clipboard } from "../shared/api";
@@ -63,7 +64,7 @@ const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
  *  transform is untouched. Reduced motion: no stagger at all. */
 function playEntrance(list: HTMLElement | null) {
   if (!list || typeof list.animate !== "function") return;
-  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  if (lessMotion()) return;
   // Opening resets the list to the top, so the rendered rows (in index
   // order, overscan starts at 0) begin with the ones on screen.
   const rows = Array.from(list.querySelectorAll<HTMLElement>(".cb-row, .cb-empty")).slice(0, 6);

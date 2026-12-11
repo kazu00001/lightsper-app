@@ -2,6 +2,7 @@
 // renders from state it already holds (status, update, version) and never
 // waits on an RPC when it opens (S0: tray click → menu visible ≤ 60 ms).
 
+import { lessMotion } from "../shared/motion";
 import {
   ClipboardList,
   Download,
@@ -365,7 +366,7 @@ function CurrentLight({ mode }: { mode: CurrentMode }) {
   useEffect(() => {
     const el = ref.current;
     if (!el || (mode === "off" && state.current.alpha < 0.01)) return;
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const still = lessMotion();
     let raf = 0;
     let last = performance.now();
     const frame = (now: number) => {

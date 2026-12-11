@@ -625,6 +625,23 @@ pub fn show_no_activate<R: Runtime>(w: &WebviewWindow<R>) {
 /// memory (WebView2 MemoryUsageTargetLevel=Low). Short hides (popups, toasts,
 /// dictations in a row) never pay the cost of waking up.
 const REST_AFTER: Duration = Duration::from_secs(20);
+/// The same grace in "Bajo consumo".
+const REST_AFTER_LOW_POWER: Duration = Duration::from_secs(5);
+
+static LOW_POWER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// "Bajo consumo" on or off: hidden pages rest sooner while it is on.
+pub fn set_low_power(on: bool) {
+    LOW_POWER.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn rest_after() -> Duration {
+    if LOW_POWER.load(std::sync::atomic::Ordering::Relaxed) {
+        REST_AFTER_LOW_POWER
+    } else {
+        REST_AFTER
+    }
+}
 
 /// How long a show waits for the engine to hear the wake of a resting page.
 /// Immediate on the UI thread; bounded everywhere else.
@@ -689,7 +706,7 @@ fn webview_hidden<R: Runtime>(w: &WebviewWindow<R>) {
     // hide (toasts and popups hide often).
     tauri::async_runtime::spawn(async move {
         loop {
-            tokio::time::sleep(REST_AFTER).await;
+            tokio::time::sleep(rest_after()).await;
             if !rest_book(|b| b.current(&label, ticket)) {
                 return;
             }

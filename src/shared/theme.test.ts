@@ -130,6 +130,22 @@ describe("applyTheme with a custom background", () => {
   });
 });
 
+describe("applyTheme low power", () => {
+  const withLite = (lowPower?: boolean) => ({ appearance: { customBackground: null, lowPower } }) as unknown as Settings;
+  afterEach(() => delete root.dataset.lite);
+
+  it("marks the page when Bajo consumo is on and clears it when off", async () => {
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    const { applyTheme } = await import("./theme");
+    await applyTheme(withLite(true));
+    expect(root.dataset.lite).toBe("on");
+    await applyTheme(withLite(false));
+    expect(root.dataset.lite).toBeUndefined();
+    await applyTheme(withLite(undefined));
+    expect(root.dataset.lite).toBeUndefined();
+  });
+});
+
 // Colour mode: "dark" is the original look; "light" and "system" only set a
 // root attribute that theme.css turns into the light token set.
 describe("applyTheme colour mode", () => {
