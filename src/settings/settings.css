@@ -2653,3 +2653,110 @@ body {
 .settings .d-send .input .wave i { width: 2px; height: 3px; }
 .settings .d-send.s3 .bubble { opacity: 1; transform: none; }
 .settings .d-send.s3 .input span { opacity: 0; transition: opacity 0.15s; }
+
+/* ===== Atajos: keyboard map (approved "Atajos: mapa de teclado") ===== */
+
+.kbmap-wrap {
+  padding: 6px 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+.kbmap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+.kbmap__row {
+  display: flex;
+  gap: 3px;
+}
+.kbmap__key {
+  --tone: 84, 224, 208;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 26px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 2px solid rgba(0, 0, 0, 0.6);
+  border-radius: 5px;
+  background: #1c1c1f;
+  color: var(--text-3);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.kbmap__key[data-taken] {
+  border-bottom-color: rgba(84, 224, 208, 0.55);
+}
+.kbmap__key[data-lit="capture"] {
+  --tone: 255, 255, 255;
+}
+.kbmap__key[data-lit="record"] {
+  --tone: 255, 106, 90;
+}
+.kbmap__key[data-lit] {
+  animation: kbmap-press 0.34s var(--d, 0ms) cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes kbmap-press {
+  0% {
+    transform: none;
+  }
+  35% {
+    transform: translateY(1px);
+    background: rgba(var(--tone), 0.3);
+    border-color: rgba(var(--tone), 0.9);
+    color: #fff;
+  }
+  100% {
+    transform: none;
+    background: rgba(var(--tone), 0.18);
+    border-color: rgba(var(--tone), 0.75);
+    color: #fff;
+  }
+}
+.kbmap-hint {
+  margin: 10px 2px 0;
+  color: var(--text-3);
+  font-size: var(--fs-s);
+}
+
+/* The rows under the map: the one shown on the keyboard is lit. */
+.hk-row {
+  position: relative;
+  margin: 0 -12px;
+  padding: 0 12px;
+  border-radius: 12px;
+  transition: background-color 0.16s ease, box-shadow 0.2s ease;
+}
+.hk-row > .ct-row {
+  border-bottom: 0;
+}
+.hk-row:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  border-bottom: 1px solid var(--line);
+}
+.hk-row[data-active] {
+  background: rgba(255, 255, 255, 0.025);
+  box-shadow: inset 0 0 0 1px rgba(84, 224, 208, 0.3);
+}
+.hk-row[data-active]::after {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kbmap__key[data-lit] {
+    animation-duration: 0.01ms;
+  }
+  .hk-row {
+    transition: none;
+  }
+}

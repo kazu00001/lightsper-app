@@ -3,6 +3,7 @@ import { hotkeys, settingsApi } from "../../shared/api";
 import type { HotkeyAction, Settings } from "../../shared/types";
 import { Field, Group, Toggle } from "../../shared/ui";
 import { HotkeyField } from "../HotkeyField";
+import { KeyboardMap, type KeyTone, type MapShortcut } from "../KeyboardMap";
 import { Notice, SectionHeader, isBusy, useAppStatus } from "../parts";
 import { SectionLink } from "../ShortcutChip";
 import { useSectionSave } from "../useSectionSave";
@@ -16,6 +17,17 @@ export const HOTKEY_ROWS: { action: HotkeyAction; label: string; hint: string }[
 
 /** The dictation row with "Mantener apretado para hablar" on. */
 const HOLD_HINT = "Una vez para empezar y otra para terminar, o mantenelo apretado mientras hablás. Doble Escape descarta.";
+
+/** The colour each shortcut lights the keyboard map in. */
+const TONE: Record<HotkeyAction, KeyTone> = {
+  dictation: "light",
+  capture: "capture",
+  record: "record",
+  replay: "record",
+  clipboard: "light",
+  dictateSend: "light",
+  voiceEdit: "light",
+};
 
 /** Default accelerators, read once (for the "restore" buttons). */
 export function useDefaultHotkeys(): Settings["hotkeys"] | null {
@@ -53,6 +65,16 @@ export function HotkeysSection() {
   const locked = isBusy(status);
   const defaults = useDefaultHotkeys();
   const paused = useHotkeysPaused();
+  const [active, setActive] = useState<HotkeyAction>("dictation");
+  const shown: HotkeyAction[] = [
+    ...HOTKEY_ROWS.map((r) => r.action),
+    "replay",
+    ...(sv.settings.transcription.dictateAndSend ? (["dictateSend"] as const) : []),
+    ...(sv.settings.transcription.voiceEdit ? (["voiceEdit"] as const) : []),
+  ];
+  const map: MapShortcut[] = shown.filter((a) => hk[a]).map((a) => ({ id: a, accel: hk[a] as string, tone: TONE[a] }));
+  // Pointing at or focusing a row plays its shortcut on the keyboard.
+  const pick = (a: HotkeyAction) => ({ onMouseEnter: () => setActive(a), onFocusCapture: () => setActive(a), "data-active": active === a || undefined });
 
   return (
     <>
@@ -61,11 +83,18 @@ export function HotkeysSection() {
       {paused && !locked && <Notice tone="info">Los atajos están en pausa. Reanudalos desde el menú de la bandeja.</Notice>}
 
       <Group title="Tus atajos">
+        <div className="kbmap-wrap">
+          <KeyboardMap shortcuts={map} active={active} />
+          <p className="kbmap-hint">Pasá el mouse por un atajo para verlo en el teclado. Las teclas con el borde encendido ya están en uso.</p>
+        </div>
         {HOTKEY_ROWS.map((r) => (
-          <Field key={r.action} label={r.label} hint={r.action === "dictation" && sv.settings.transcription.holdToTalk ? HOLD_HINT : r.hint}>
+          <div key={r.action} className="hk-row" {...pick(r.action)}>
+          <Field label={r.label} hint={r.action === "dictation" && sv.settings.transcription.holdToTalk ? HOLD_HINT : r.hint}>
             <HotkeyField action={r.action} label={r.label} value={hk[r.action]} defaultAccel={defaults?.[r.action]} locked={locked} track={sv.track} />
           </Field>
+          </div>
         ))}
+        <div className="hk-row" {...pick("replay")}>
         <Field
           label="Grabación hacia atrás"
           hint={
@@ -76,12 +105,16 @@ export function HotkeysSection() {
         >
           <HotkeyField action="replay" label="Grabación hacia atrás" value={hk.replay} defaultAccel={defaults?.replay} locked={locked} track={sv.track} />
         </Field>
+        </div>
         {sv.settings.transcription.dictateAndSend && (
+          <div className="hk-row" {...pick("dictateSend")}>
           <Field label="Dictar y enviar" hint="Como el dictado, y al pegar aprieta Enter. Se activa en Funciones opcionales.">
             <HotkeyField action="dictateSend" label="Dictar y enviar" value={hk.dictateSend} defaultAccel={defaults?.dictateSend} locked={locked} track={sv.track} />
           </Field>
+          </div>
         )}
         {sv.settings.transcription.voiceEdit && (
+          <div className="hk-row" {...pick("voiceEdit")}>
           <Field
             label="Editar con la voz"
             hint={
@@ -92,6 +125,7 @@ export function HotkeysSection() {
           >
             <HotkeyField action="voiceEdit" label="Editar con la voz" value={hk.voiceEdit} defaultAccel={defaults?.voiceEdit} locked={locked} track={sv.track} />
           </Field>
+          </div>
         )}
       </Group>
 
