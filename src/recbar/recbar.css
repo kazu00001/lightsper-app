@@ -1,379 +1,576 @@
-/* Recording controls bar. Estudio: an "on air" lamp, a big timer and keys
-   with relief. Colors from theme tokens only. */
+/* Recording controls bar (approved "barra de grabación" v3): a matte black
+   capsule; pause, photo and draw in one sunken track; Detener is a round
+   shutter whose ring carries a turning coral light while it records; the X
+   turns into a bin with a draining ring while it asks to discard. The bar
+   keeps its own dark look in every theme, like the tray.
+
+   Motion: every change eases (no pops). Lit faces fade in on their own layer,
+   labels cross-fade, the drawing tools unfold the track from the center
+   (the bar is centered in its window, which takes the larger size first). */
 
 #root {
   display: flex;
   align-items: flex-start;
-  justify-content: flex-start;
+  justify-content: center;
 }
 
 .rb {
   /* Natural width: the window is resized to fit (barSize), never the reverse. */
+  --coral: #ff7a6b;
+  --coral-soft: #ffb0a6;
+  --rb-ink: #f3f4f5;
+  --rb-ink-2: rgba(243, 244, 245, 0.72);
+  --rb-ink-3: rgba(243, 244, 245, 0.5);
+  --out: cubic-bezier(0.23, 1, 0.32, 1);
+  --fold: cubic-bezier(0.32, 0.72, 0, 1);
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 58px;
-  padding: 0 8px;
+  gap: 10px;
+  height: 62px;
+  padding: 0 6px 0 18px;
   margin: 1px;
-  border-radius: 15px;
-  background: var(--panel);
-  border: 1px solid var(--panel-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  border-radius: 999px;
+  background: rgb(11, 11, 12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  color: var(--rb-ink);
   white-space: nowrap;
 }
 
+/* ---- time: the voice meter, the state word and the clock ---- */
 .rb__time {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
 }
-
-/* The lamp: dim red when idle/paused, lit and breathing while recording.
-   The lit face (::before) and its glow (::after) are layers that fade in, so
-   lighting eases up in ~180 ms and breathing only animates opacity. */
+.rb__meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  width: 38px;
+  height: 26px;
+}
+.rb__meter i {
+  flex: 1;
+  height: 100%;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.22);
+  transform: scaleY(0.12);
+  transition:
+    background-color 0.4s ease,
+    box-shadow 0.4s ease;
+}
+.rb__meter.is-on i {
+  background: var(--coral);
+  box-shadow: 0 0 6px rgba(255, 122, 107, 0.45);
+}
+.rb__read {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+}
+/* All labels share one cell; the widest sets the size; they cross-fade. */
 .rb__onair {
-  position: relative;
-  isolation: isolate;
-  /* All labels share one cell; the widest sets the size, only one shows. */
+  display: inline-grid;
+  justify-items: start;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--rb-ink-3);
+  transition: color 0.35s ease;
+}
+.rb__onair.is-on {
+  color: var(--coral-soft);
+}
+.rb__onair.is-esc {
+  color: var(--rb-ink);
+}
+.rb__lamp {
+  grid-area: 1 / 1;
+  opacity: 0;
+  transform: translateY(3px);
+  transition:
+    opacity 0.18s ease,
+    transform 0.28s var(--out);
+}
+.rb__lamp.is-shown {
+  opacity: 1;
+  transform: none;
+  transition-delay: 0.06s;
+}
+.rb__cell {
   display: inline-grid;
   align-items: center;
-  justify-items: center;
-  height: 40px;
-  padding: 0 13px;
-  border-radius: 10px;
-  background: #4a2420;
-  color: #d9a59c;
-  font-family: var(--font-display);
-  font-size: 19px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
-  /* Arming the discard lights the whole lamp red; it eases like a lamp. */
-  transition:
-    color var(--dur) var(--ease-out),
-    background-color var(--dur-lamp) var(--ease-out);
 }
-.rb__onair::before,
-.rb__onair::after {
+.rb__cell > * {
+  grid-area: 1 / 1;
+}
+.rb__clock {
+  /* Fixed-width digit cells (Digits): one width from the first second until 1:00:00. */
+  min-width: 2.05em;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--rb-ink);
+  transition:
+    color 0.35s ease,
+    opacity 0.18s ease,
+    transform 0.28s var(--out);
+}
+.rb__clock.is-paused {
+  color: var(--rb-ink-3);
+}
+.rb__clock.is-hidden {
+  opacity: 0;
+  transform: translateY(-3px);
+}
+.rb__hint {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--rb-ink-2);
+  opacity: 0;
+  transform: translateY(3px);
+  transition:
+    opacity 0.18s ease,
+    transform 0.28s var(--out);
+}
+.rb__hint.is-shown {
+  opacity: 1;
+  transform: none;
+  transition-delay: 0.06s;
+}
+
+/* ---- the transport: one sunken track; the chosen control is a lit pill ---- */
+.rb__track {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 46px;
+  padding: 4px;
+  border-radius: 999px;
+  background: #050506;
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.95),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+    0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.rb__seg {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  min-width: 46px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--rb-ink-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    color 0.25s ease,
+    transform 0.16s var(--out);
+}
+/* The lit face is its own layer: gradients cannot blend, opacity can. */
+.rb__seg::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
   border-radius: inherit;
   opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--dur) var(--ease-out);
+  transform: scale(0.86);
+  transition:
+    opacity 0.22s ease,
+    transform 0.38s var(--out);
 }
-.rb__onair::before {
-  background: radial-gradient(ellipse at 50% 30%, #ff7a6b 0%, #e5392a 70%);
-  box-shadow: inset 0 0 0 1px rgba(255, 190, 180, 0.5);
+.rb__seg svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
 }
-.rb__onair::after {
-  box-shadow: 0 0 10px rgba(255, 77, 61, 0.55);
+.rb__seg:hover:not(:disabled) {
+  color: var(--rb-ink);
+  background-color: rgba(255, 255, 255, 0.05);
 }
-.rb__lamp {
+.rb__seg:active:not(:disabled) {
+  transform: scale(0.95);
+  transition-duration: 0.08s;
+}
+.rb__seg:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.rb__seg:focus-visible,
+.rb__shutter:focus-visible,
+.rb__close:focus-visible,
+.rb__pen:focus-visible {
+  outline: 2px solid rgba(84, 224, 208, 0.8);
+  outline-offset: 2px;
+}
+.rb__seg--pause::before {
+  background: linear-gradient(180deg, #ffffff, #d9d9de);
+  box-shadow: 0 0 14px rgba(255, 255, 255, 0.25);
+}
+.rb__seg--draw::before {
+  background: linear-gradient(180deg, #8ff2e6, #46cbbb);
+  box-shadow: 0 0 16px rgba(84, 224, 208, 0.4);
+}
+.rb__seg--pause.is-on,
+.rb__seg--pause.is-on:hover:not(:disabled) {
+  color: #0b0b0c;
+  background-color: transparent;
+}
+.rb__seg--draw.is-on,
+.rb__seg--draw.is-on:hover:not(:disabled) {
+  color: #04312c;
+  background-color: transparent;
+}
+.rb__seg.is-on::before {
+  opacity: 1;
+  transform: none;
+}
+
+/* Pause and play cross-fade with a small turn, in one cell. */
+.rb__swap {
+  display: grid;
+}
+.rb__swap > span {
   grid-area: 1 / 1;
-  visibility: hidden;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transform: scale(0.6) rotate(-30deg);
+  transition:
+    opacity 0.16s ease,
+    transform 0.32s var(--out);
 }
-.rb__lamp.is-shown {
-  visibility: visible;
-  animation: rb-fade var(--dur-enter) var(--ease-out) backwards;
-}
-/* A deeper red than --danger, so the white "¿Descartar?" stays legible
-   (about 4.9:1). */
-.rb__onair.is-esc {
-  color: #fff4ef;
-  background: #c93426;
-}
-.rb__onair.is-on {
-  color: #fff4ef;
-}
-.rb__onair.is-on::before {
+.rb__swap > span.is-on {
   opacity: 1;
+  transform: none;
 }
-.rb__onair.is-on::after {
+
+/* "Dibujando" grows with the drawer: a 0fr → 1fr column eases its width. */
+.rb__grow {
+  display: grid;
+  grid-template-columns: 0fr;
+  transition: grid-template-columns 0.3s var(--fold);
+}
+.rb__grow-clip {
+  min-width: 0;
+  overflow: hidden;
+}
+.rb__grow-row {
+  display: block;
+  width: max-content;
+  padding-left: 7px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.rb__seg--draw.is-open .rb__grow {
+  grid-template-columns: 1fr;
+  transition-duration: 0.42s;
+}
+.rb__seg--draw.is-open .rb__grow-row {
   opacity: 1;
-  animation: rb-onair 2.4s ease-in-out var(--dur) infinite;
+  transition: opacity 0.26s ease 0.12s;
 }
-@keyframes rb-onair {
-  50% {
-    opacity: 0.5;
+
+/* ---- the drawing tools: they unfold the track, then each one rises in ---- */
+.rb__drawer {
+  display: grid;
+  grid-template-columns: 0fr;
+  transition: grid-template-columns 0.3s var(--fold);
+}
+.rb__drawer.is-open {
+  grid-template-columns: 1fr;
+  transition-duration: 0.42s;
+}
+.rb__drawer-clip {
+  min-width: 0;
+  /* Clips the sides only, so the colors' glow is not cut. */
+  clip-path: inset(-14px 0 -14px 0);
+}
+.rb__drawer-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+}
+.rb__drawer .rb__in {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.rb__drawer.is-open .rb__in {
+  opacity: 1;
+  animation: rb-unfold 0.44s var(--out) calc(0.07s + var(--i, 0) * 0.028s) backwards;
+}
+@keyframes rb-unfold {
+  from {
+    opacity: 0;
+    transform: translateX(-10px) scale(0.92);
+  }
+}
+.rb__tick {
+  width: 1px;
+  height: 22px;
+  margin: 0 6px 0 4px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.rb__tools {
+  display: inline-flex;
+  gap: 2px;
+}
+.rb__tool {
+  min-width: 38px;
+  padding: 0 9px;
+  color: var(--rb-ink-3);
+}
+.rb__tool.is-on,
+.rb__tool.is-on:hover:not(:disabled) {
+  color: #8ff2e6;
+  background-color: rgba(84, 224, 208, 0.12);
+}
+.rb__pens {
+  display: inline-flex;
+  gap: 8px;
+  padding: 0 9px;
+}
+.rb__pen {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.7), var(--c) 45%, color-mix(in srgb, var(--c) 60%, #000));
+  box-shadow:
+    0 0 0 2px #050506,
+    0 0 0 2px transparent,
+    0 0 0 transparent;
+  transition:
+    transform 0.2s var(--out),
+    box-shadow 0.3s ease;
+}
+.rb__pen:hover:not(.is-on) {
+  transform: scale(1.12);
+}
+.rb__pen:active {
+  transform: scale(0.92);
+  transition-duration: 0.08s;
+}
+.rb__pen.is-on {
+  box-shadow:
+    0 0 0 2px #050506,
+    0 0 0 3.5px var(--c),
+    0 0 10px var(--c);
+}
+
+/* ---- Detener: a round shutter; the light turns round its ring ---- */
+.rb__shutter {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  background: radial-gradient(circle at 50% 35%, #1d1d21, #0d0d0f 70%);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.8),
+    0 6px 14px -6px rgba(0, 0, 0, 0.9);
+  transition:
+    transform 0.16s var(--out),
+    opacity 0.35s ease;
+}
+.rb__ring {
+  position: absolute;
+  inset: 0;
+  padding: 2.5px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(rgba(255, 122, 107, 0.2) 0, rgba(255, 122, 107, 0.2) 78%, #ffc2b9 99.3%, rgba(255, 122, 107, 0.2) 100%);
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.35;
+  /* A circle turning on itself: compositor-only, one steady speed. */
+  animation: rb-turn 3.2s linear infinite paused;
+  transition: opacity 0.5s ease;
+}
+.rb[data-look="rec"] .rb__ring {
+  opacity: 1;
+  animation-play-state: running;
+}
+.rb__sq {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #ff9384, #ff6a5a);
+  box-shadow: 0 0 14px rgba(255, 122, 107, 0.65);
+  transition: transform 0.24s var(--out);
+}
+.rb__shutter:hover:not(:disabled) .rb__sq {
+  transform: scale(1.08);
+}
+.rb__shutter:active:not(:disabled) {
+  transform: scale(0.94);
+  transition-duration: 0.08s;
+}
+.rb__shutter:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.rb[data-look="confirm"] .rb__shutter {
+  opacity: 0.35;
+}
+@keyframes rb-turn {
+  to {
+    transform: rotate(1turn);
   }
 }
 
-.rb__clock {
-  /* Fits 00:00 in fixed-width digit cells (Digits), so the bar keeps one
-     width from the first second until 1:00:00. */
-  min-width: 2.05em;
-  text-align: center;
-  font-family: var(--font-display);
-  font-size: 32px;
-  font-weight: 700;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  color: var(--text);
-  transition: color var(--dur) var(--ease-out);
+/* ---- the X: a small circle; armed, a coral bin whose ring empties ---- */
+.rb__close {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--rb-ink-3);
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    color 0.25s ease,
+    transform 0.16s var(--out);
 }
-
-.rb__clock.is-paused {
-  color: var(--st-paused);
+.rb__close::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, rgba(255, 122, 107, 0.24), rgba(255, 122, 107, 0.08));
+  opacity: 0;
+  transform: scale(0.7);
+  transition:
+    opacity 0.22s ease,
+    transform 0.4s var(--out);
 }
-
+.rb__close > span {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+  transition:
+    opacity 0.18s ease,
+    transform 0.34s var(--out);
+}
+.rb__close svg {
+  width: 16px;
+  height: 16px;
+}
+.rb__bin {
+  opacity: 0;
+  transform: scale(0.6) rotate(-12deg);
+}
+.rb__close:hover:not(:disabled) {
+  color: var(--rb-ink);
+  background-color: rgba(255, 255, 255, 0.06);
+}
+.rb__close:active:not(:disabled) {
+  transform: scale(0.94);
+  transition-duration: 0.08s;
+}
+.rb__close:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.rb__close.is-armed,
+.rb__close.is-armed:hover:not(:disabled) {
+  color: var(--coral-soft);
+  background-color: transparent;
+}
+.rb__close.is-armed::before {
+  opacity: 1;
+  transform: none;
+}
+.rb__close.is-armed .rb__x {
+  opacity: 0;
+  transform: scale(0.6) rotate(45deg);
+}
+.rb__close.is-armed .rb__bin {
+  opacity: 1;
+  transform: none;
+}
+.rb__wait {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  pointer-events: none;
+  animation: rb-fade 0.2s ease backwards;
+}
+.rb__wait circle {
+  fill: none;
+  stroke: #ff9384;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  animation: rb-drain var(--wait, 3000ms) linear forwards;
+}
+@keyframes rb-drain {
+  to {
+    stroke-dashoffset: 100;
+  }
+}
 @keyframes rb-fade {
   from {
     opacity: 0;
   }
 }
-/* Controls that appear (drawing tools, pen colors) slide in from the key
-   they extend; compositor-only, 140 ms. */
-@keyframes rb-in {
-  from {
-    opacity: 0;
-    transform: scale(0.94);
-  }
-}
 
-
-.rb__sep {
-  width: 1px;
-  height: 30px;
-  background: var(--key-border);
-}
-
-/* Icon buttons become square keys. */
-.rb .ct-icon-btn--m {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  border: 1px solid var(--key-border);
-  background: var(--key);
-  box-shadow: var(--key-rest);
-  color: var(--text);
-  /* Keys: hover lifts 1 px and brightens, press dips 2 px with the drop
-     shadow gone, release returns in 120 ms. */
-  transition:
-    background-color var(--dur-release) var(--ease-out),
-    color var(--dur-release) var(--ease-out),
-    transform var(--dur-release) var(--ease-out),
-    box-shadow var(--dur-release) var(--ease-out);
-}
-.rb .ct-icon-btn--m:hover:not(:disabled) {
-  background: var(--key-hover);
-  transform: translateY(-1px);
-}
-.rb .ct-icon-btn--m:active:not(:disabled) {
-  transform: translateY(2px);
-  box-shadow: var(--key-shadow-pressed);
-  transition-duration: var(--dur-press);
-}
-.rb .ct-icon-btn--m.is-active {
-  background: var(--well);
-  color: var(--accent-text);
-  box-shadow: var(--well-shadow);
-}
-/* A latched key (draw mode) stays sunk in its well under the pointer. */
-.rb .ct-icon-btn--m.is-active:hover:not(:disabled) {
-  background: var(--well);
-  transform: none;
-}
-.rb .ct-icon-btn--m.is-danger:hover:not(:disabled) {
-  background: var(--key-hover);
-  color: var(--danger);
-}
-/* Armed discard: the close key stays sunk, in the danger color. A one-shot
-   action, not a toggle, so a class and no aria-pressed. */
-.rb .ct-icon-btn--m.is-danger.is-armed,
-.rb .ct-icon-btn--m.is-danger.is-armed:hover:not(:disabled) {
-  background: var(--well);
-  color: var(--danger);
-}
-
-/* Disabled keys: flat and dim, no hover lift. */
-.rb .ct-icon-btn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.rb .ct-icon-btn:disabled:hover {
-  background: var(--key);
-  color: var(--text);
-}
-
-.rb__stop {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 15px 0 12px;
-  border: 1px solid var(--danger);
-  border-radius: 10px;
-  background: linear-gradient(180deg, #ff6a5a, #f0412f);
-  color: #2a0d08;
-  font-weight: 700;
-  font-size: 14px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 #5e1810;
-  /* Small key: a brightness filter is cheap here. */
-  transition: filter var(--dur-release) var(--ease-out), transform var(--dur-release) var(--ease-out), box-shadow var(--dur-release) var(--ease-out),
-    opacity var(--dur) var(--ease-out);
-}
-
-.rb__stop:hover:not(:disabled) {
-  filter: brightness(1.07);
-  transform: translateY(-1px);
-}
-
-.rb__stop:active:not(:disabled) {
-  transform: translateY(2px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 0 0 #5e1810;
-  transition-duration: var(--dur-press);
-}
-
-.rb__stop:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.rb__tools {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  /* Concentric: the 7px keys + 2px padding + 1px border. */
-  border-radius: 10px;
-  /* A well, like the recorder's tab well; the chosen tool is a raised key. */
-  background: var(--well);
-  border: 1px solid var(--line);
-  box-shadow: var(--well-shadow);
-}
-.rb__tool {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text-2);
-  cursor: pointer;
-  animation: rb-in var(--dur-enter) var(--ease-out) backwards;
-  transition:
-    background-color var(--dur-release) var(--ease-out),
-    color var(--dur-release) var(--ease-out),
-    transform var(--dur-release) var(--ease-out);
-}
-.rb__tool svg {
-  width: 16px;
-  height: 16px;
-}
-.rb__tool:hover:not(.is-on) {
-  background: color-mix(in srgb, var(--raised) 45%, transparent);
-  color: var(--text);
-}
-.rb__tool.is-on {
-  background: var(--key);
-  color: var(--text);
-  box-shadow:
-    inset 0 0 0 1px var(--key-border),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 1px 0 var(--key-drop);
-}
-/* Pressing a tool seats it 1 px, like the kit's flat keys. */
-.rb__tool:active {
-  transform: translateY(1px);
-  transition-duration: var(--dur-press);
-}
-/* With layout, the chosen tool's key is one thumb that slides between the
-   tools (./thumb.ts): the key's gradient face cannot cross-fade. It only
-   fades in with the well; its transform is the inline position. */
-.rb__tools.has-thumb .rb__tool.is-on {
-  background: transparent;
-  box-shadow: none;
-}
-.rb__tools-thumb {
-  position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 0;
-  border-radius: 7px;
-  background: var(--key);
-  box-shadow:
-    inset 0 0 0 1px var(--key-border),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 1px 0 var(--key-drop);
-  pointer-events: none;
-  animation: rb-fade var(--dur-enter) var(--ease-out) backwards;
-  transition: transform var(--dur) var(--ease-out);
-}
-.rb__tool:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-.rb__pens {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 2px;
-}
-/* Pen colors stagger in (--stagger apart) when draw mode opens. */
-.rb__pens > * {
-  animation: rb-in var(--dur-enter) var(--ease-out) backwards;
-}
-.rb__pens > :nth-child(2) {
-  animation-delay: var(--stagger);
-}
-.rb__pens > :nth-child(3) {
-  animation-delay: calc(2 * var(--stagger));
-}
-.rb__pens > :nth-child(4) {
-  animation-delay: calc(3 * var(--stagger));
-}
-.rb__pens > :nth-child(5) {
-  animation-delay: calc(4 * var(--stagger));
-}
-
-.rb__pen {
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border-radius: 50%;
-  border: 2px solid transparent;
-  box-shadow: 0 0 0 1px var(--key-border);
-  transition: transform var(--dur-release) var(--ease-out), box-shadow var(--dur-release) var(--ease-out), border-color var(--dur-release) var(--ease-out);
-}
-.rb__pen:hover:not(.is-on) {
-  transform: scale(1.08);
-}
-.rb__pen:active {
-  transform: scale(0.94);
-  transition-duration: var(--dur-press);
-}
-
-.rb__pen.is-on {
-  border-color: var(--surface);
-  box-shadow: 0 0 0 2px var(--text);
-  transform: scale(1.1);
-}
-/* The chosen ink answers a press too (its scale otherwise outranks :active). */
-.rb__pen.is-on:active {
-  transform: scale(1.02);
-  transition-duration: var(--dur-press);
-}
-
+/* Reduced motion: colors and fades stay, movement goes. */
 @media (prefers-reduced-motion: reduce) {
-  .rb__stop,
+  .rb__seg,
+  .rb__seg::before,
+  .rb__swap > span,
   .rb__pen,
-  .rb__tool,
-  .rb .ct-icon-btn--m {
-    transition: none;
+  .rb__shutter,
+  .rb__sq,
+  .rb__close,
+  .rb__close::before,
+  .rb__close > span,
+  .rb__lamp,
+  .rb__hint,
+  .rb__clock {
     transform: none !important;
   }
-  .rb__onair.is-on::after,
-  .rb__pens > * {
+  .rb__grow,
+  .rb__drawer {
+    transition: none;
+  }
+  .rb__ring,
+  .rb__drawer.is-open .rb__in {
     animation: none;
   }
 }

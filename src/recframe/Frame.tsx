@@ -15,6 +15,7 @@ import { dragRect, MIN_AREA, toCss, toPhysical, type Handle } from "./geometry";
 const HANDLES: Exclude<Handle, "move">[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 /** CSS px the size readout needs above the area (20 px gap + its height). */
 const SIZE_ROOM = 46;
+const CORNERS = ["tl", "tr", "bl", "br"] as const;
 
 interface Drag {
   handle: Handle;
@@ -165,10 +166,18 @@ export function Frame() {
         onPointerCancel={onDrawUp}
       />
       {!info.fullScreen && (
-        <div className={`rf-frame ${local ? "is-dragging" : ""}`} style={style}>
+        <div className={`rf-frame ${local ? "is-dragging" : ""} ${info.drawMode ? "is-drawing" : ""}`} style={style}>
           <div className="rf-border" />
+          {CORNERS.map((c) => (
+            <span key={c} className={`rf-corner rf-corner--${c}`} aria-hidden />
+          ))}
+          {/* A tab hanging from the top edge, inside the clickable band (Rust BAND_OUT). */}
           <button type="button" className="rf-move" title="Mover el área" aria-label="Mover el área" {...grip("move")}>
-            <span />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5" />
+            </svg>
+            Mover
+            <span className="rf-move__size">{`${Math.round((local ?? area).w * px)} × ${Math.round((local ?? area).h * px)}`}</span>
           </button>
           {HANDLES.map((h) => (
             <span key={h} className={`rf-grip rf-grip--${h}`} {...grip(h)} />

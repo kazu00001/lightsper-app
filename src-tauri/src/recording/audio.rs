@@ -15,7 +15,7 @@
 use cpal::traits::{DeviceTrait, StreamTrait};
 use parking_lot::{Condvar, Mutex};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{sync_channel, RecvTimeoutError, SyncSender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -24,6 +24,19 @@ use std::time::{Duration, Instant};
 use super::args::AudioInput;
 use super::logic::{chunk_frames, plan_padding, Pad, MAX_PAD_GAP_MS, PAD_CHUNK_MS};
 use super::pipe::{self, PipeServer};
+
+/// Latest microphone level (0..1, stored as f32 bits) for the recording
+/// bar's meter. 0 while no microphone feed is running.
+static MIC_LEVEL: AtomicU32 = AtomicU32::new(0);
+
+pub fn mic_level() -> f32 {
+    f32::from_bits(MIC_LEVEL.load(Ordering::Relaxed))
+}
+
+/// Peak of a chunk, shaped (square root) so normal speech fills the meter.
+pub fn chunk_level(buf: &[f32]) -> f32 {
+    buf.iter().fold(0f32, |m, s| m.max(s.abs())).min(1.0).sqrt()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -476,6 +489,9 @@ fn run(
         match rx.recv_timeout(Duration::from_millis(20)) {
             Ok(buf) => {
                 let buf = resampler.process(&remap(&buf, dev_ch, fmt.channels));
+                if kind == Kind::Mic {
+                    MIC_LEVEL.store(chunk_level(&buf).to_bits(), Ordering::Relaxed);
+                }
                 ok = write(&buf, &mut st);
             }
             Err(RecvTimeoutError::Timeout) | Err(RecvTimeoutError::Disconnected) => {}
@@ -502,6 +518,9 @@ fn run(
             _ => {}
         }
     }
+    if kind == Kind::Mic {
+        MIC_LEVEL.store(0, Ordering::Relaxed);
+    }
     let audio_ms =
         (st.written_frames - primer_frames + skipped_frames) as i64 * 1000 / fmt.rate.max(1) as i64;
     st.drift_ms = audio_ms - t0.elapsed().as_millis() as i64;
@@ -511,6 +530,13 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chunk_level_is_the_shaped_peak() {
+        assert_eq!(chunk_level(&[]), 0.0);
+        assert!((chunk_level(&[0.0, -0.25, 0.1]) - 0.5).abs() < 1e-6);
+        assert_eq!(chunk_level(&[2.0, -3.0]), 1.0);
+    }
 
     #[test]
     fn sources_from_setting() {

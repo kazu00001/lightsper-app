@@ -110,3 +110,59 @@ describe("RecBar discard", () => {
     expect(calls).toContain("recording.cancel");
   });
 });
+
+describe("RecBar look", () => {
+  it("keeps pause, photo and draw in one track and makes Detener a round shutter", () => {
+    push({});
+    const track = host.querySelector(".rb__track")!;
+    expect(track).not.toBeNull();
+    const labels = [...track.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
+    expect(labels).toEqual(["Pausar", "Sacar una foto del área", "Dibujar encima"]);
+    const shutter = host.querySelector<HTMLButtonElement>(".rb__shutter")!;
+    expect(shutter.getAttribute("aria-label")).toBe("Detener y guardar");
+    expect(shutter.querySelector(".rb__ring")).not.toBeNull();
+    expect(host.querySelector(".rb__stop")).toBeNull();
+  });
+
+  it("turns the close key into a bin with a draining ring and asks to tap again", () => {
+    push({});
+    const key = host.querySelector<HTMLButtonElement>('button[aria-label="Cancelar y descartar"]')!;
+    expect(host.querySelector(".rb__hint.is-shown")).toBeNull();
+    act(() => void key.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(key.querySelector(".rb__wait")).not.toBeNull();
+    expect(host.querySelector(".rb__hint.is-shown")!.textContent).toBe("Tocá otra vez");
+    // The clock stays in place (hidden), so the bar keeps its width.
+    expect(host.querySelector(".rb__clock")!.classList.contains("is-hidden")).toBe(true);
+  });
+
+  it("gives the discard ask 3 seconds, as long as the ring takes to empty", () => {
+    push({});
+    vi.useFakeTimers();
+    try {
+      const key = host.querySelector<HTMLButtonElement>('button[aria-label="Cancelar y descartar"]')!;
+      act(() => void key.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+      act(() => void vi.advanceTimersByTime(2900));
+      expect(key.classList.contains("is-armed")).toBe(true);
+      act(() => void vi.advanceTimersByTime(150));
+      expect(key.classList.contains("is-armed")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads the microphone level only while the clock runs", () => {
+    vi.useFakeTimers();
+    try {
+      push({});
+      calls.length = 0;
+      act(() => void vi.advanceTimersByTime(300));
+      expect(calls).toContain("recording.micLevel");
+      push({ phase: "paused" });
+      calls.length = 0;
+      act(() => void vi.advanceTimersByTime(300));
+      expect(calls).not.toContain("recording.micLevel");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
