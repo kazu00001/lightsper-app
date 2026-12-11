@@ -2278,8 +2278,9 @@ body {
   transition: background-color 0.35s ease, box-shadow 0.35s ease; transition-delay: calc(var(--i) * 24ms);
 }
 .settings .tally__meter i.is-on { background: linear-gradient(180deg, var(--light-2), var(--light)); box-shadow: 0 0 6px rgba(84, 224, 208, 0.45); }
-.settings .tally__text { display: flex; align-items: baseline; gap: 5px; }
-.settings .tally b { color: var(--ink); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; animation: fx-bump 0.5s var(--bounce); }
+/* Centred, not on the baseline: the bigger number would sit higher than its words. */
+.settings .tally__text { display: flex; align-items: center; gap: 5px; line-height: 1; }
+.settings .tally b { color: var(--ink); font-size: 15px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; animation: fx-bump 0.5s var(--bounce); }
 @keyframes fx-bump { 40% { transform: translateY(-3px); color: var(--light-2); } }
 .settings .needkey { display: flex; }
 .settings .demo { position: absolute; inset: 0; }
