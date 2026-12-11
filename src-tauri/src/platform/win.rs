@@ -1412,6 +1412,68 @@ pub fn lower_thread_priority() {
 /// the news over. Other kinds of failure are logged and ignored. The webview
 /// owns the handler for its whole life; the token is never needed because the
 /// handler is never removed. Errors are logged, never returned.
+/// Files the page hands over with `chrome.webview.postMessageWithAdditionalObjects`
+/// under a message `accept` takes: `on_files` gets their paths. The page's
+/// own drop handling replaces Tauri's, which refuses drags without paths.
+pub fn on_dropped_files<R: Runtime>(
+    w: &WebviewWindow<R>,
+    accept: fn(&str) -> bool,
+    on_files: impl Fn(Vec<String>) + Send + 'static,
+) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2File, ICoreWebView2WebMessageReceivedEventArgs2};
+    use webview2_com::WebMessageReceivedEventHandler;
+    use windows::core::Interface;
+    let label = w.label().to_string();
+    let r = w.with_webview(move |pw| unsafe {
+        let core = match pw.controller().CoreWebView2() {
+            Ok(c) => c,
+            Err(e) => return log::warn!("drop watch: no WebView2 for '{label}': {e}"),
+        };
+        let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut msg = PWSTR::null();
+            if args.TryGetWebMessageAsString(&mut msg).is_err() || msg.is_null() {
+                return Ok(());
+            }
+            let text = msg.to_string().unwrap_or_default();
+            windows::Win32::System::Com::CoTaskMemFree(Some(msg.0 as *const c_void));
+            if !accept(&text) {
+                return Ok(());
+            }
+            let Ok(args2) = args.cast::<ICoreWebView2WebMessageReceivedEventArgs2>() else {
+                return Ok(());
+            };
+            let objects = args2.AdditionalObjects()?;
+            let mut count = 0u32;
+            objects.Count(&mut count)?;
+            let mut list = Vec::new();
+            for i in 0..count {
+                let Ok(file) = objects.GetValueAtIndex(i).and_then(|o| o.cast::<ICoreWebView2File>()) else {
+                    continue;
+                };
+                let mut path = PWSTR::null();
+                if file.Path(&mut path).is_ok() && !path.is_null() {
+                    if let Ok(p) = path.to_string() {
+                        list.push(p);
+                    }
+                    windows::Win32::System::Com::CoTaskMemFree(Some(path.0 as *const c_void));
+                }
+            }
+            if !list.is_empty() {
+                on_files(list);
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        if let Err(e) = core.add_WebMessageReceived(&handler, &mut token) {
+            log::warn!("drop watch: cannot attach to '{label}': {e}");
+        }
+    });
+    if let Err(e) = r {
+        log::warn!("drop watch: with_webview failed: {e}");
+    }
+}
+
 pub fn on_renderer_exit<R: Runtime>(w: &WebviewWindow<R>, on_exit: impl Fn() + Send + 'static) {
     use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PROCESS_FAILED_KIND;
     use webview2_com::ProcessFailedEventHandler;

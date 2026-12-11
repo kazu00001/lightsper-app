@@ -87,6 +87,8 @@ pub fn exclude_from_capture<R: Runtime>(w: &WebviewWindow<R>, on: bool) {
 /// Thread priorities are left alone off Windows.
 pub fn lower_thread_priority() {}
 /// No renderer hook off Windows.
+pub fn on_dropped_files<R: Runtime>(_w: &WebviewWindow<R>, _accept: fn(&str) -> bool, _on_files: impl Fn(Vec<String>) + Send + 'static) {}
+
 pub fn on_renderer_exit<R: Runtime>(_w: &WebviewWindow<R>, _on_exit: impl Fn() + Send + 'static) {}
 pub fn set_window_rect<R: Runtime>(w: &WebviewWindow<R>, r: Rect) {
     let _ = w.set_position(tauri::PhysicalPosition::new(r.x, r.y));
