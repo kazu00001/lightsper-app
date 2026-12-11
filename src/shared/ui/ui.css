@@ -209,6 +209,95 @@
   outline-offset: 3px;
 }
 
+/* Capsules: every button is a capsule; an icon sits in a round socket on
+   the left, and the socket's ring lights on hover, like the shutter. */
+.ct-btn--s,
+.ct-btn--m,
+.ct-btn--l {
+  --btn-r: 999px;
+}
+.ct-btn__sock {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--sock);
+  height: var(--sock);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--well) 70%, var(--text) 4%), var(--well) 75%);
+  box-shadow: var(--well-shadow), 0 0 0 1px color-mix(in srgb, var(--text) 5%, transparent);
+  color: var(--accent-text);
+}
+.ct-btn__sock::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  padding: 1.5px;
+  border-radius: 50%;
+  background: conic-gradient(from 200deg, color-mix(in srgb, var(--accent) 15%, transparent), var(--accent-hi) 30%, color-mix(in srgb, var(--accent) 15%, transparent) 60%);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 60%, transparent));
+  opacity: 0;
+  transition: opacity 0.3s var(--ease-out);
+  pointer-events: none;
+}
+.ct-btn:hover:not(:disabled) .ct-btn__sock::after {
+  opacity: 1;
+}
+.ct-btn--s {
+  --sock: 22px;
+}
+.ct-btn--m {
+  --sock: 26px;
+}
+.ct-btn--l {
+  --sock: 34px;
+}
+.ct-btn--s .ct-btn__sock > svg:not(.ct-spinner) {
+  width: 12px;
+  height: 12px;
+}
+.ct-btn--m .ct-btn__sock > svg:not(.ct-spinner) {
+  width: 14px;
+  height: 14px;
+}
+.ct-btn--l .ct-btn__sock > svg:not(.ct-spinner) {
+  width: 16px;
+  height: 16px;
+}
+.ct-btn.ct-btn--s:has(> .ct-btn__sock) {
+  gap: 7px;
+  padding-left: 3px;
+}
+.ct-btn.ct-btn--m:has(> .ct-btn__sock) {
+  gap: 9px;
+  padding-left: 3px;
+}
+.ct-btn.ct-btn--l:has(> .ct-btn__sock) {
+  gap: 11px;
+  padding-left: 4px;
+}
+.ct-btn--primary .ct-btn__sock {
+  background: color-mix(in srgb, var(--accent-ink) 88%, transparent);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55);
+  color: var(--accent-hi);
+}
+.ct-btn--primary .ct-btn__sock::after {
+  display: none;
+}
+.ct-btn--danger .ct-btn__sock {
+  color: var(--danger-ink);
+}
+.ct-btn--danger .ct-btn__sock::after {
+  background: conic-gradient(from 200deg, color-mix(in srgb, var(--danger) 15%, transparent), var(--danger) 30%, color-mix(in srgb, var(--danger) 15%, transparent) 60%);
+  filter: none;
+}
+.ct-btn:disabled:not([aria-busy="true"]) .ct-btn__sock {
+  color: var(--text-3);
+}
+
 /* Icon buttons: flat until reached, then a key-colored plate with a lit
    top edge. Toggled-on sinks into a well. */
 .ct-icon-btn {
@@ -263,68 +352,68 @@
   transform: none;
 }
 
-/* Toggle: a knob in a well. The knob travels on a mechanical detent; its
-   LED (::after) lights as it arrives and goes out at once when switched off.
-   Gradients cannot interpolate, so the lamp is an opacity layer. */
+/* Toggle: a light tube. A sunken tube with a faint filament; switched on,
+   turquoise light fills it from the left and its tip glows, switched off it
+   drains back. clip-path keeps the rounded ends while the light grows. The
+   tube is 18px tall, so ::after widens the hit area. */
 .ct-toggle {
   position: relative;
-  width: 38px;
-  height: 22px;
+  width: 44px;
+  height: 18px;
   flex: none;
-  border: 1px solid var(--key-border);
+  padding: 0;
+  border: 0;
   border-radius: 999px;
   background: var(--well);
-  box-shadow: var(--well-shadow);
-  padding: 0;
-  transition: background-color var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out);
+  box-shadow: var(--well-shadow), inset 0 0 0 1px color-mix(in srgb, var(--text) 15%, transparent), 0 1px 0 color-mix(in srgb, var(--text) 6%, transparent);
+  transition:
+    box-shadow 0.42s var(--ease-out),
+    transform var(--dur-release) var(--ease-out);
 }
-.ct-toggle:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--text-3) 45%, var(--key-border));
-}
-.ct-toggle__knob {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: linear-gradient(180deg, #3c3c42, #2b2b30);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 0 var(--key-drop);
-  transition: transform var(--dur) var(--ease-detent);
-}
-.ct-toggle__knob::after {
+.ct-toggle::before {
   content: "";
   position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: radial-gradient(circle at 50% 38%, var(--accent-hi) 0%, var(--accent) 60%, var(--accent-2) 100%);
-  box-shadow: var(--glow-amber);
-  opacity: 0;
-  transition: opacity var(--dur-exit) var(--ease-out);
+  left: 8px;
+  right: 8px;
+  top: 50%;
+  height: 1px;
+  margin-top: -0.5px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--text) 28%, transparent);
+  transition: background-color var(--dur) var(--ease-out);
 }
-.ct-toggle:hover:not(:disabled) .ct-toggle__knob {
-  background: linear-gradient(180deg, #46464d, #34343a);
+.ct-toggle::after {
+  content: "";
+  position: absolute;
+  inset: -9px -4px;
 }
-.ct-toggle:active:not(:disabled) .ct-toggle__knob {
-  transform: scale(0.9);
-  transition-duration: var(--dur-press);
+.ct-toggle:hover:not(:disabled)::before {
+  background: color-mix(in srgb, var(--text) 48%, transparent);
+}
+.ct-toggle__fill {
+  position: absolute;
+  inset: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 45%, transparent), var(--accent-hi) 82%, #effffd);
+  clip-path: inset(0 100% 0 0 round 999px);
+  transition: clip-path 0.32s var(--ease-out);
 }
 .ct-toggle.is-on {
-  background-color: color-mix(in srgb, var(--accent) 9%, var(--well));
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--key-border));
+  box-shadow:
+    var(--well-shadow),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent),
+    0 0 12px -2px color-mix(in srgb, var(--accent) 55%, transparent);
 }
-.ct-toggle.is-on .ct-toggle__knob {
-  transform: translateX(16px);
+.ct-toggle.is-on .ct-toggle__fill {
+  clip-path: inset(0 0 0 0 round 999px);
+  transition: clip-path 0.46s cubic-bezier(0.32, 0.72, 0, 1);
 }
-.ct-toggle.is-on:active:not(:disabled) .ct-toggle__knob {
-  transform: translateX(16px) scale(0.9);
-}
-.ct-toggle.is-on .ct-toggle__knob::after {
-  opacity: 1;
-  transition: opacity var(--dur-lamp) var(--ease-out) 60ms;
+.ct-toggle:active:not(:disabled) {
+  transform: scale(0.95);
+  transition-duration: var(--dur-press);
 }
 .ct-toggle:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
 .ct-select {
@@ -456,18 +545,28 @@
   }
 }
 
-/* Segmented: one lit key that slides between positions. The thumb is
-   measured in index.tsx; without it (first paint in tests, no layout) the
-   .is-on button draws its own key as before. */
+/* Segmented: a light rail. The words sit loose, without a box, over a thin
+   groove; one light in the groove slides under the chosen word. The light
+   is measured in index.tsx; without it (tests, no layout) the chosen word
+   draws its own light. */
 .ct-seg {
+  --rail-light: linear-gradient(90deg, transparent, var(--accent) 20%, var(--accent-hi) 50%, var(--accent) 80%, transparent);
   position: relative;
   display: inline-flex;
-  padding: 3px;
-  gap: 2px;
-  border-radius: var(--r-m);
+  gap: 4px;
+  padding: 0 0 8px;
+}
+.ct-seg::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2px;
+  height: 3px;
+  border-radius: 2px;
   background: var(--well);
-  border: 1px solid var(--line);
-  box-shadow: var(--well-shadow);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.5), 0 1px 0 color-mix(in srgb, var(--text) 6%, transparent);
+  pointer-events: none;
 }
 .ct-seg button {
   position: relative;
@@ -476,55 +575,57 @@
   align-items: center;
   gap: 6px;
   height: 28px;
-  padding: 0 12px;
+  padding: 0 10px;
   border: 0;
-  border-radius: calc(var(--r-m) - 3px);
+  border-radius: 8px;
   background: transparent;
-  color: var(--text-2);
+  color: var(--text-3);
   font-size: var(--fs-s);
   font-weight: 560;
-  transition-property: background-color, color, transform;
-  transition-duration: var(--dur-release);
-  transition-timing-function: var(--ease-out);
+  transition:
+    color 0.3s var(--ease-out),
+    transform var(--dur-release) var(--ease-out);
 }
 .ct-seg button svg {
-  transition: color var(--dur) var(--ease-out);
+  transition: color 0.3s var(--ease-out);
 }
 .ct-seg button:hover {
-  color: var(--text);
+  color: var(--text-2);
 }
-/* Pressing an unlit position dips its label like a ghost key; the thumb
-   then slides under it. */
-.ct-seg button:active {
-  transition-duration: var(--dur-press);
-}
+/* Pressing an unchosen word dips it; the light then slides under it. */
 .ct-seg button:active:not(.is-on) {
   transform: translateY(1px);
+  transition-duration: var(--dur-press);
 }
 .ct-seg button.is-on {
-  background: var(--key);
   color: var(--text);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 0 var(--key-drop);
 }
 .ct-seg button.is-on svg {
   color: var(--accent-text);
 }
-.ct-seg.has-thumb button.is-on {
-  background: transparent;
-  box-shadow: none;
+.ct-seg:not(.has-thumb) button.is-on::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -6px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--rail-light);
 }
 .ct-seg__thumb {
   position: absolute;
   left: 0;
-  top: 0;
-  z-index: 0;
-  border-radius: calc(var(--r-m) - 3px);
-  background: var(--key);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 0 var(--key-drop);
+  bottom: 2px;
+  z-index: 2;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--rail-light);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 70%, transparent), 0 -4px 14px color-mix(in srgb, var(--accent) 22%, transparent);
   pointer-events: none;
   transition:
-    transform var(--dur) var(--ease-out),
-    width var(--dur) var(--ease-out);
+    transform 0.44s cubic-bezier(0.32, 0.72, 0, 1),
+    width 0.44s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .ct-slider {
@@ -620,36 +721,60 @@
   color: var(--text-3);
 }
 
+/* Keycaps: real keys, like the keyboard map. Each key stands on a hard drop;
+   .is-lit seats it (2px down, drop gone) and lights it, for when the
+   shortcut is in use. */
 .ct-keycaps {
   display: inline-flex;
   gap: 4px;
   align-items: center;
 }
 .ct-keycaps kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
   font-family: var(--font);
   font-weight: 600;
-  min-width: 22px;
-  text-align: center;
-  padding: 2px 6px;
-  border-radius: 5px;
-  background: var(--well);
-  border: 1px solid var(--key-border);
-  box-shadow: 0 1px 0 var(--key-drop);
-  /* About #d8d8dc on matte black; turns dark with a bright custom background. */
-  color: color-mix(in srgb, var(--text) 70%, var(--text-2));
-  line-height: 1.2;
+  line-height: 1;
+  color: var(--text);
+  background: var(--key);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--text) 12%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--text) 5%, transparent),
+    0 2px 0 var(--key-drop),
+    0 3px 6px rgba(0, 0, 0, 0.35);
+  transition:
+    transform 0.14s var(--ease-out),
+    box-shadow 0.24s var(--ease-out),
+    color 0.24s var(--ease-out);
 }
 .ct-keycaps--s kbd {
+  min-width: 19px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 5px;
   font-size: 10.5px;
-  padding: 1px 5px 2px;
-  min-width: 18px;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--text) 12%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--text) 5%, transparent),
+    0 1.5px 0 var(--key-drop),
+    0 2px 4px rgba(0, 0, 0, 0.3);
 }
 .ct-keycaps--m kbd {
   font-size: var(--fs-xs);
 }
 .ct-keycaps.is-muted kbd {
-  color: var(--text-2);
-  background: transparent;
+  color: var(--text-3);
+}
+.ct-keycaps.is-lit kbd {
+  transform: translateY(2px);
+  color: var(--accent-ink);
+  background: linear-gradient(180deg, var(--accent-hi), var(--accent));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 0 12px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 .ct-keycaps--empty {
   color: var(--text-3);
@@ -947,11 +1072,8 @@
   .ct-spinner {
     animation: ct-breathe 1.4s ease-in-out infinite !important;
   }
-  .ct-toggle:active:not(:disabled) .ct-toggle__knob {
+  .ct-toggle:active:not(:disabled) {
     transform: none;
-  }
-  .ct-toggle.is-on:active:not(:disabled) .ct-toggle__knob {
-    transform: translateX(16px);
   }
 }
 
@@ -1016,25 +1138,21 @@
     background: Canvas;
     box-shadow: none;
   }
-  .ct-toggle__knob {
+  .ct-toggle::before {
     background: ButtonText;
-    box-shadow: none;
   }
-  .ct-toggle__knob::after {
-    display: none;
+  .ct-toggle__fill {
+    background: HighlightText;
   }
   .ct-toggle.is-on {
     background: Highlight;
     border-color: Highlight;
   }
-  .ct-toggle.is-on .ct-toggle__knob {
-    background: HighlightText;
-  }
   .ct-toggle:disabled {
     border-color: GrayText;
     opacity: 1;
   }
-  .ct-toggle:disabled .ct-toggle__knob {
+  .ct-toggle:disabled .ct-toggle__fill {
     background: GrayText;
   }
 
@@ -1089,6 +1207,7 @@
   }
   .ct-seg.has-thumb button.is-on {
     background: transparent;
+    color: Highlight;
   }
   .ct-seg__thumb {
     background: Highlight;

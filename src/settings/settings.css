@@ -2285,58 +2285,20 @@ body {
 .settings .demo { position: absolute; inset: 0; }
 .settings .d-delay .count { opacity: 1; transform: translate(-50%, -50%); animation: fx-count 0.45s var(--spring); }
 @keyframes fx-count { from { opacity: 0; transform: translate(-50%, -50%) scale(0.8); } }
-.settings .feat-top > .ct-toggle { margin-top: 4px; }
+.settings .feat-top > .ct-toggle { margin-top: 8px; }
 .settings .opts__label { color: var(--ink-2); font-size: 13px; }
 .settings .feat.pressing .steps li.lit .ct-keycaps kbd,
 .settings .feat.pressing .chord kbd {
-  transform: translateY(1.5px);
+  transform: translateY(2px);
   color: #04201d;
   background: linear-gradient(180deg, var(--light-2), var(--light));
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25) inset, 0 0 18px rgba(84, 224, 208, 0.55);
 }
 
-/* Keycaps in the settings window: small raised glass caps. */
-.settings .ct-keycaps { gap: 3px; vertical-align: middle; }
-.settings .ct-keycaps kbd {
-  font: 600 11px/1 var(--font); color: var(--ink);
-  min-width: 20px; height: 20px; padding: 0 5px; border: 0; border-radius: 5px;
-  display: inline-grid; place-items: center;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 14%, transparent), color-mix(in srgb, var(--ink) 6%, transparent));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent) inset, 0 1px 0 color-mix(in srgb, var(--ink) 18%, transparent) inset, 0 1.5px 0 rgba(0, 0, 0, 0.55);
-  transition: transform 0.12s var(--snap), box-shadow 0.2s;
-}
-.settings .ct-keycaps.is-lg kbd { min-width: 28px; height: 28px; font-size: 12.5px; border-radius: 7px; padding: 0 8px; }
-.settings .ct-keycaps.is-muted kbd { color: var(--ink-3); }
-
-/* Switch: the track fills with turquoise light from the left; the white
-   thumb settles with a small bounce. */
-.settings .ct-toggle {
-  width: 42px; height: 26px; border: 0; overflow: hidden; isolation: isolate;
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent) inset, 0 1px 2px rgba(0, 0, 0, 0.5) inset;
-  transition: box-shadow 0.32s var(--snap);
-}
-.settings .ct-toggle::before {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -1;
-  background: linear-gradient(90deg, var(--light-deep), var(--light));
-  transform: scaleX(0); transform-origin: left center; opacity: 0;
-  transition: transform 0.42s var(--spring), opacity 0.25s;
-}
-.settings .ct-toggle .ct-toggle__knob {
-  top: 3px; left: 3px; width: 20px; height: 20px;
-  background: linear-gradient(180deg, #ffffff, #e9ecee);
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(0, 0, 0, 0.2);
-  transition: transform 0.42s var(--bounce);
-}
-.settings .ct-toggle .ct-toggle__knob::after { display: none; }
-.settings .ct-toggle:hover:not(:disabled) { border-color: transparent; }
-.settings .ct-toggle:hover:not(:disabled) .ct-toggle__knob { background: linear-gradient(180deg, #ffffff, #e9ecee); }
-.settings .ct-toggle:active:not(:disabled) .ct-toggle__knob { transform: scale(0.92); transition-duration: 0.12s; }
-.settings .ct-toggle.is-on { background: color-mix(in srgb, var(--ink) 10%, transparent); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14) inset, 0 0 16px -2px rgba(84, 224, 208, 0.55); }
-.settings .ct-toggle.is-on::before { transform: scaleX(1); opacity: 1; }
-.settings .ct-toggle.is-on .ct-toggle__knob { transform: translateX(16px); }
-.settings .ct-toggle.is-on:active:not(:disabled) .ct-toggle__knob { transform: translateX(16px) scale(0.92); }
-.settings .ct-toggle:disabled { opacity: 0.4; }
+/* Keycaps in the settings window: the shared real keys; .is-lg is the big
+   size used in the demos. */
+.settings .ct-keycaps { gap: 4px; vertical-align: middle; }
+.settings .ct-keycaps.is-lg kbd { min-width: 30px; height: 28px; font-size: 12.5px; border-radius: 7px; padding: 0 9px; }
 
 .settings .feat-group { margin: 0 0 30px; }
 .settings .feat-group h2 { margin: 0 0 10px 4px; font-size: 13px; font-weight: 600; color: var(--ink-3); letter-spacing: .005em; }
@@ -2604,15 +2566,12 @@ body {
 .settings .d-pause .paused svg { width: 18px; height: 18px; color: var(--light); }
 
 @media (prefers-reduced-motion: reduce) {
-  .settings .feat *, .settings .feat::after, .settings .tally b, .settings .ct-toggle, .settings .ct-toggle::before, .settings .ct-toggle__knob {
+  .settings .feat *, .settings .feat::after, .settings .tally b, .settings .ct-toggle, .settings .ct-toggle::before, .settings .ct-toggle__fill {
     animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important;
   }
 }
 @media (forced-colors: active) {
-  .settings .ct-toggle::before, .settings .feat::after { display: none; }
-  .settings .ct-toggle { border: 1px solid ButtonText; }
-  .settings .ct-toggle .ct-toggle__knob { background: ButtonText; }
-  .settings .ct-toggle.is-on .ct-toggle__knob { background: Highlight; }
+  .settings .feat::after { display: none; }
 }
 
 /* "¿Qué atajo?": a chip with what the shortcut does and the user's keys;
@@ -2637,7 +2596,7 @@ body {
 /* Hold-to-talk scene: the keys stay down while the voice moves, then the text lands. */
 .settings .d-hold .hold { display: flex; flex-direction: column; align-items: center; gap: 14px; transition: opacity 0.3s, transform 0.45s var(--spring); }
 .settings .d-hold.held .ct-keycaps kbd {
-  transform: translateY(1.5px); color: #04201d;
+  transform: translateY(2px); color: #04201d;
   background: linear-gradient(180deg, var(--light-2), var(--light));
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25) inset, 0 0 18px rgba(84, 224, 208, 0.55);
 }
