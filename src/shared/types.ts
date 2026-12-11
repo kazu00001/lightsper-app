@@ -6,6 +6,8 @@ export type ControlsPosition = "right" | "left" | "top" | "bottom";
 export type PapersMotion = "wave" | "stairs";
 export type AudioSource = "none" | "mic" | "system" | "both";
 
+export type PowerLevel = "normal" | "light" | "saver";
+
 export interface Settings {
   version: number;
   uiLanguage: "es" | "en";
@@ -49,8 +51,8 @@ export interface Settings {
     islandScale: number;
     controlsPosition: ControlsPosition;
     papersMotion: PapersMotion;
-    /** "Bajo consumo": no frame loops, live meters, looping animations or blur. */
-    lowPower: boolean;
+    /** Consumo: Completo | Liviano | Ultra ahorro. */
+    power: PowerLevel;
   };
   hotkeys: {
     dictation: string;

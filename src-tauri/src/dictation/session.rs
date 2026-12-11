@@ -539,8 +539,8 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
     let mut auto_stopped = false;
     let mut last_plan = Instant::now();
     let mut last_level = -1.0f32;
-    // "Bajo consumo": the indicator draws no live level, so none is sent.
-    let quiet = kind == Kind::Folder && crate::settings::get(&app).appearance.low_power;
+    // Liviano and Ultra ahorro: the indicator draws no live level, so none is sent.
+    let quiet = kind == Kind::Folder && crate::settings::get(&app).appearance.is_light();
     let mut auto_stop = auto_stop_after(kind, cfg.hold_to_talk, cfg.auto_stop_secs).map(AutoStop::new);
     let mut last_reading = Instant::now();
     let mut disk = DiskCopy::new(&app, &sid);

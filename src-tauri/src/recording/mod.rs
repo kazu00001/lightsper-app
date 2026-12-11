@@ -112,9 +112,7 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
 
 /// Create hidden recording bar/frame windows; start the replay buffer if enabled.
 pub fn prewarm(app: &AppHandle) {
-    ui::prewarm(app);
-    // Optional click rings: their overlay exists only while the option is on.
-    clicks::sync(app);
+    prewarm_windows(app);
     warm_devices(app);
     std::thread::Builder::new()
         .name("rec-dxgi-warm".into())
@@ -127,6 +125,17 @@ pub fn prewarm(app: &AppHandle) {
     if tools::get().is_some() {
         replay::sync(app);
     }
+}
+
+/// The bar, the frame and the optional click rings, unless the level builds
+/// them on use (a recording builds whichever is missing when it starts).
+pub fn prewarm_windows(app: &AppHandle) {
+    if !crate::power::preloads(crate::power::level(), ui::BAR) {
+        return;
+    }
+    ui::prewarm(app);
+    // Optional click rings: their overlay exists only while the option is on.
+    clicks::sync(app);
 }
 
 fn warm_devices(app: &AppHandle) {

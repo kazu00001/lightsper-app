@@ -40,7 +40,7 @@ function SettingsRoot({ initial, children, opts }: { initial: Settings; children
   useEffect(() => on<Settings>("settings:changed", setSettings), []);
   useEffect(() => {
     void applyTheme(settings, { allowBackground: opts.allowBackground });
-  }, [settings.appearance.customBackground, settings.appearance.mode, settings.appearance.lowPower]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [settings.appearance.customBackground, settings.appearance.mode, settings.appearance.power]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = useCallback<Update>(async (patch) => {
     const next = await settingsApi.update(patch);

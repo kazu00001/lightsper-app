@@ -91,7 +91,7 @@ img {
   }
 }
 
-/* "Bajo consumo" (appearance.lowPower): the look stays, the motion that costs
+/* Liviano and Ultra ahorro (appearance.power): the look stays, the motion that costs
    goes. Keyframe animations jump to their end (spinners and looping lights
    stand still), state changes still fade, quickly, and nothing is blurred.
    Exempt: the click rings in recordings and the discard countdown ring,

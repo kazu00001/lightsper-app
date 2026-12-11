@@ -37,8 +37,16 @@ pub fn pause_history(on: bool) {
 
 /// Create the hidden panel window and start the clipboard listener.
 pub fn prewarm(app: &AppHandle) {
-    panel::prewarm(app);
+    prewarm_panel(app);
     history::start(app);
+}
+
+/// Build the panel unless it exists or the level builds it on use.
+pub fn prewarm_panel(app: &AppHandle) {
+    use tauri::Manager as _;
+    if app.get_webview_window(panel::LABEL).is_none() && crate::power::preloads(crate::power::level(), panel::LABEL) {
+        panel::prewarm(app);
+    }
 }
 
 /// Hotkey / tray: show the panel near the cursor, or hide it.

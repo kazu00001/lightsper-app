@@ -25,9 +25,9 @@ afterEach(() => {
   host.remove();
 });
 
-async function show(folderModel: string, lowPower = false) {
+async function show(folderModel: string, power = "normal") {
   const settings = {
-    appearance: { theme: "plum", customBackground: null, folderModel, folderColor: null, folderScale: 1, islandScale: 1, controlsPosition: "right", papersMotion: "wave", lowPower, mode: "dark" },
+    appearance: { theme: "plum", customBackground: null, folderModel, folderColor: null, folderScale: 1, islandScale: 1, controlsPosition: "right", papersMotion: "wave", power, mode: "dark" },
     dev: { prototypes: false },
   };
   hook.useSectionSave.mockReturnValue({ settings, state: "saved", error: null, save, track: vi.fn() });
@@ -127,23 +127,26 @@ describe("Apariencia: the new layout", () => {
   });
 });
 
-describe("Apariencia: Bajo consumo", () => {
-  const toggle = () => host.querySelector<HTMLButtonElement>("[role='switch'][aria-label='Bajo consumo']");
+describe("Apariencia: Consumo", () => {
+  const levels = () => [...host.querySelectorAll<HTMLButtonElement>("[role='radio']")].filter((b) => b.closest("[aria-label='Consumo']"));
 
-  it("is off by default and says what it turns off", async () => {
+  it("offers three levels, Completo chosen by default, and says what each keeps", async () => {
     await show("island");
-    expect(toggle()).not.toBeNull();
-    expect(toggle()!.getAttribute("aria-checked")).toBe("false");
-    expect(host.textContent).toContain("animaciones");
+    expect(levels().map((b) => b.textContent)).toEqual(["Completo", "Liviano", "Ultra ahorro"]);
+    expect(levels()[0].getAttribute("aria-checked")).toBe("true");
+    expect(host.textContent).toContain("Todo cargado y animado");
   });
 
-  it("saves the choice both ways", async () => {
+  it("saves the chosen level and explains it", async () => {
     await show("island");
-    await act(async () => toggle()!.click());
-    expect(save).toHaveBeenCalledWith({ appearance: { lowPower: true } });
-    await show("island", true);
-    expect(toggle()!.getAttribute("aria-checked")).toBe("true");
-    await act(async () => toggle()!.click());
-    expect(save).toHaveBeenCalledWith({ appearance: { lowPower: false } });
+    await act(async () => levels()[2].click());
+    expect(save).toHaveBeenCalledWith({ appearance: { power: "saver" } });
+    await show("island", "saver");
+    expect(levels()[2].getAttribute("aria-checked")).toBe("true");
+    expect(host.textContent).toContain("si no los usaste hace rato");
+    await show("island", "light");
+    expect(host.textContent).toContain("animaciones");
+    await act(async () => levels()[0].click());
+    expect(save).toHaveBeenCalledWith({ appearance: { power: "normal" } });
   });
 });

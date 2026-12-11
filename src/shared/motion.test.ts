@@ -1,4 +1,4 @@
-// "Bajo consumo" (appearance.lowPower) and the system "reduce motion" both
+// Liviano / Ultra ahorro (appearance.power) and the system "reduce motion" both
 // ask the pages for less motion; the pages ask one helper.
 
 import { afterEach, describe, expect, it } from "vitest";

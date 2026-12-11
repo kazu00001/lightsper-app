@@ -86,6 +86,11 @@ pub fn prewarm(app: &AppHandle) {
 
 /// Show a toast. Safe from any thread.
 pub fn show(app: &AppHandle, text: &str, kind: Kind) {
+    // Closed while hidden in "Ultra ahorro": built again, and the toast
+    // waits in the queue until its page is ready.
+    if app.get_webview_window(LABEL).is_none() {
+        prewarm(app);
+    }
     {
         // Decided under the queue lock so `on_ready` cannot miss this toast.
         let mut q = PENDING.lock();
