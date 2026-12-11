@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.5.1",
+      "date": "2026-12-10",
+      "items": [
+        { "title": "La isla para dictar", "body": "Al dictar aparece una píldora negra arriba de la pantalla. Su borde turquesa sigue tu voz y se pone verde cuando pega. Las carpetas siguen en Apariencia.", "art": "dictation" },
+        { "title": "El mismo look en todas partes", "body": "Los avisos como «Copiado», la barra de grabación, el recortador y el resto de las ventanas ahora son negro mate con turquesa.", "art": "logo" },
+        { "title": "Tus atajos en un teclado", "body": "En Atajos, pasá el mouse por un atajo y sus teclas se encienden en un teclado. Las teclas que ya están en uso tienen el borde encendido.", "art": "settings" },
+        { "title": "Menú de la bandeja nuevo", "body": "Teclas de cristal para Dictado, Video y Captura. Mientras dictás, una luz turquesa gira alrededor de Dictado.", "art": "startup" }
+      ]
+    },
+    {
       "version": "0.5.0",
       "date": "2026-12-10",
       "items": [
