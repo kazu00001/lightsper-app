@@ -1,6 +1,13 @@
 {
   "releases": [
     {
+      "version": "0.5.10",
+      "date": "2026-12-11",
+      "items": [
+        { "title": "Consumo, más prolijo", "body": "La sección Consumo ahora tiene los mismos márgenes que el resto de los ajustes.", "art": "settings" }
+      ]
+    },
+    {
       "version": "0.5.9",
       "date": "2026-12-11",
       "items": [
