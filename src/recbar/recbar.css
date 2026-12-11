@@ -37,6 +37,12 @@
     inset 0 0 0 1px rgba(255, 255, 255, 0.05);
   color: var(--rb-ink);
   white-space: nowrap;
+  /* Dragged by its body (buttons keep their own cursor). */
+  cursor: grab;
+  touch-action: none;
+}
+.rb:active {
+  cursor: grabbing;
 }
 
 /* ---- time: the voice meter, the state word and the clock ---- */
