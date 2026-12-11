@@ -82,6 +82,19 @@ fn prune(dir: &std::path::Path) {
 
 static LOGGER: OnceCell<Logger> = OnceCell::new();
 
+/// The module a line comes from, as people see it: our own crate is named
+/// after the app ("captiontool" is only its internal build name).
+fn shown_target(target: &str) -> String {
+    for internal in ["captiontool_lib", "captiontool"] {
+        if let Some(rest) = target.strip_prefix(internal) {
+            if rest.is_empty() || rest.starts_with("::") {
+                return format!("lightsper{rest}");
+            }
+        }
+    }
+    target.to_string()
+}
+
 impl log::Log for Logger {
     fn enabled(&self, m: &log::Metadata) -> bool {
         // Our crate at debug, dependencies at warn.
@@ -99,14 +112,14 @@ impl log::Log for Logger {
         let line = LogLine {
             ts: chrono::Utc::now().timestamp_millis(),
             level: r.level().to_string().to_lowercase(),
-            target: r.target().to_string(),
+            target: shown_target(r.target()),
             message: r.args().to_string(),
         };
         let text = format!(
             "{} {:5} {} {}\n",
             chrono::Local::now().format("%H:%M:%S%.3f"),
             r.level(),
-            r.target(),
+            line.target,
             line.message
         );
         #[cfg(debug_assertions)]
@@ -175,6 +188,18 @@ pub fn lines() -> Vec<LogLine> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn our_lines_say_lightsper_not_the_internal_crate_name() {
+        assert_eq!(shown_target("captiontool_lib::capture"), "lightsper::capture");
+        assert_eq!(shown_target("captiontool_lib::capture::output"), "lightsper::capture::output");
+        assert_eq!(shown_target("captiontool_lib"), "lightsper");
+        assert_eq!(shown_target("captiontool"), "lightsper");
+        assert_eq!(shown_target("captiontool::main"), "lightsper::main");
+        // Other crates keep their own names.
+        assert_eq!(shown_target("wry::webview"), "wry::webview");
+        assert_eq!(shown_target("captiontoolbox"), "captiontoolbox");
+    }
 
     #[test]
     fn rolls_over_when_the_date_changes() {
