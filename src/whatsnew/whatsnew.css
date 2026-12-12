@@ -601,3 +601,58 @@
     box-shadow: none;
   }
 }
+
+/* Settings › Novedades: older versions behind one quiet control. */
+.wn-older__row {
+  animation: wn-row-in 260ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) backwards;
+}
+.wn-older__row .ct-row {
+  border-bottom: 1px solid var(--line);
+}
+@keyframes wn-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.wn-more {
+  display: flex;
+  justify-content: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.wn-more__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  transition:
+    background-color var(--dur-fast),
+    color var(--dur-fast),
+    transform var(--dur-fast) var(--ease-out);
+}
+.wn-more__btn:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+.wn-more__btn:active {
+  transform: scale(0.97);
+}
+.wn-more__btn svg {
+  transition: rotate 260ms var(--ease-out);
+}
+.wn-more__btn svg.is-up {
+  rotate: 180deg;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wn-older__row {
+    animation: none;
+  }
+}
