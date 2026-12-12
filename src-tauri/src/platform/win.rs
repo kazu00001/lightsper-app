@@ -688,8 +688,14 @@ fn put_to_rest<R: Runtime>(w: &WebviewWindow<R>, ticket: u64) {
                 }
                 let on_screen = hwnd != 0 && IsWindowVisible(h(hwnd)).as_bool();
                 let recording = crate::recording::running();
-                if on_screen || !(recycle || crate::power::may_close_now(crate::power::level(), &label, recording)) {
+                // Never rebuilt while a capture is on: it may be about to show it.
+                let busy = recycle && crate::capture::session_on();
+                if busy || on_screen || !(recycle || crate::power::may_close_now(crate::power::level(), &label, recording)) {
                     rest_book(|b| b.skipped(&label, ticket));
+                    if busy && !on_screen {
+                        webview_hidden(&w);
+                        return;
+                    }
                     if !on_screen && crate::power::close_again_later(crate::power::level(), &label, recording) {
                         webview_hidden(&w);
                     }

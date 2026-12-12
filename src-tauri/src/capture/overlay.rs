@@ -47,7 +47,7 @@ pub fn ensure(app: &AppHandle, m: &MonitorInfo) -> Option<WebviewWindow> {
     }
     match winmgr::build(app, &opts(m.index)) {
         Ok(w) => {
-            place(&w, waiting_rect(m.rect));
+            super::place_waiting(&w, m);
             Some(w)
         }
         Err(e) => {
