@@ -95,12 +95,12 @@ This builds the signed installer and publishes it to [kazu00001/lightsper](https
 
 | What | Where |
 |---|---|
-| Settings, database, logs | `%APPDATA%\com.captiontool.app` |
-| Caches and downloaded tools | `%LOCALAPPDATA%\com.captiontool.app` |
+| Settings, database, logs | `%APPDATA%\com.lightsper.app` |
+| Caches and downloaded tools | `%LOCALAPPDATA%\com.lightsper.app` |
 | Groq API key | Windows Credential Manager |
-| Recordings and captures | `Videos\CaptionTool`, `Pictures\CaptionTool` |
+| Recordings and captures | `Videos\Lightsper`, `Pictures\Lightsper` |
 
-The app identifier keeps its original name (`com.captiontool.app`) so existing installs keep their data.
+Versions up to 0.5.10 used `com.captiontool.app` and `CaptionTool`. On startup, before anything opens a file, those folders are renamed to the names above and the file paths stored in the database and settings are rewritten (`src-tauri/src/dir_rename.rs`). Both files are backed up first as `*.before-rename`. A folder that cannot be moved yet (a file in use) stays in use where it is, and the next start tries again.
 
 <br>
 

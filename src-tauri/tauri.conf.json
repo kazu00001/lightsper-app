@@ -3,7 +3,7 @@
   "productName": "Lightsper",
   "mainBinaryName": "Lightsper",
   "version": "0.5.10",
-  "identifier": "com.captiontool.app",
+  "identifier": "com.lightsper.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
