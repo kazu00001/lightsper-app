@@ -41,8 +41,8 @@ pub fn vk_of(accel: &str) -> Option<u16> {
 pub enum Fire {
     /// Run the action (a tap).
     Tap(u16),
-    /// Hold to talk: the press.
-    Press(u16),
+    /// Hold to talk: the press, with when the key really went down.
+    Press(u16, Instant),
     /// Hold to talk: the release after a press.
     Release(u16),
 }
@@ -100,7 +100,7 @@ impl Machine {
             return None;
         }
         c.pressed = true;
-        Some(Fire::Press(c.vk))
+        Some(Fire::Press(c.vk, c.at))
     }
 
     /// A key went up.
@@ -119,8 +119,15 @@ impl Machine {
     }
 
     /// Forget the key being watched (the hotkeys changed).
-    pub fn reset(&mut self) {
-        self.cand = None;
+    /// A hold-to-talk press in progress comes back as its release, so the
+    /// dictation it started does not stay on.
+    pub fn reset(&mut self) -> Option<Fire> {
+        self.cand.take().filter(|c| c.pressed).map(|c| Fire::Release(c.vk))
+    }
+
+    /// Whether `vk` is the key being watched and still down.
+    pub fn is_down(&self, vk: u16) -> bool {
+        self.cand.is_some_and(|c| c.vk == vk)
     }
 }
 
@@ -187,11 +194,22 @@ mod tests {
     fn hold_to_talk_presses_after_a_moment_alone_and_releases_on_up() {
         let (mut m, t) = (Machine::new(), Instant::now());
         let g = m.down(VK_RCONTROL, t, true, true, false).expect("timed");
-        assert_eq!(m.tick(g), Some(Fire::Press(VK_RCONTROL)));
+        assert_eq!(m.tick(g), Some(Fire::Press(VK_RCONTROL, t)), "timed from the real press");
         assert_eq!(m.tick(g), None, "once");
         // Other keys after the press do not stop the dictation.
         m.down(KEY_C, ms(t, 900), false, false, true);
         assert_eq!(m.up(VK_RCONTROL, ms(t, 5000)), Some(Fire::Release(VK_RCONTROL)));
+    }
+
+    #[test]
+    fn forgetting_a_held_press_releases_it() {
+        let (mut m, t) = (Machine::new(), Instant::now());
+        assert_eq!(m.reset(), None);
+        let g = m.down(VK_RCONTROL, t, true, true, false).unwrap();
+        assert!(m.is_down(VK_RCONTROL) && !m.is_down(VK_LCONTROL));
+        m.tick(g);
+        assert_eq!(m.reset(), Some(Fire::Release(VK_RCONTROL)), "the dictation must not stay on");
+        assert_eq!(m.up(VK_RCONTROL, ms(t, 900)), None);
     }
 
     #[test]
