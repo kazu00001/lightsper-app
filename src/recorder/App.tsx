@@ -85,7 +85,7 @@ function ResultEditor({ result, onRetry, retrying }: { result: Result; onRetry?:
           Copiar
         </Button>
         {result.historyId && (
-          <Button icon={<Save size={15} />} onClick={() => void doSave()} disabled={!canSave(saved, text)}>
+          <Button variant="leak" icon={<Save size={15} />} onClick={() => void doSave()} disabled={!canSave(saved, text)}>
             Guardar cambios
           </Button>
         )}
@@ -246,7 +246,7 @@ function RecordTab({ st, receivedAt, level, onRecordingStart }: { st: DictationS
         <>
           <ResultEditor result={shown} onRetry={session ? () => void retry() : undefined} retrying={retrying} />
           <div className="rec-again">
-            <Button icon={<Mic size={15} />} onClick={() => void start()} loading={busy}>
+            <Button variant="leak" icon={<Mic size={15} />} onClick={() => void start()} loading={busy}>
               Nueva grabación
             </Button>
           </div>

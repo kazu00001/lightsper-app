@@ -88,7 +88,7 @@ export function TranscribeFileSection() {
               </span>
               <p className="tf-drop__title">Arrastrá un audio o un video acá</p>
               <span className="tf-drop__hint">mp3, wav, m4a, mp4, mov y otros. Usa el motor que elegiste en Transcripción.</span>
-              <Button icon={<Upload size={15} />} onClick={() => void pick()}>
+              <Button variant="leak" icon={<Upload size={15} />} onClick={() => void pick()}>
                 Elegir archivo
               </Button>
             </>

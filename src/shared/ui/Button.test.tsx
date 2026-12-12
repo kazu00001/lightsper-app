@@ -20,6 +20,12 @@ afterEach(() => {
 const btn = () => host.querySelector("button")!;
 
 describe("Button", () => {
+  it("offers the light-leak key for important actions that must not shout", () => {
+    act(() => root.render(<Button variant="leak">Probar</Button>));
+    expect(btn().classList.contains("ct-btn--leak")).toBe(true);
+    expect(btn().textContent).toBe("Probar");
+  });
+
   it("swaps its icon for the spinner while busy", () => {
     act(() =>
       root.render(
