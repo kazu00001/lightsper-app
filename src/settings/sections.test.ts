@@ -51,6 +51,50 @@ describe("settings sections model", () => {
     expect(searchSections("zzzz")).toEqual([]);
   });
 
+  it("ignores function words between the words of a query", () => {
+    expect(searchSections("atajo de teclado")).toEqual(["hotkeys"]);
+  });
+
+  it("still filters by a function word typed on its own", () => {
+    const r = searchSections("y");
+    expect(r).toContain("capture");
+    expect(r).not.toContain("transcription");
+  });
+
+  it.each([
+    { query: "Idioma del audio", section: "transcription" },
+    { query: "Reducir los silencios", section: "transcription" },
+    { query: "Micrófono siempre listo", section: "transcription" },
+    { query: "Modo de color", section: "appearance" },
+    { query: "Modo oscuro", section: "appearance" },
+    { query: "Claro", section: "appearance" },
+    { query: "Tamaño de la isla", section: "appearance" },
+    { query: "Posición de los controles", section: "appearance" },
+    { query: "Cortar solo al dejar de hablar", section: "extras" },
+    { query: "Mantener apretado para hablar", section: "extras" },
+    { query: "Dictar y enviar", section: "extras" },
+    { query: "Pulido con IA", section: "extras" },
+    { query: "Editar con la voz", section: "extras" },
+    { query: "Captura con espera", section: "extras" },
+    { query: "Resaltar los clics", section: "extras" },
+    { query: "Iniciar con la computadora", section: "app" },
+    { query: "Exportar configuración", section: "app" },
+    { query: "Importar configuración", section: "app" },
+    { query: "Importar", section: "app" },
+    { query: "Restablecer configuración", section: "app" },
+    { query: "Modo incógnito", section: "clipboard" },
+    { query: "Borrado automático", section: "clipboard" },
+    { query: "Vaciar", section: "clipboard" },
+    { query: "Vaciar el historial", section: "clipboard" },
+    { query: "Apps excluidas", section: "clipboard" },
+    { query: "Nueva regla", section: "dictionary" },
+    { query: "Sugerencias", section: "dictionary" },
+    { query: "Corregir", section: "dictionary" },
+    { query: "Reemplazar", section: "dictionary" },
+  ])("typing $query finds $section", ({ query, section }) => {
+    expect(searchSections(query)).toContain(section);
+  });
+
   it("resolves section ids and aliases sent by settings:navigate", () => {
     expect(resolveSection("updates")).toBe("updates");
     expect(resolveSection("replay")).toBe("capture");
