@@ -197,22 +197,19 @@ fn setup(app: &AppHandle) {
     updater::schedule(app);
 }
 
-/// The power level changed. "Ultra ahorro" closes the hidden windows it does
-/// not keep; leaving it loads them again, so their first use is instant.
+/// The power level changed. The hidden windows the new level does not keep
+/// are closed; leaving "Ultra ahorro" loads the ones it keeps again, so their
+/// first use is instant.
 fn power_changed(app: &AppHandle, level: power::Level) {
     power::set(level);
     let app = app.clone();
     let _ = app.clone().run_on_main_thread(move || {
-        if level == power::Level::Saver {
-            for (label, w) in app.webview_windows() {
-                if power::closes_when_hidden(level, &label) && !w.is_visible().unwrap_or(true) {
-                    let _ = w.destroy();
-                }
+        for (label, w) in app.webview_windows() {
+            if power::may_close_now(level, &label, recording::running()) && !w.is_visible().unwrap_or(true) {
+                let _ = w.destroy();
             }
-        } else {
-            if app.get_webview_window(toast::LABEL).is_none() {
-                toast::prewarm(&app);
-            }
+        }
+        if level != power::Level::Saver {
             clipboard::prewarm_panel(&app);
             recording::prewarm_windows(&app);
         }

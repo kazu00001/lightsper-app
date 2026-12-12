@@ -213,6 +213,10 @@ pub fn toggle(app: &AppHandle) {
                 return;
             }
             crate::capture::start(app, crate::capture::CaptureMode::Video);
+            // The bar and frame are built on use: start loading them while the
+            // area is being chosen, after the overlay is on screen.
+            let h = app.clone();
+            std::thread::spawn(move || ui::prewarm(&h));
         }
     }
 }
