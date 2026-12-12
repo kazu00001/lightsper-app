@@ -142,7 +142,7 @@ function Btn({
 type Pop = "shapes" | "color" | "stroke" | null;
 
 /** How long a closed popover stays mounted to fade out (matches capture.css). */
-const POP_LEAVE_MS = 100;
+export const POP_LEAVE_MS = 100;
 
 /** The popover to render: the open one, or the one that just closed while it
  * fades out (`leaving`). Opening another popover replaces it at once. */
@@ -239,7 +239,19 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
   const [pop, setPop] = useState<Pop>(null);
   const { shown, leaving } = usePopPresence(pop);
   const tips = useWarmTips();
+  const barRef = useRef<HTMLDivElement>(null);
   const popCls = leaving ? " is-leaving" : "";
+  // A closing popover is hidden and then unmounted: a choice still focused in
+  // it would drop the keyboard (and a screen reader) back to the page, so the
+  // focus goes back to the key that opened it first. A mouse choice shows no
+  // ring there, as :focus-visible follows the choice it came from.
+  const closePop = useCallback(() => {
+    const open = barRef.current?.querySelector(".cap-pop");
+    if (open?.contains(document.activeElement)) {
+      open.closest(".cap-pop-anchor")?.querySelector<HTMLElement>(":scope > button")?.focus();
+    }
+    setPop(null);
+  }, []);
   useEffect(() => setPop(null), [p.outsideTick, p.collapsed, p.orientation]);
   useEffect(() => {
     if (!pop) return;
@@ -247,12 +259,12 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
       if (e.key === "Escape") {
         e.stopPropagation();
         e.preventDefault();
-        setPop(null);
+        closePop();
       }
     };
     window.addEventListener("keydown", onKey, { capture: true });
     return () => window.removeEventListener("keydown", onKey, { capture: true });
-  }, [pop]);
+  }, [pop, closePop]);
 
   const vertical = p.orientation === "vertical";
   const ShapeIcon = SHAPES.find((s) => s.id === p.shape)?.icon ?? Square;
@@ -264,6 +276,7 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
 
   return (
     <div
+      ref={barRef}
       className={`cap-bar cap-tools ${vertical ? "is-vertical" : "is-horizontal"} ${p.collapsed ? "is-collapsed" : ""}`}
       role="toolbar"
       aria-label="Herramientas"
@@ -311,7 +324,7 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
                     active={p.shape === sh.id}
                     onClick={() => {
                       p.onShape(sh.id);
-                      setPop(null);
+                      closePop();
                     }}
                   >
                     <sh.icon size={18} />
@@ -344,7 +357,7 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
                     aria-pressed={c.toLowerCase() === p.color.toLowerCase()}
                     onClick={() => {
                       p.onColor(c);
-                      setPop(null);
+                      closePop();
                     }}
                   />
                 ))}
@@ -368,7 +381,7 @@ export const ToolsBar = memo(function ToolsBar(p: ToolsBarProps) {
                     active={p.stroke === st.value}
                     onClick={() => {
                       p.onStroke(st.value);
-                      setPop(null);
+                      closePop();
                     }}
                   >
                     <span className="cap-stroke-dot" style={{ width: 4 + st.value, height: 4 + st.value }} />

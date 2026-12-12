@@ -108,6 +108,19 @@ function computeLayout(s: Begin | null, vp: Size): { frame: Rect; scale: number;
   return { ...screenFrame({ w: iw, h: ih }, vp, window.devicePixelRatio || 1), bounds: full };
 }
 
+/** "W × H" label: the image px that Copy and Save produce for `sel`, clipped
+ *  to the image and rounded edge by edge like the output (w × scale alone can
+ *  read one px more at 125/150/175 %). Each axis is clipped on its own, so a
+ *  selection that is still flat while it is drawn keeps reading its width. */
+function sizeLabel(sel: Rect, frame: Rect, scale: number): string {
+  const x = Math.max(sel.x, frame.x);
+  const y = Math.max(sel.y, frame.y);
+  const w = Math.max(0, Math.min(sel.x + sel.w, frame.x + frame.w) - x);
+  const h = Math.max(0, Math.min(sel.y + sel.h, frame.y + frame.h) - y);
+  const px = toImagePx({ x, y, w, h }, frame, scale);
+  return `${px.w} × ${px.h}`;
+}
+
 function snap45(a: Point, b: Point): Point {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
@@ -550,9 +563,11 @@ export function CaptureApp() {
     (c: string) => {
       setColor(c);
       persistUi({ captureColor: c });
-      // Recolor the selected annotation, like most editors do.
+      // Recolor the selected annotation, like most editors do. Only a real
+      // change is an undo step: an empty one makes the next Ctrl+Z look dead.
       const { selectedId, anns } = live.current;
-      if (selectedId) {
+      const target = selectedId ? anns.find((a) => a.id === selectedId) : undefined;
+      if (target && target.kind !== "blur" && target.color.toLowerCase() !== c.toLowerCase()) {
         commit(anns.map((a) => (a.id === selectedId && a.kind !== "blur" ? { ...a, color: c } : a)));
       }
     },
@@ -969,7 +984,7 @@ export function CaptureApp() {
 
   const visible = !!session && (session.mode === "video" || imgReady);
   const scrim = mode === "editor" ? "var(--cap-scrim-strong)" : mode === "video" ? "var(--cap-scrim-light)" : "var(--cap-scrim)";
-  const sizeText = sel ? `${Math.round(sel.w * layout.scale)} × ${Math.round(sel.h * layout.scale)}` : "";
+  const sizeText = sel ? sizeLabel(sel, layout.frame, layout.scale) : "";
   const labelPos = sel ? sizeLabelPos(sel, { w: sizeText.length * 7.2 + 14, h: 22 }, viewport) : null;
   const handles = sel && phase === "edit" && !drawing && mode !== "video" ? handlePoints(sel) : null;
   const textSize = textEdit?.replace?.kind === "text" ? textEdit.replace.size : textSizeFor(stroke);
