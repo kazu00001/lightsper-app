@@ -6,7 +6,7 @@ import { act, createElement, memo, type ComponentType } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Begin } from "./api";
-import { TIP_COOL_MS, TIP_DELAY_MS } from "./Toolbars";
+import { POP_LEAVE_MS, TIP_COOL_MS, TIP_DELAY_MS } from "./Toolbars";
 
 const listeners = new Map<string, (p: unknown) => void>();
 const renders = vi.hoisted(() => ({ tools: 0, actions: 0 }));
@@ -224,6 +224,35 @@ describe("selection drag", () => {
     await act(async () => void pointer(capRoot(), "pointerup", 360, 300));
     expect(pos(actionsDock()).x).toBeGreaterThan(0);
     expect(renders).toEqual({ tools: 0, actions: 0 });
+  });
+});
+
+describe("size readout", () => {
+  it("gives the size of the image Copy produces, even at a fractional zoom", async () => {
+    // 2560 × 1440 at 150 %: the window is 1707 CSS px wide, the image covers
+    // 1706.67 of them.
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1.5 });
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1707 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 960 });
+    rpc.replies.output = { status: "done" };
+    await begin({ image: [2560, 1440], scale: 1.5 });
+    const size = () => host.querySelector(".cap-size")?.textContent;
+    await drag(capRoot(), { x: 100, y: 100 }, { x: 400, y: 300 });
+    expect(size()).toBe("450 × 300");
+    await key("a", { ctrlKey: true });
+    expect(size()).toBe("2560 × 1440");
+    await key("c", { ctrlKey: true });
+    const out = rpc.calls.find((c) => c.method === "output");
+    expect(out?.args.rect).toEqual({ x: 0, y: 0, w: 2560, h: 1440 });
+  });
+
+  it("reads the width of a selection that is still flat while it is drawn", async () => {
+    await begin();
+    await act(async () => void pointer(capRoot(), "pointerdown", 100, 100));
+    await act(async () => void pointer(capRoot(), "pointermove", 400, 100));
+    await act(async () => runFrames());
+    expect(host.querySelector(".cap-size")?.textContent).toBe("300 × 0");
+    await act(async () => void pointer(capRoot(), "pointerup", 400, 100));
   });
 });
 
@@ -648,6 +677,116 @@ describe("tooltips", () => {
       // Coming back later waits for the delay as usual.
       await over(button(bar, "Línea")!, capRoot());
       expect(bar.dataset.tipWarm).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("color of the selected annotation", () => {
+  /** A 2D context that keeps the stroke color of each rectangle of the last redraw. */
+  function recordRects(): () => string[] {
+    let rects: string[] = [];
+    const store: Record<string | symbol, unknown> = {};
+    const ctx = new Proxy(store, {
+      get(t, k) {
+        if (k === "strokeRect") return () => void rects.push(String(t.strokeStyle));
+        if (k === "clearRect") return () => void (rects = []);
+        if (k in t) return t[k];
+        return () => {};
+      },
+      set(t, k, v) {
+        t[k] = v;
+        return true;
+      },
+    });
+    HTMLCanvasElement.prototype.getContext = (() => ctx) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    return () => rects;
+  }
+  const pickColor = async (name: string) => {
+    await act(async () => button(toolsDock(), "Color")!.click());
+    await act(async () => button(toolsDock(), name)!.click());
+  };
+  const canClear = () => !button(toolsDock(), "Borrar todo")!.disabled;
+  /** A rectangle in the default red, selected with the pointer. */
+  async function selectedRect() {
+    await beginEditor();
+    await key("r");
+    await drag(capRoot(), { x: 400, y: 200 }, { x: 500, y: 260 });
+    await key("v");
+    await click(400, 230); // on its left side
+  }
+
+  it("a Difuminar box has no color: picking one adds no undo step", async () => {
+    await beginEditor();
+    await key("b");
+    await drag(capRoot(), { x: 400, y: 200 }, { x: 500, y: 260 });
+    await key("v");
+    await click(450, 230);
+    await pickColor("Azul");
+    // A single Ctrl+Z takes the blur away.
+    await key("z", { ctrlKey: true });
+    expect(canClear()).toBe(false);
+  });
+
+  it("picking the color it already has adds no undo step", async () => {
+    await selectedRect();
+    await pickColor("Rojo");
+    await key("z", { ctrlKey: true });
+    expect(canClear()).toBe(false);
+  });
+
+  it("picking another color recolors it, undone with one Ctrl+Z", async () => {
+    const rects = recordRects();
+    await selectedRect();
+    await pickColor("Azul");
+    expect(rects()[0]).toBe("#0a84ff");
+    await key("z", { ctrlKey: true });
+    expect(rects()).toEqual(["#ff3b30"]);
+    expect(canClear()).toBe(true);
+  });
+});
+
+describe("tool popovers and the keyboard", () => {
+  const POPOVERS = [
+    { opener: "Formas", choice: "Elipse" },
+    { opener: "Color", choice: "Azul" },
+    { opener: "Grosor", choice: "Grueso" },
+  ];
+
+  /** Opens a popover of the tools bar and focuses one of its choices. */
+  async function focusChoice(opener: string, choice: string): Promise<HTMLButtonElement> {
+    await begin();
+    await drag(capRoot(), { x: 100, y: 100 }, { x: 400, y: 300 });
+    await act(async () => button(toolsDock(), opener)!.click());
+    const item = button(toolsDock(), choice)!;
+    item.focus();
+    expect(document.activeElement).toBe(item);
+    return item;
+  }
+
+  it.each(POPOVERS)("a choice in $opener hands the focus back to the $opener key", async ({ opener, choice }) => {
+    const item = await focusChoice(opener, choice);
+    vi.useFakeTimers();
+    try {
+      await act(async () => item.click());
+      await act(async () => void vi.advanceTimersByTime(POP_LEAVE_MS));
+      expect(toolsDock().querySelector(".cap-pop")).toBeNull();
+      expect(document.activeElement).toBe(button(toolsDock(), opener));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Escape closes the popover, hands the focus back to its key and keeps the capture open", async () => {
+    const item = await focusChoice("Color", "Azul");
+    vi.useFakeTimers();
+    try {
+      await act(async () => void item.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+      await act(async () => void vi.advanceTimersByTime(POP_LEAVE_MS));
+      expect(toolsDock().querySelector(".cap-pop")).toBeNull();
+      expect(document.activeElement).toBe(button(toolsDock(), "Color"));
+      expect(rpc.calls.some((c) => c.method === "cancel")).toBe(false);
     } finally {
       vi.useRealTimers();
     }
