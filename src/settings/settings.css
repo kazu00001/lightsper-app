@@ -3691,3 +3691,128 @@ body {
   color: var(--text-3);
   text-wrap: pretty;
 }
+
+/* Sonidos › Escuchar el par elegido: two halves of one pill; the half
+   that plays fills with light for as long as the sound lasts. */
+.listen-pair {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--well);
+  box-shadow: var(--well-shadow), inset 0 0 0 1px var(--panel-border);
+}
+.listen-pair__btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 14px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-s);
+  font-weight: 500;
+  transition:
+    color var(--dur-fast),
+    background-color var(--dur-fast),
+    transform var(--dur-fast) var(--ease-out);
+}
+.listen-pair__btn svg {
+  color: var(--accent);
+}
+.listen-pair__btn:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+.listen-pair__btn:active {
+  transform: scale(0.97);
+}
+.listen-pair__btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 26%, transparent), color-mix(in srgb, var(--accent) 8%, transparent));
+  transform: scaleX(0);
+  transform-origin: left;
+  opacity: 0;
+  pointer-events: none;
+}
+.listen-pair__btn.is-playing {
+  color: var(--text);
+}
+.listen-pair__btn.is-playing::after {
+  animation: listen-fill 600ms var(--ease-out) forwards;
+}
+@keyframes listen-fill {
+  0% {
+    transform: scaleX(0);
+    opacity: 1;
+  }
+  70% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+/* Sonidos › Volumen: bars that rise left to right and light up to the
+   level, with the value beside them. */
+.vol {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.vol__icon {
+  flex: none;
+  color: var(--text-3);
+}
+.vol__meter {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 26px;
+  padding: 0 2px 2px;
+  border-radius: 6px;
+  cursor: pointer;
+  touch-action: none;
+}
+.vol-bar {
+  width: 6px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+  transition:
+    background-color 140ms var(--ease-out),
+    box-shadow 140ms var(--ease-out);
+}
+.vol-bar.is-lit {
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent-glow);
+}
+.vol__meter:hover .vol-bar:not(.is-lit) {
+  background: color-mix(in srgb, var(--text) 24%, transparent);
+}
+.vol__meter:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+.vol__value {
+  min-width: 70px;
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  .listen-pair__btn.is-playing::after {
+    animation: none;
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}

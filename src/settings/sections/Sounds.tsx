@@ -1,8 +1,9 @@
 import { Play, Square } from "lucide-react";
 import { useEffect, useState } from "react";
 import { SOUND_PAIRS, playSound, warmUpSounds } from "../../shared/sounds";
-import { Button, Field, Group, IconButton, Slider, Toggle } from "../../shared/ui";
+import { Field, Group, IconButton, Toggle } from "../../shared/ui";
 import { SectionHeader } from "../parts";
+import { ListenPair, VolumeMeter } from "./SoundControls";
 import { useSectionSave } from "../useSectionSave";
 
 export function SoundsSection() {
@@ -23,21 +24,11 @@ export function SoundsSection() {
           <Toggle label="Sonidos de inicio y fin" checked={s.enabled} onChange={(enabled) => sv.save({ sounds: { enabled } })} />
         </Field>
         <Field label="Escuchar el par elegido" hint={SOUND_PAIRS.find((p) => p.id === s.pair)?.name}>
-          <Button size="s" icon={<Play size={14} />} onClick={() => playSound(s.pair, true, vol)}>
-            Inicio
-          </Button>
-          <Button size="s" icon={<Square size={12} />} onClick={() => playSound(s.pair, false, vol)}>
-            Fin
-          </Button>
+          <ListenPair onPlay={(start) => playSound(s.pair, start, vol)} />
         </Field>
         <Field label="Volumen">
-          <Slider
-            label="Volumen"
-            min={0}
-            max={100}
-            step={5}
+          <VolumeMeter
             value={volume}
-            format={(v) => `${v} %`}
             onChange={setVolume}
             onCommit={(v) => {
               sv.save({ sounds: { volume: v / 100 } });
