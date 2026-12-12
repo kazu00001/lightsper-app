@@ -3881,3 +3881,23 @@ body {
   gap: 14px;
   margin-top: 12px;
 }
+
+/* Historial: transcripts under the day they were made; the day stays on
+   top while its rows scroll by. */
+.day-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 10px 16px 6px;
+  background: var(--panel);
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+.list-end {
+  margin: 0;
+  padding: 14px 16px;
+  color: var(--text-3);
+  font-size: var(--fs-s);
+  text-align: center;
+}

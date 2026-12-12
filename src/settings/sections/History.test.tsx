@@ -101,3 +101,35 @@ describe("Historial › Transcripciones", () => {
     expect((document.activeElement as HTMLElement | null)?.dataset.id).toBe("c");
   });
 });
+
+describe("Historial › Transcripciones, a long history", () => {
+  it("groups the transcripts by day and loads the next ones when you reach the end", async () => {
+    let seen: ((e: { isIntersecting: boolean }[]) => void) | null = null;
+    const IO = vi.fn(function (this: unknown, cb: (e: { isIntersecting: boolean }[]) => void) {
+      seen = cb;
+      return { observe: vi.fn(), disconnect: vi.fn() };
+    });
+    vi.stubGlobal("IntersectionObserver", IO);
+    const now = Date.now();
+    const page = (from: number, n: number) =>
+      Array.from({ length: n }, (_, i) => ({ id: `t${from + i}`, text: `texto ${from + i}`, createdAt: now - (from + i) * 3_600_000, durationMs: 1000, engine: "groq", sessionId: null }));
+    api.dictation.history.mockImplementation(((_q: string, offset: number) => Promise.resolve({ total: 80, items: page(offset, offset === 0 ? 50 : 30) })) as never);
+    const settings = { transcription: { transcriptRetention: "forever" }, capture: { searchText: false } };
+    const track = <T,>(p: Promise<T>) => p as Promise<T | undefined>;
+    hook.useSectionSave.mockReturnValue({ settings, state: "saved", error: null, save: vi.fn(), track });
+    const { HistorySection } = await import("./History");
+    await act(async () => root.render(<HistorySection />));
+    await act(async () => new Promise((r) => setTimeout(r, 10)));
+
+    expect(host.querySelector(".day-head")?.textContent).toBe("Hoy");
+    expect(host.querySelectorAll(".transcript-row")).toHaveLength(50);
+    expect([...host.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Cargar"))).toBe(false);
+
+    await act(async () => seen?.([{ isIntersecting: true }]));
+    await act(async () => new Promise((r) => setTimeout(r, 10)));
+    expect(api.dictation.history).toHaveBeenLastCalledWith("", 50, 50);
+    expect(host.querySelectorAll(".transcript-row")).toHaveLength(80);
+    expect(host.textContent).toContain("No hay más transcripciones");
+    vi.unstubAllGlobals();
+  });
+});
