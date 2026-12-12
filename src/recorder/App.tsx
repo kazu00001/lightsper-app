@@ -6,7 +6,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Copy, FileAudio, FolderOpen, History, Mic, MicOff, Pause, Play, RotateCcw, Save, Square, Trash2, Upload, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { app, dictation } from "../shared/api";
 import { orTell } from "../shared/tell";
 import { useSettings } from "../shared/bootstrap";
@@ -103,23 +103,37 @@ function ResultEditor({ result, onRetry, retrying }: { result: Result; onRetry?:
 
 // --------------------------------------------------------- record tab ----
 
+/** What went wrong, and the recording "Reintentar" transcribes again: none
+ *  when nothing was recorded (a refused start, no microphone). */
+interface Failure {
+  message: string;
+  sessionId: string | null;
+}
+
 function RecordTab({ st, receivedAt, level, onRecordingStart }: { st: DictationState; receivedAt: number; level: number; onRecordingStart: () => void }) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
-  const [lastSession, setLastSession] = useState<string | null>(null);
   const capturing = st.phase === "recording" || st.phase === "paused";
   const now = useNow(st.phase === "recording");
-  // After switching tabs the last result comes back from the session state.
+  // A session that ended without this view's stop (it stopped by itself, or
+  // before the window opened) shows from the session state.
   const fromState = useMemo<Result | null>(
     () => (st.phase === "done" && st.text ? { text: st.text, historyId: st.sessionId, sessionId: st.sessionId } : null),
     [st.phase, st.text, st.sessionId],
   );
   const shown = result ?? fromState;
-  const shownError = error ?? (st.phase === "error" ? (st.error?.message ?? null) : null);
-  const session = lastSession ?? st.sessionId;
+  // The session's own error stands until a retry shows its text or a new
+  // recording starts.
+  const stateError: Failure | null =
+    st.phase === "error" && st.error && !result && !busy
+      ? { message: st.error.message, sessionId: st.error.code === "mic_unavailable" ? null : st.sessionId }
+      : null;
+  const notice = error ?? stateError;
+  const noticeRetry = notice?.sessionId ?? null;
+  const shownRetry = shown?.sessionId ?? null;
 
   const start = async () => {
     setError(null);
@@ -130,35 +144,35 @@ function RecordTab({ st, receivedAt, level, onRecordingStart }: { st: DictationS
       await dictation.recorderStart();
       onRecordingStart();
     } catch (e) {
-      setError(message(e));
+      // Refused (busy, an update installing): nothing was recorded.
+      setError({ message: message(e), sessionId: null });
     } finally {
       setBusy(false);
     }
   };
 
   const stop = async (transcribe: boolean) => {
+    const sessionId = st.sessionId;
     setError(null);
     try {
       const r = await dictInternal.recorderStop(transcribe);
-      setLastSession(r.sessionId);
       if (r.text != null) setResult({ text: r.text, historyId: r.historyId, sessionId: r.sessionId });
       else setSaved("Audio guardado en Pendientes, sin transcribir.");
     } catch (e) {
       if (e instanceof RpcError && e.code === "cancelled") return;
-      setError(message(e));
+      setError({ message: message(e), sessionId });
     }
   };
 
-  const retry = async () => {
-    if (!session) return;
+  const retry = async (sessionId: string) => {
     setRetrying(true);
     setError(null);
     try {
-      const r = await dictInternal.retry(session);
-      setResult({ text: r.text, historyId: r.historyId, sessionId: session });
+      const r = await dictInternal.retry(sessionId);
+      setResult({ text: r.text, historyId: r.historyId, sessionId });
       setSaved(null);
     } catch (e) {
-      setError(message(e));
+      setError({ message: message(e), sessionId });
     } finally {
       setRetrying(false);
     }
@@ -237,11 +251,11 @@ function RecordTab({ st, receivedAt, level, onRecordingStart }: { st: DictationS
         </div>
       )}
       {saved && <p className="rec-notice">{saved}</p>}
-      {shownError && (
+      {notice && (
         <p className="rec-notice rec-notice--error" role="alert">
-          {shownError}
-          {session && (
-            <Button size="s" variant="ghost" icon={<RotateCcw size={13} />} onClick={() => void retry()} loading={retrying}>
+          {notice.message}
+          {noticeRetry && (
+            <Button size="s" variant="ghost" icon={<RotateCcw size={13} />} onClick={() => void retry(noticeRetry)} loading={retrying}>
               Reintentar
             </Button>
           )}
@@ -249,7 +263,7 @@ function RecordTab({ st, receivedAt, level, onRecordingStart }: { st: DictationS
       )}
       {shown && (
         <>
-          <ResultEditor result={shown} onRetry={session ? () => void retry() : undefined} retrying={retrying} />
+          <ResultEditor result={shown} onRetry={shownRetry ? () => void retry(shownRetry) : undefined} retrying={retrying} />
           <div className="rec-again">
             <Button variant="leak" icon={<Mic size={15} />} onClick={() => void start()} loading={busy}>
               Nueva grabación
@@ -263,15 +277,22 @@ function RecordTab({ st, receivedAt, level, onRecordingStart }: { st: DictationS
 
 // ----------------------------------------------------------- file tab ----
 
-function FileTab() {
+// Memoized: it stays mounted behind the other tabs, and the live level must
+// not re-render it while a recording runs.
+const FileTab = memo(function FileTab({ active }: { active: boolean }) {
   const [hover, setHover] = useState(false);
   const [working, setWorking] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const workingRef = useRef(false);
 
   const run = useCallback(async (path: string) => {
-    if (workingRef.current) return;
+    if (workingRef.current) {
+      // One file at a time: a second one is answered, never ignored.
+      setWaiting(true);
+      return;
+    }
     if (!isMediaPath(path)) {
       setError("Ese archivo no es un audio o video compatible. Probá con mp3, wav, m4a, mp4 o mov.");
       return;
@@ -288,10 +309,14 @@ function FileTab() {
     } finally {
       workingRef.current = false;
       setWorking(null);
+      setWaiting(false);
     }
   }, []);
 
+  // The webview hears drops anywhere in the window: only this tab, while it
+  // shows, takes them.
   useEffect(() => {
+    if (!active) return;
     let un: (() => void) | null = null;
     let dead = false;
     void getCurrentWebview()
@@ -308,8 +333,9 @@ function FileTab() {
     return () => {
       dead = true;
       un?.();
+      setHover(false);
     };
-  }, [run]);
+  }, [active, run]);
 
   const pick = async () => {
     const p = await openDialog({ multiple: false, directory: false, filters: [{ name: "Audio y video", extensions: MEDIA_EXTS }] });
@@ -318,7 +344,8 @@ function FileTab() {
 
   return (
     <section className="rec-file">
-      <div className={`rec-drop ${hover ? "is-hover" : ""}`} data-busy={!!working}>
+      {/* Busy, it does not light for another file: it could not take it. */}
+      <div className={`rec-drop ${hover && !working ? "is-hover" : ""}`} data-busy={!!working}>
         {working ? (
           <>
             <Spinner size={26} />
@@ -338,6 +365,11 @@ function FileTab() {
           </>
         )}
       </div>
+      {waiting && (
+        <p className="rec-notice" role="status">
+          Esperá a que termine este archivo y soltá el próximo.
+        </p>
+      )}
       {error && (
         <p className="rec-notice rec-notice--error" role="alert">
           {error}
@@ -346,11 +378,18 @@ function FileTab() {
       {result && <ResultEditor result={result} />}
     </section>
   );
-}
+});
 
 // -------------------------------------------------------- pending tab ----
 
-function PendingTab({ refreshKey }: { refreshKey: number }) {
+/** The entries whose row is still in the list. */
+function listedOnly<T>(byId: Record<string, T>, list: PendingAudio[]): Record<string, T> {
+  const ids = new Set(list.map((p) => p.sessionId));
+  return Object.fromEntries(Object.entries(byId).filter(([id]) => ids.has(id)));
+}
+
+// Memoized for the same reason as FileTab.
+const PendingTab = memo(function PendingTab({ active, refreshKey }: { active: boolean; refreshKey: number }) {
   const [items, setItems] = useState<PendingAudio[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -363,10 +402,19 @@ function PendingTab({ refreshKey }: { refreshKey: number }) {
   const load = useCallback(() => {
     void dictation
       .pendingList()
-      .then(setItems)
+      .then((list) => {
+        setItems(list);
+        // A row that left the list (transcribed) takes its transcript and its
+        // error along; if it comes back pending, it starts clean.
+        setResults((m) => listedOnly(m, list));
+        setErrors((m) => listedOnly(m, list));
+      })
       .catch(() => setItems([]));
   }, []);
-  useEffect(load, [load, refreshKey]);
+  // Loaded each time the tab shows, and on each refresh while it shows.
+  useEffect(() => {
+    if (active) load();
+  }, [active, load, refreshKey]);
 
   const transcribe = async (id: string) => {
     setBusy(id);
@@ -413,37 +461,44 @@ function PendingTab({ refreshKey }: { refreshKey: number }) {
         <div className="rec-center">
           <Spinner />
         </div>
-      ) : items.length === 0 && Object.keys(results).length === 0 ? (
+      ) : items.length === 0 ? (
         <div className="rec-center rec-empty">
           <FileAudio size={30} strokeWidth={1.6} aria-hidden />
           <p>No hay audios pendientes.</p>
         </div>
       ) : (
         <ul className="rec-list">
-          {items.map((p) => (
-            <li key={p.sessionId} className={`rec-item${leaving.has(p.sessionId) ? " is-leaving" : ""}`}>
-              <div className="rec-item__row">
-                <div className="rec-item__info">
-                  <strong>{formatWhen(p.createdAt)}</strong>
-                  <span>
-                    {formatDuration(p.durationMs)}
-                    {p.error ? ` · ${p.error}` : " · Sin transcribir"}
-                  </span>
+          {items.map((p) => {
+            const result = results[p.sessionId];
+            return (
+              <li key={p.sessionId} className={`rec-item${leaving.has(p.sessionId) ? " is-leaving" : ""}`}>
+                <div className="rec-item__row">
+                  <div className="rec-item__info">
+                    <strong>{formatWhen(p.createdAt)}</strong>
+                    <span>
+                      {formatDuration(p.durationMs)}
+                      {result ? " · Transcripto" : p.error ? ` · ${p.error}` : " · Sin transcribir"}
+                    </span>
+                  </div>
+                  {/* Done, it has no key to transcribe it again: the row
+                      leaves the list at the next load. */}
+                  {!result && (
+                    <Button size="s" variant="primary" icon={<RotateCcw size={13} />} onClick={() => void transcribe(p.sessionId)} loading={busy === p.sessionId} disabled={!!busy && busy !== p.sessionId}>
+                      Transcribir
+                    </Button>
+                  )}
+                  <ConfirmButton label="Eliminar" icon={<Trash2 size={13} />} onConfirm={() => void remove(p.sessionId)} />
                 </div>
-                <Button size="s" variant="primary" icon={<RotateCcw size={13} />} onClick={() => void transcribe(p.sessionId)} loading={busy === p.sessionId} disabled={!!busy && busy !== p.sessionId}>
-                  Transcribir
-                </Button>
-                <ConfirmButton label="Eliminar" icon={<Trash2 size={13} />} onConfirm={() => void remove(p.sessionId)} />
-              </div>
-              {errors[p.sessionId] && <p className="rec-notice rec-notice--error">{errors[p.sessionId]}</p>}
-              {results[p.sessionId] && <ResultEditor result={results[p.sessionId]} />}
-            </li>
-          ))}
+                {errors[p.sessionId] && <p className="rec-notice rec-notice--error">{errors[p.sessionId]}</p>}
+                {result && <ResultEditor result={result} />}
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
   );
-}
+});
 
 // --------------------------------------------------------------- app ----
 
@@ -532,10 +587,19 @@ export function App() {
           <X size={14} />
         </IconButton>
       </header>
+      {/* Every tab stays mounted, hidden while another shows, so leaving one
+          never drops its work (a file transcribing, a retried transcript).
+          Showing it again replays its entrance. */}
       <main className="rec-body">
-        {tab === "record" && <RecordTab st={st} receivedAt={receivedAt} level={level} onRecordingStart={() => setLevel(0)} />}
-        {tab === "file" && <FileTab />}
-        {tab === "pending" && <PendingTab refreshKey={pendingKey} />}
+        <div hidden={tab !== "record"}>
+          <RecordTab st={st} receivedAt={receivedAt} level={level} onRecordingStart={() => setLevel(0)} />
+        </div>
+        <div hidden={tab !== "file"}>
+          <FileTab active={tab === "file"} />
+        </div>
+        <div hidden={tab !== "pending"}>
+          <PendingTab active={tab === "pending"} refreshKey={pendingKey} />
+        </div>
       </main>
     </div>
   );

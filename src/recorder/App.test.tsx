@@ -1,4 +1,5 @@
-// Recorder window: the live timer and the file tab copy.
+// Recorder window: the live timer, the file tab copy, retries, and tabs that
+// keep their work while another one shows.
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -8,11 +9,27 @@ import type { DictationState } from "../shared/types";
 const status = vi.hoisted(() => ({ state: null as DictationState | null }));
 const drop = vi.hoisted(() => ({ handler: null as ((e: { payload: unknown }) => void) | null }));
 const pending = vi.hoisted(() => ({ list: [] as { sessionId: string; createdAt: number; durationMs: number; error: string | null }[], deleted: [] as string[], failDelete: false, calls: [] as string[] }));
+// A test's own answers per RPC method, every call with its arguments, and the
+// event handlers, so a test can emit what Rust would.
+const rpc = vi.hoisted(() => ({
+  replies: {} as Record<string, (args: unknown) => Promise<unknown>>,
+  log: [] as { method: string; args: unknown }[],
+  handlers: new Map<string, (payload: unknown) => void>(),
+}));
 
 vi.mock("../shared/rpc", () => ({
-  RpcError: class extends Error {},
+  RpcError: class extends Error {
+    code: string;
+    constructor(e: { code: string; message: string }) {
+      super(e.message);
+      this.code = e.code;
+    }
+  },
   call: vi.fn((module: string, method: string, args?: unknown) => {
     pending.calls.push(`${module}.${method}`);
+    rpc.log.push({ method, args });
+    const reply = rpc.replies[method];
+    if (reply) return reply(args);
     if (method === "recorderStatus") return Promise.resolve({ active: !!status.state, state: status.state });
     if (method === "recorderTab") return Promise.resolve(null);
     if (method === "pendingList") return Promise.resolve(pending.list);
@@ -23,7 +40,12 @@ vi.mock("../shared/rpc", () => ({
     }
     return Promise.resolve(true);
   }),
-  on: () => () => {},
+  on: (event: string, cb: (payload: unknown) => void) => {
+    rpc.handlers.set(event, cb);
+    return () => {
+      if (rpc.handlers.get(event) === cb) rpc.handlers.delete(event);
+    };
+  },
 }));
 vi.mock("../shared/bootstrap", () => ({
   useSettings: () => [{ sounds: { enabled: false, pair: "a", volume: 0 } }, vi.fn()],
@@ -33,7 +55,10 @@ vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({
     onDragDropEvent: (cb: (e: { payload: unknown }) => void) => {
       drop.handler = cb;
-      return Promise.resolve(() => {});
+      // Unlistening takes the handler away, as the webview does.
+      return Promise.resolve(() => {
+        if (drop.handler === cb) drop.handler = null;
+      });
     },
   }),
 }));
@@ -50,6 +75,10 @@ beforeEach(() => {
   pending.deleted = [];
   pending.failDelete = false;
   pending.calls = [];
+  drop.handler = null;
+  rpc.replies = {};
+  rpc.log = [];
+  rpc.handlers.clear();
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -63,6 +92,36 @@ afterEach(() => {
 async function render() {
   const { App } = await import("./App");
   await act(async () => root.render(<App />));
+}
+
+const state = (over: Partial<DictationState>): DictationState => ({ phase: "idle", elapsedMs: 0, muted: false, text: null, error: null, sessionId: null, ...over });
+
+/** What Rust sends the recorder window when its session changes. */
+async function emitState(s: DictationState) {
+  await act(async () => rpc.handlers.get("dictation:recorder-state")?.(s));
+}
+
+async function openTab(label: string) {
+  const tab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === label)!;
+  await act(async () => tab.click());
+}
+
+/** The panel on screen (the other tabs may stay mounted, hidden). */
+const shown = () => host.querySelector<HTMLElement>(".rec-body > :not([hidden])")!;
+
+const buttonIn = (el: ParentNode, label: string) => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label);
+
+const argsOf = (method: string) => rpc.log.filter((c) => c.method === method).map((c) => c.args);
+
+async function rpcError(code: string, message: string) {
+  const { RpcError } = await import("../shared/rpc");
+  return new RpcError({ code, message });
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
 }
 
 describe("Recorder live timer", () => {
@@ -97,6 +156,198 @@ describe("Recorder file tab", () => {
     expect(host.querySelector('[role="alert"]')!.textContent).toBe(
       "Ese archivo no es un audio o video compatible. Probá con mp3, wav, m4a, mp4 o mov.",
     );
+  });
+
+  it("stays dark for a second file while one transcribes, and says to wait when it is dropped", async () => {
+    const file = deferred<{ text: string; historyId: string }>();
+    rpc.replies.transcribeFile = () => file.promise;
+    await openFileTab();
+    await act(async () => drop.handler!({ payload: { type: "drop", paths: ["C:\\voz.wav"] } }));
+    await act(async () => drop.handler!({ payload: { type: "over", position: { x: 10, y: 10 } } }));
+    expect(host.querySelector(".rec-drop")!.classList.contains("is-hover")).toBe(false);
+    await act(async () => drop.handler!({ payload: { type: "drop", paths: ["C:\\otro.wav"] } }));
+    expect(host.querySelector('.rec-file .rec-notice[role="status"]')?.textContent).toBe("Esperá a que termine este archivo y soltá el próximo.");
+    expect(argsOf("transcribeFile")).toEqual([{ path: "C:\\voz.wav" }]);
+    await act(async () => file.resolve({ text: "hola", historyId: "h" }));
+    expect(host.querySelector('.rec-file .rec-notice[role="status"]')).toBeNull();
+    expect(host.querySelector<HTMLTextAreaElement>(".rec-file textarea")!.value).toBe("hola");
+  });
+});
+
+describe("Recorder retry", () => {
+  const stopKey = () => host.querySelector<HTMLButtonElement>(".rec-live__actions .ct-split__main")!;
+
+  /** Records and transcribes session "a" in the window, then starts "b". */
+  async function recordAThenStartB() {
+    await render();
+    await act(async () => host.querySelector<HTMLButtonElement>(".rec-big")!.click());
+    await emitState(state({ phase: "recording", sessionId: "a" }));
+    rpc.replies.recorderStop = () => Promise.resolve({ sessionId: "a", text: "uno", historyId: "a" });
+    await act(async () => stopKey().click());
+    await emitState(state({ phase: "done", sessionId: "a", text: "uno" }));
+    await act(async () => buttonIn(shown(), "Nueva grabación")!.click());
+    await emitState(state({ phase: "recording", sessionId: "b" }));
+  }
+
+  it("transcribes again the recording that failed, not the one before it", async () => {
+    await recordAThenStartB();
+    const offline = await rpcError("offline", "Sin conexión.");
+    rpc.replies.recorderStop = () => Promise.reject(offline);
+    await act(async () => stopKey().click());
+    await emitState(state({ phase: "error", sessionId: "b", error: { code: "offline", message: "Sin conexión." } }));
+    rpc.replies.retry = () => Promise.resolve({ text: "dos", historyId: "b" });
+    await act(async () => buttonIn(shown().querySelector(".rec-notice--error")!, "Reintentar")!.click());
+    expect(argsOf("retry")).toEqual([{ sessionId: "b" }]);
+    expect(shown().querySelector("textarea")!.value).toBe("dos");
+  });
+
+  it("transcribes again a recording that stopped by itself, not the one before it", async () => {
+    await recordAThenStartB();
+    // The microphone was unplugged: the session stops and transcribes alone.
+    await emitState(state({ phase: "transcribing", sessionId: "b" }));
+    await emitState(state({ phase: "done", sessionId: "b", text: "dos" }));
+    expect(shown().querySelector("textarea")!.value).toBe("dos");
+    rpc.replies.retry = () => Promise.resolve({ text: "dos otra vez", historyId: "b" });
+    await act(async () => buttonIn(shown().querySelector(".rec-result")!, "Reintentar")!.click());
+    expect(argsOf("retry")).toEqual([{ sessionId: "b" }]);
+  });
+
+  it("offers no retry when a new recording could not start", async () => {
+    status.state = state({ phase: "done", sessionId: "a", text: "uno" });
+    const busy = await rpcError("busy_recording", "Ya hay una grabación en curso.");
+    rpc.replies.recorderStart = () => Promise.reject(busy);
+    await render();
+    await act(async () => buttonIn(shown(), "Nueva grabación")!.click());
+    const notice = shown().querySelector(".rec-notice--error")!;
+    expect(buttonIn(notice, "Reintentar")).toBeUndefined();
+    expect(notice.textContent).toBe("Ya hay una grabación en curso.");
+  });
+
+  it("offers no retry when the microphone could not be used", async () => {
+    const mic = "No se pudo usar el micrófono. Conectá uno o elegí otro en Configuración › Transcripción.";
+    status.state = state({ phase: "error", sessionId: "m", error: { code: "mic_unavailable", message: mic } });
+    await render();
+    const notice = shown().querySelector(".rec-notice--error")!;
+    expect(buttonIn(notice, "Reintentar")).toBeUndefined();
+    expect(notice.textContent).toBe(mic);
+  });
+
+  it("drops the old error once the retried transcript shows", async () => {
+    status.state = state({ phase: "error", sessionId: "s", error: { code: "offline", message: "Sin conexión." } });
+    rpc.replies.retry = () => Promise.resolve({ text: "hola", historyId: "s" });
+    await render();
+    await act(async () => buttonIn(shown().querySelector(".rec-notice--error")!, "Reintentar")!.click());
+    expect(argsOf("retry")).toEqual([{ sessionId: "s" }]);
+    expect(shown().querySelector("textarea")!.value).toBe("hola");
+    expect(shown().querySelector(".rec-notice--error")).toBeNull();
+  });
+
+  it("does not flash the old error while a new recording starts", async () => {
+    status.state = state({ phase: "error", sessionId: "s", error: { code: "offline", message: "Sin conexión." } });
+    rpc.replies.retry = () => Promise.resolve({ text: "hola", historyId: "s" });
+    const starting = deferred<boolean>();
+    rpc.replies.recorderStart = () => starting.promise;
+    await render();
+    await act(async () => buttonIn(shown().querySelector(".rec-notice--error")!, "Reintentar")!.click());
+    await act(async () => buttonIn(shown(), "Nueva grabación")!.click());
+    expect(shown().querySelector(".rec-notice--error")).toBeNull();
+    await emitState(state({ phase: "recording", sessionId: "t" }));
+    await act(async () => starting.resolve(true));
+    expect(shown().querySelector(".rec-live")).not.toBeNull();
+  });
+});
+
+describe("Recorder tabs", () => {
+  it("keeps a file transcribing while another tab shows", async () => {
+    const file = deferred<{ text: string; historyId: string }>();
+    rpc.replies.transcribeFile = () => file.promise;
+    await render();
+    await openTab("Transcribir archivo");
+    await act(async () => drop.handler!({ payload: { type: "drop", paths: ["C:\\voz.wav"] } }));
+    await openTab("Grabar");
+    await openTab("Transcribir archivo");
+    expect(shown().querySelector(".rec-drop p")!.textContent).toBe("Transcribiendo voz.wav…");
+    await act(async () => drop.handler!({ payload: { type: "drop", paths: ["C:\\otro.wav"] } }));
+    expect(argsOf("transcribeFile")).toEqual([{ path: "C:\\voz.wav" }]);
+    await act(async () => file.resolve({ text: "hola", historyId: "h" }));
+    expect(shown().querySelector("textarea")!.value).toBe("hola");
+  });
+
+  it("takes dropped files only while the file tab shows", async () => {
+    await render();
+    await openTab("Transcribir archivo");
+    await act(async () => drop.handler!({ payload: { type: "enter", paths: ["C:\\voz.wav"], position: { x: 10, y: 10 } } }));
+    expect(shown().querySelector(".rec-drop")!.classList.contains("is-hover")).toBe(true);
+    await openTab("Grabar");
+    // Dropped on another tab, a file goes nowhere.
+    await act(async () => drop.handler?.({ payload: { type: "drop", paths: ["C:\\voz.wav"] } }));
+    expect(argsOf("transcribeFile")).toEqual([]);
+    await openTab("Transcribir archivo");
+    expect(shown().querySelector(".rec-drop")!.classList.contains("is-hover")).toBe(false);
+  });
+
+  it("keeps a retried transcript on the record tab while another tab shows", async () => {
+    status.state = state({ phase: "error", sessionId: "s", error: { code: "offline", message: "Sin conexión." } });
+    rpc.replies.retry = () => Promise.resolve({ text: "hola", historyId: "s" });
+    await render();
+    await act(async () => buttonIn(shown().querySelector(".rec-notice--error")!, "Reintentar")!.click());
+    await openTab("Pendientes");
+    await openTab("Grabar");
+    expect(shown().querySelector("textarea")?.value).toBe("hola");
+  });
+});
+
+describe("Recorder pending transcription", () => {
+  it("marks a transcribed audio as done and leaves out its Transcribir key", async () => {
+    pending.list = [{ sessionId: "a", createdAt: Date.now(), durationMs: 42_000, error: "Sin conexión." }];
+    rpc.replies.retry = () => Promise.resolve({ text: "hola", historyId: "a" });
+    await render();
+    await openTab("Pendientes");
+    const row = () => shown().querySelector(".rec-item")!;
+    await act(async () => buttonIn(row(), "Transcribir")!.click());
+    expect(row().querySelector(".rec-item__info span")!.textContent).toBe("0:42 · Transcripto");
+    expect(buttonIn(row(), "Transcribir")).toBeUndefined();
+    expect(buttonIn(row(), "Eliminar")).toBeDefined();
+    expect(row().querySelector("textarea")!.value).toBe("hola");
+  });
+
+  it("lets a transcribed audio leave at the next visit, and offers it again if it comes back", async () => {
+    pending.list = [{ sessionId: "a", createdAt: Date.now(), durationMs: 42_000, error: null }];
+    rpc.replies.retry = () => Promise.resolve({ text: "hola", historyId: "a" });
+    await render();
+    await openTab("Pendientes");
+    await act(async () => buttonIn(shown().querySelector(".rec-item")!, "Transcribir")!.click());
+    // Transcribed, it is no longer pending: the next visit lists nothing.
+    pending.list = [];
+    await openTab("Grabar");
+    await openTab("Pendientes");
+    expect(shown().querySelector(".rec-empty p")?.textContent).toBe("No hay audios pendientes.");
+    // Retried elsewhere and failed: it is pending again.
+    pending.list = [{ sessionId: "a", createdAt: Date.now(), durationMs: 42_000, error: "Sin conexión." }];
+    await openTab("Grabar");
+    await openTab("Pendientes");
+    const row = shown().querySelector(".rec-item")!;
+    expect(row.querySelector(".rec-item__info span")!.textContent).toBe("0:42 · Sin conexión.");
+    expect(buttonIn(row, "Transcribir")).toBeDefined();
+  });
+
+  it("says the list is empty once the last audio, transcribed, is deleted", async () => {
+    pending.list = [{ sessionId: "a", createdAt: Date.now(), durationMs: 42_000, error: null }];
+    rpc.replies.retry = () => Promise.resolve({ text: "hola", historyId: "a" });
+    await render();
+    await openTab("Pendientes");
+    const row = () => shown().querySelector(".rec-item")!;
+    await act(async () => buttonIn(row(), "Transcribir")!.click());
+    vi.useFakeTimers();
+    try {
+      const del = () => [...row().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Eliminar" || b.textContent === "¿Seguro?")!;
+      await act(async () => del().click());
+      await act(async () => del().click());
+      await act(async () => void vi.advanceTimersByTime(130));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(shown().querySelector(".rec-empty p")?.textContent).toBe("No hay audios pendientes.");
   });
 });
 
