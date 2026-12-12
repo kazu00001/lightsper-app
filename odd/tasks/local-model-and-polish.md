@@ -43,7 +43,7 @@ Branch: `feat/epic-improvements`. Delivery: `ask-on-risk` (publish only when the
 - [x] T14 (S10) inline — dictionary learns: repeated fixes from transcript edits become suggested rules; capitalized uncommon words you keep saying become suggested vocabulary. Idea 3 (reading other apps) not built. Commit 485b15e.
 - [x] T15 (S11) inline — new sounds. Commit 8bbf85b.
 - [x] T16 (S12) inline — folder names: identifier com.lightsper.app, Pictures/Videos Lightsper, startup move + stored path rewrite with backups. Risk: items 1 and 5. Independent verifier: no blockers; minors fixed. Commits 9aab2d3, 27d945b.
-- [ ] T17 (S4) inline — power levels audit.
+- [x] T17 (S4) explorer map + inline fixes — power levels audit: countdown toast in Ultra ahorro, model kept while transcribing, no forced transitions. Low risks left: destroy/rebuild race of hidden windows, first recording overlays in Ultra ahorro, double press while the clipboard panel builds. Commit d3afc53.
 - [ ] T18 (S18, S19) — optimization pass and proposals.
 
 ## Log
@@ -56,3 +56,4 @@ Branch: `feat/epic-improvements`. Delivery: `ask-on-risk` (publish only when the
 - L5 (2026-12-11, owner): "Sí, la opción 1". Option 2 (fine-tuning on Rioplatense audio) stays as a later idea.
 - L6 (2026-12-11, owner): "Sí, renombralas". Not tested on a real install: the first start after updating does the move.
 - L7 (2026-12-11, owner): "Sí, la 1 y la 2". Your-words uses a capital-letter rule plus a short built-in common-word list instead of a downloaded frequency list (no download needed).
+- L8 (2026-12-11, owner): "Sí, seguí" (power levels audit). Read-only explorer mapped the levels; 3 real issues fixed, 4 low risks noted, nothing tested on the real app.
