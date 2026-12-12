@@ -431,9 +431,15 @@ body {
   translate: 1px 0;
   transition-duration: var(--dur-fast);
 }
+/* Keyboard focus shows the way hover does (the tick grows, the text
+   lights); no box around the item: the rail is the indicator. */
 .nav-item:focus-visible {
-  outline-offset: 2px;
-  border-radius: 8px;
+  outline: none;
+  color: var(--text);
+}
+.nav-item:focus-visible::before {
+  width: 8px;
+  opacity: 1;
 }
 .nav-item__icon {
   display: grid;
@@ -547,9 +553,13 @@ body {
 .is-collapsed .collapse-btn {
   margin-left: 0;
 }
-.collapse-btn:hover {
+.collapse-btn:hover,
+.collapse-btn:focus-visible {
   background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text);
+}
+.collapse-btn:focus-visible {
+  outline: none;
 }
 .collapse-btn:active {
   transform: scale(var(--press-key));
@@ -2243,8 +2253,9 @@ body {
   .nav-item.is-active > :is(.nav-item__icon, .nav-item__label) {
     color: HighlightText;
   }
-  .nav-item:focus-visible {
-    outline-color: CanvasText;
+  .nav-item:focus-visible,
+  .collapse-btn:focus-visible {
+    outline: 2px solid CanvasText;
   }
   .dock-key {
     border-color: transparent;
