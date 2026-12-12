@@ -74,6 +74,12 @@
   justify-content: center;
   padding: 0 18px;
 }
+/* The confirmation ("Pegado", "Copiado") is on screen for a short hold:
+   it comes in at once and quicker, so it is read for longer. */
+.isl[data-state="done"] .isl__body {
+  animation-duration: 0.2s;
+  animation-delay: 0s;
+}
 @keyframes isl-in {
   from {
     opacity: 0;
