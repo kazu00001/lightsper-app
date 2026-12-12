@@ -1,11 +1,12 @@
 // "Recortar video": mark the start and end, save only that part.
 // Keys: Espacio reproduce/pausa · I marca el inicio · O marca el fin ·
 // ←/→ mueven 0,1 s (Shift: 1 s) · Enter guarda · Escape cierra.
+// A focused trim handle is a slider: its arrows move that mark instead.
 // With the optional "Copiar como GIF" on, a button copies the span as a GIF.
 
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { app as appApi, recording } from "../shared/api";
 import { useSettings } from "../shared/bootstrap";
 import { orTell } from "../shared/tell";
@@ -35,6 +36,13 @@ function fileName(p: string): string {
   return p.split(/[\\/]/).pop() ?? p;
 }
 
+/** Time updates arrive about every 250 ms: this close to the end mark, a timer
+ *  stops the preview right at it instead of up to one update past it. */
+const STOP_LEAD = 0.3;
+
+/** Arrow keys on a focused trim handle: → and ↑ forward, ← and ↓ back. */
+const HANDLE_STEPS: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 };
+
 export function Trimmer({ path }: { path: string }) {
   const [settings] = useSettings();
   const gifOn = settings.capture.videoGifExport;
@@ -46,7 +54,13 @@ export function Trimmer({ path }: { path: string }) {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
+  // The webview cannot decode this file: the bar still works, the picture does not.
+  const [noPreview, setNoPreview] = useState(false);
   const dragging = useRef<"start" | "end" | "seek" | null>(null);
+  // The latest marks, for the preview's stop timer.
+  const rangeNow = useRef(range);
+  rangeNow.current = range;
+  const stopTimer = useRef<number | undefined>(undefined);
 
   const duration = probe ? probe.durationMs / 1000 : 0;
 
@@ -65,16 +79,39 @@ export function Trimmer({ path }: { path: string }) {
       .catch((e: unknown) => setPhase({ kind: "error", message: e instanceof RpcError ? e.message : "No se pudo abrir el video." }));
   }, [path]);
 
+  const clearStop = () => {
+    window.clearTimeout(stopTimer.current);
+    stopTimer.current = undefined;
+  };
+  useEffect(() => () => window.clearTimeout(stopTimer.current), []);
+
   const seek = useCallback((t: number) => {
     const v = video.current;
     if (!v) return;
+    // A pending stop was timed from the old position; the next time update re-arms it.
+    clearStop();
     v.currentTime = Math.min(Math.max(t, 0), duration || v.duration || 0);
     setTime(v.currentTime);
   }, [duration]);
 
+  // Where the video really is: `time` only follows the ~4 Hz time updates, so
+  // marks and steps read the frame on screen.
+  const now = useCallback(() => video.current?.currentTime ?? time, [time]);
+
+  /** Puts the start or end mark at the frame on screen. */
+  const mark = useCallback(
+    (which: "start" | "end") => {
+      const t = now();
+      setRange((r) => setHandle(r, which, t, duration));
+    },
+    [now, duration],
+  );
+
   const togglePlay = useCallback(() => {
     const v = video.current;
-    if (!v) return;
+    // A video the webview cannot decode cannot play either; trying would only
+    // move its position away from the readout, without a word.
+    if (!v || noPreview) return;
     if (v.paused) {
       // Play inside the chosen part.
       if (v.currentTime < range.start || v.currentTime >= range.end - 0.05) v.currentTime = range.start;
@@ -82,7 +119,7 @@ export function Trimmer({ path }: { path: string }) {
     } else {
       v.pause();
     }
-  }, [range]);
+  }, [range, noPreview]);
 
   const save = useCallback(async () => {
     if (phase.kind === "saving" || phase.kind === "gif" || !probe) return;
@@ -117,8 +154,13 @@ export function Trimmer({ path }: { path: string }) {
   // Keyboard shortcuts.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!probe) return;
       const k = e.key.toLowerCase();
+      // Escape closes in every state, also while opening or after a failed open.
+      if (k === "escape") {
+        close();
+        return;
+      }
+      if (!probe) return;
       // A focused control handles its own activation keys: Enter on
       // "Copiar como GIF" must not run "Guardar tramo".
       if ((k === "enter" || k === " ") && e.target instanceof Element && e.target.closest("button, a, input, textarea, select")) return;
@@ -126,31 +168,47 @@ export function Trimmer({ path }: { path: string }) {
         e.preventDefault();
         togglePlay();
       } else if (k === "i") {
-        setRange((r) => setHandle(r, "start", time, duration));
+        mark("start");
       } else if (k === "o") {
-        setRange((r) => setHandle(r, "end", time, duration));
+        mark("end");
       } else if (k === "arrowleft" || k === "arrowright") {
         e.preventDefault();
         const step = (e.shiftKey ? 1 : 0.1) * (k === "arrowleft" ? -1 : 1);
-        seek(time + step);
+        seek(now() + step);
       } else if (k === "enter") {
         e.preventDefault();
         void save();
-      } else if (k === "escape") {
-        close();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [probe, time, duration, togglePlay, seek, save]);
+  }, [probe, now, mark, togglePlay, seek, save]);
 
-  // Stop at the end mark while previewing the selection.
+  // Stop at the end mark while previewing the selection. Time updates come
+  // about every 250 ms, so the last stretch runs on a timer that stops right
+  // at the mark instead of up to one update past it.
+  const stopAtEnd = (v: HTMLVideoElement) => {
+    clearStop();
+    v.pause();
+    v.currentTime = rangeNow.current.end;
+    setTime(v.currentTime);
+  };
   const onTimeUpdate = () => {
     const v = video.current;
     if (!v) return;
-    if (!v.paused && v.currentTime >= range.end) {
-      v.pause();
-      v.currentTime = range.end;
+    const left = range.end - v.currentTime;
+    if (!v.paused && left <= 0) {
+      stopAtEnd(v);
+      return;
+    }
+    if (!v.paused && left <= STOP_LEAD && stopTimer.current === undefined) {
+      const rate = v.playbackRate > 0 ? v.playbackRate : 1;
+      stopTimer.current = window.setTimeout(() => {
+        stopTimer.current = undefined;
+        const el = video.current;
+        // The marks are read afresh: an end mark moved further on waits for the next update.
+        if (el && !el.paused && rangeNow.current.end - el.currentTime <= STOP_LEAD) stopAtEnd(el);
+      }, (left / rate) * 1000);
     }
     setTime(v.currentTime);
   };
@@ -191,10 +249,43 @@ export function Trimmer({ path }: { path: string }) {
     dragging.current = null;
   };
 
+  // A focused handle is a slider: its arrows (Shift: 1 s) move that mark and
+  // take the playhead there, and the window's own arrows do not run as well.
+  const onHandleKey = (which: "start" | "end") => (e: RKeyboardEvent) => {
+    const dir: number | undefined = HANDLE_STEPS[e.key];
+    let t: number;
+    if (dir !== undefined) t = range[which] + dir * (e.shiftKey ? 1 : 0.1);
+    else if (e.key === "Home") t = 0;
+    else if (e.key === "End") t = duration;
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+    const next = setHandle(range, which, t, duration);
+    setRange(next);
+    seek(next[which]);
+  };
+
   const pct = (t: number) => (duration > 0 ? (t / duration) * 100 : 0);
   const clipLen = range.end - range.start;
   const busy = phase.kind === "saving";
   const makingGif = phase.kind === "gif";
+
+  const handle = (which: "start" | "end", label: string, hint: string) => (
+    <div
+      className={`tr__handle tr__handle--${which}`}
+      style={{ left: `${pct(range[which])}%` }}
+      role="slider"
+      tabIndex={0}
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={duration}
+      aria-valuenow={Math.round(range[which] * 10) / 10}
+      aria-valuetext={formatTime(range[which])}
+      title={hint}
+      onPointerDown={onTrackDown(which)}
+      onKeyDown={onHandleKey(which)}
+    />
+  );
 
   return (
     <div className="tr">
@@ -230,12 +321,23 @@ export function Trimmer({ path }: { path: string }) {
             className="tr__video"
             src={convertFileSrc(path)}
             preload="auto"
+            hidden={noPreview}
             onClick={togglePlay}
             onPlay={() => setPlaying(true)}
-            onPause={() => setPlaying(false)}
+            onPause={() => {
+              clearStop();
+              setPlaying(false);
+            }}
             onTimeUpdate={onTimeUpdate}
             onSeeked={() => setTime(video.current?.currentTime ?? 0)}
+            onError={() => setNoPreview(true)}
           />
+        )}
+        {noPreview && (
+          <div className="tr__state" role="status">
+            <p className="tr__state-title">Este video no se puede mostrar acá.</p>
+            <p className="tr__state-hint">Igual podés marcar el tramo en la barra y guardarlo.</p>
+          </div>
         )}
       </div>
 
@@ -262,26 +364,12 @@ export function Trimmer({ path }: { path: string }) {
             <div className="tr__hover" ref={hoverLine} aria-hidden />
             <div className="tr__sel" style={{ left: `${pct(range.start)}%`, width: `${pct(clipLen)}%` }} />
             <div className="tr__head" style={{ transform: `translateX(${pct(time)}cqw)` }} />
-            <button
-              type="button"
-              className="tr__handle tr__handle--start"
-              style={{ left: `${pct(range.start)}%` }}
-              aria-label={`Inicio ${formatTime(range.start)}`}
-              title="Arrastrá para marcar el inicio"
-              onPointerDown={onTrackDown("start")}
-            />
-            <button
-              type="button"
-              className="tr__handle tr__handle--end"
-              style={{ left: `${pct(range.end)}%` }}
-              aria-label={`Fin ${formatTime(range.end)}`}
-              title="Arrastrá para marcar el fin"
-              onPointerDown={onTrackDown("end")}
-            />
+            {handle("start", "Inicio", "Arrastrá para marcar el inicio")}
+            {handle("end", "Fin", "Arrastrá para marcar el fin")}
           </div>
 
           <div className={gifOn ? "tr__row tr__row--gif" : "tr__row"}>
-            <Button size="s" variant="ghost" onClick={() => setRange((r) => setHandle(r, "start", time, duration))}>
+            <Button size="s" variant="ghost" onClick={() => mark("start")}>
               Marcar inicio <Keycaps accel="KeyI" size="s" muted />
             </Button>
             {/* One grid item: the mark is an inline grid. */}
@@ -290,7 +378,7 @@ export function Trimmer({ path }: { path: string }) {
                 <Digits text={formatTime(range.start)} />
               </span>
             </span>
-            <Button size="s" variant="ghost" onClick={() => setRange((r) => setHandle(r, "end", time, duration))}>
+            <Button size="s" variant="ghost" onClick={() => mark("end")}>
               Marcar fin <Keycaps accel="KeyO" size="s" muted />
             </Button>
             <span className="tr__mark">
