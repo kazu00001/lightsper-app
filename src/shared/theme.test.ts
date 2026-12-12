@@ -221,4 +221,24 @@ describe("applyTheme colour mode", () => {
       Object.defineProperty(window, "location", { value: real, configurable: true });
     }
   });
+
+  // The tray is a matte black slab in every mode: light ink there would be
+  // near-black text on black.
+  it("leaves the tray in its dark look in light mode and on a light Windows", async () => {
+    const { applyTheme } = await import("./theme");
+    const real = window.location;
+    Object.defineProperty(window, "location", { value: { ...real, pathname: "/tray.html" }, configurable: true });
+    try {
+      await applyTheme(withMode("light"));
+      expect(root.dataset.mode).toBe("dark");
+      systemLight = true;
+      await applyTheme(withMode("system"));
+      expect(root.dataset.mode).toBe("dark");
+      flipSystem(false);
+      flipSystem(true);
+      expect(root.dataset.mode).toBe("dark");
+    } finally {
+      Object.defineProperty(window, "location", { value: real, configurable: true });
+    }
+  });
 });

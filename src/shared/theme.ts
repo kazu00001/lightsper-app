@@ -78,8 +78,12 @@ function clearBackground(): void {
 
 type Mode = Settings["appearance"]["mode"];
 
-/** Windows that keep their own look whatever the colour mode. */
-const FIXED_LOOK_PAGES = /(^|\/)(capture|recframe)(\.html)?$/;
+/**
+ * Windows that keep their own look whatever the colour mode. The P4 tray is a
+ * matte black slab in every mode, so it keeps the light ink on it; a custom
+ * background still picks its own ink (data-ink).
+ */
+const FIXED_LOOK_PAGES = /(^|\/)(capture|recframe|tray)(\.html)?$/;
 
 let currentMode: Mode = "dark";
 let systemQuery: MediaQueryList | null = null;
