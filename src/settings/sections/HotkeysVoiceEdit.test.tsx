@@ -91,9 +91,21 @@ describe("HotkeysSection, how to change a hotkey", () => {
     const guide = host.querySelector<HTMLElement>(".hk-guide")!;
     expect(guide).not.toBeNull();
     const steps = [...guide.querySelectorAll(".hk-guide__step")].map((s) => s.textContent);
-    expect(steps).toEqual(["Hacé clic en un atajo", "Presioná la combinación nueva", "EscCancela"]);
-    expect(guide.textContent).toContain("Cada atajo tiene que ser distinto");
+    expect(steps).toEqual(["1Hacé clic en un atajo", "2Presioná la tecla o combinación", "EscCancela"]);
+    expect(guide.textContent).toContain("Cada acción tiene su propio atajo: si elegís uno ocupado, te avisa.");
+    expect(guide.textContent).not.toContain("suelta los suyos");
     const firstRow = host.querySelector('[data-action="dictation"]')!;
     expect(guide.compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("says how to see a shortcut on the keyboard right above the list, not under the keyboard", async () => {
+    await show(false);
+    const hint = host.querySelector<HTMLElement>(".hk-list-hint")!;
+    expect(hint.textContent).toBe("Pasá el mouse por un atajo y se enciende en el teclado.");
+    expect(hint.closest(".kbmap-wrap")).toBeNull();
+    const firstRow = host.querySelector('[data-action="dictation"]')!;
+    expect(hint.compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const guide = host.querySelector(".hk-guide")!;
+    expect(guide.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
