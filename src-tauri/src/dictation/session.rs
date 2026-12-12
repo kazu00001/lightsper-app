@@ -323,7 +323,9 @@ fn engine_ready(app: &AppHandle, cfg: &Transcription) -> AppResult<()> {
 }
 
 /// One chunk: optional silence trimming, skip when there is no speech.
-async fn transcribe_chunk(app: &AppHandle, samples: Vec<f32>, cfg: &Transcription, prompt: Option<String>) -> AppResult<String> {
+/// `before`: the audio just before this chunk in the same dictation (empty
+/// for the first chunk), used only to keep a very short chunk in its language.
+async fn transcribe_chunk(app: &AppHandle, samples: Vec<f32>, before: &[f32], cfg: &Transcription, prompt: Option<String>) -> AppResult<String> {
     let trim = cfg.trim_silence;
     let audio = tokio::task::spawn_blocking(move || {
         if trim {
@@ -340,7 +342,11 @@ async fn transcribe_chunk(app: &AppHandle, samples: Vec<f32>, cfg: &Transcriptio
         return Ok(String::new());
     }
     let text = if cfg.engine == "local" {
-        local::transcribe(app, &audio, &cfg.language, prompt.as_deref()).await?
+        if !before.is_empty() && audio.len() <= super::lsmodel::SHORT_PIECE {
+            local::transcribe_after(app, before, &audio, &cfg.language, prompt.as_deref()).await?
+        } else {
+            local::transcribe(app, &audio, &cfg.language, prompt.as_deref()).await?
+        }
     } else {
         groq::transcribe(&audio, &cfg.groq_model, &cfg.language, prompt.as_deref()).await?
     };
@@ -353,7 +359,7 @@ pub async fn transcribe_all(app: &AppHandle, pcm: &[f32], cfg: &Transcription) -
     let mut texts: Vec<String> = Vec::new();
     for r in dsp::split_all(pcm, ChunkCfg::FILE) {
         let prompt = dict::build_prompt(vocab.as_deref(), &texts.join(" "), PROMPT_MAX);
-        let t = transcribe_chunk(app, pcm[r].to_vec(), cfg, prompt).await?;
+        let t = transcribe_chunk(app, pcm[r].to_vec(), &[], cfg, prompt).await?;
         if !t.is_empty() {
             texts.push(t);
         }
@@ -380,6 +386,8 @@ impl Uploader {
             let vocab = vocab(&app);
             let mut texts: Vec<String> = Vec::new();
             let mut err: Option<AppError> = None;
+            // The end of the previous chunk, in memory only while this dictation lasts.
+            let mut before: Vec<f32> = Vec::new();
             while let Some(m) = rx.recv().await {
                 let (audio, reply) = match m {
                     Up::Chunk(c) => (c, None),
@@ -387,7 +395,12 @@ impl Uploader {
                 };
                 if err.is_none() {
                     let prompt = dict::build_prompt(vocab.as_deref(), &texts.join(" "), PROMPT_MAX);
-                    match transcribe_chunk(&app, audio, &cfg, prompt).await {
+                    let heard = pieces.then(|| audio[audio.len().saturating_sub(super::lsmodel::CONTEXT)..].to_vec());
+                    let res = transcribe_chunk(&app, audio, &before, &cfg, prompt).await;
+                    if let Some(h) = heard {
+                        before = h;
+                    }
+                    match res {
                         Ok(t) if !t.is_empty() => texts.push(t),
                         Ok(_) => {}
                         Err(e) => err = Some(e),

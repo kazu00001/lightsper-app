@@ -617,9 +617,20 @@ fn dictionary_words(app: &AppHandle) -> Vec<String> {
     super::dict::rules_words(&super::session::dict_rules(app))
 }
 
+/// A short piece of a streamed dictation, with the audio before it. Only
+/// Lightsper Model reads context; any other engine ignores it.
+pub async fn transcribe_after(app: &AppHandle, before: &[f32], samples16k: &[f32], language: &str, prompt: Option<&str>) -> AppResult<String> {
+    if super::lsmodel::is_usable(app) {
+        let text = super::lsmodel::transcribe_after(app, before, samples16k, &dictionary_words(app)).await?;
+        return Ok(super::lsmodel::fix_language(language, &text));
+    }
+    transcribe(app, samples16k, language, prompt).await
+}
+
 pub async fn transcribe(app: &AppHandle, samples16k: &[f32], language: &str, prompt: Option<&str>) -> AppResult<String> {
     if super::lsmodel::is_usable(app) {
-        return super::lsmodel::transcribe(app, samples16k, &dictionary_words(app)).await;
+        let text = super::lsmodel::transcribe(app, samples16k, &dictionary_words(app)).await?;
+        return Ok(super::lsmodel::fix_language(language, &text));
     }
     let framed = prompt.map(|p| frame_prompt(language, p));
     let text = run_text(app, samples16k, language, framed.as_deref()).await?;
