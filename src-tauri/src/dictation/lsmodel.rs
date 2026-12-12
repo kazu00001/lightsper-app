@@ -524,6 +524,22 @@ pub fn fix_language(language: &str, text: &str) -> String {
     format!("{spanish}{}", &t[word.len()..])
 }
 
+/// What the model hears in a breath, a sigh or air on the microphone: one
+/// filler word, most often "Yeah".
+const NOISE_WORDS: &[&str] = &["yeah", "okay", "ok", "mm", "mhm", "mm-hmm", "hmm", "uh", "um", "oh", "ah"];
+
+/// A lone filler word decoded from audio with no voiced sound in it (no
+/// vowel was said) is the model hearing a word in noise: drop it. Anything
+/// longer is kept, so a whispered phrase still gets through. Runs before
+/// `fix_language`, so a "sí" that was really said is never at stake.
+pub fn drop_noise_word(text: &str, samples16k: &[f32]) -> String {
+    let word = text.trim().trim_end_matches(['.', '?', '!', '…', ',']).to_lowercase();
+    if NOISE_WORDS.contains(&word.as_str()) && super::dsp::voiced_frames(samples16k) < 3 {
+        return String::new();
+    }
+    text.to_string()
+}
+
 /// How far before the seam a word may be stamped and still be the piece's.
 const CONTEXT_SLACK: f32 = 0.04;
 
@@ -855,7 +871,7 @@ mod tests {
         use crate::dictation::dsp::{self, ChunkCfg};
         let (mut cut, mut fed) = (0usize, 0usize);
         let mut texts = Vec::new();
-        let mut piece = |audio: &[f32], texts: &mut Vec<String>| {
+        let piece = |audio: &[f32], texts: &mut Vec<String>| {
             let audio = dsp::trim_silence(audio);
             if audio.is_empty() {
                 return;
@@ -919,6 +935,111 @@ mod tests {
             }
         }
         assert!(fails.is_empty(), "last word lost: {fails:?}");
+    }
+
+    /// Pitchless noise with a rise and fall, at the given RMS: white (a
+    /// breath, smooth 1.0), softened (a hiss) or smoothed into a low rumble
+    /// (air on the microphone). Deterministic per seed.
+    fn breath(secs: f32, rms: f32, smooth: f32, seed: u32) -> Vec<f32> {
+        let n = (secs * RATE as f32) as usize;
+        let mut state = seed.wrapping_mul(2_654_435_761).max(1);
+        let mut lp = 0.0f32;
+        let mut x: Vec<f32> = (0..n)
+            .map(|i| {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                let white = (state as f32 / u32::MAX as f32) * 2.0 - 1.0;
+                lp += smooth * (white - lp);
+                let env = (std::f32::consts::PI * i as f32 / n as f32).sin();
+                lp * env
+            })
+            .collect();
+        let now = (x.iter().map(|v| v * v).sum::<f32>() / n as f32).sqrt();
+        x.iter_mut().for_each(|v| *v *= rms / now.max(1e-9));
+        x
+    }
+
+    /// A vowel: a steady pitch with a few harmonics.
+    fn vowel(secs: f32, amp: f32, pitch: f32) -> Vec<f32> {
+        let n = (secs * RATE as f32) as usize;
+        (0..n)
+            .map(|i| {
+                let t = i as f32 / RATE as f32;
+                let w = 2.0 * std::f32::consts::PI * pitch * t;
+                amp * (w.sin() + 0.5 * (2.0 * w).sin() + 0.25 * (3.0 * w).sin()) / 1.75
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_lone_filler_heard_in_a_breath_is_dropped() {
+        for (smooth, seed) in [(1.0f32, 7u32), (0.5, 8), (0.08, 9)] {
+            let sigh = breath(0.7, 0.01, smooth, seed);
+            for heard in ["Yeah.", "Mm.", "Okay", "Hmm?"] {
+                assert_eq!(drop_noise_word(heard, &sigh), "", "{heard} from noise (smooth {smooth})");
+            }
+        }
+    }
+
+    #[test]
+    fn a_lone_filler_said_aloud_is_kept() {
+        let said = vowel(0.4, 0.05, 180.0);
+        assert_eq!(drop_noise_word("Yeah.", &said), "Yeah.");
+        assert_eq!(drop_noise_word("Mm.", &said), "Mm.");
+    }
+
+    #[test]
+    fn longer_texts_are_kept_even_without_a_voice() {
+        // A whisper has no pitch either: only a lone filler word is dropped.
+        let whisper = breath(1.2, 0.01, 1.0, 10);
+        assert_eq!(drop_noise_word("Ya está.", &whisper), "Ya está.");
+        assert_eq!(drop_noise_word("Gracias.", &whisper), "Gracias.");
+        assert_eq!(drop_noise_word("Sí.", &whisper), "Sí.");
+    }
+
+    /// The lower speech floor keeps a soft last word; it must not turn a
+    /// breath, a hiss or air on the microphone after the last word into text,
+    /// soft (under the old floor) or loud. Each tail is judged like a session
+    /// piece: trimmed, decoded alone, hallucinations stripped, then the same
+    /// fixes `local::transcribe` applies.
+    #[test]
+    #[ignore = "needs the model on disk (about 680 MB)"]
+    fn the_real_model_adds_nothing_for_a_noise_tail() {
+        use crate::dictation::dsp;
+        let root = PathBuf::from(std::env::var("LIGHTSPER_MODEL_ROOT").unwrap());
+        let l = open_at(&root).unwrap();
+        let mut heard = Vec::new();
+        let cases = [
+            ("breath", 1.0f32, 0.003f32, 0.4f32),
+            ("breath", 1.0, 0.005, 0.5),
+            ("hiss", 0.5, 0.004, 0.5),
+            ("rumble", 0.08, 0.0025, 1.2),
+            ("rumble", 0.08, 0.004, 0.8),
+            ("sigh", 1.0, 0.008, 0.7),
+            ("sigh", 0.5, 0.012, 0.7),
+            ("air", 0.08, 0.01, 0.6),
+        ];
+        for (name, smooth, rms, secs) in cases {
+            for seed in 1..=4u32 {
+                let mut tail = breath(0.3, 0.0004, 1.0, seed + 10);
+                tail.extend(breath(secs, rms, smooth, seed));
+                tail.extend(breath(0.3, 0.0004, 1.0, seed + 20));
+                let kept = dsp::trim_silence(&tail);
+                let text = if kept.is_empty() {
+                    String::new()
+                } else {
+                    let (t, _, _) = l.rec.decode(&kept, "");
+                    let t = crate::dictation::dict::strip_hallucination(&t);
+                    fix_language("es", &drop_noise_word(&t, &kept))
+                };
+                eprintln!("{name} rms {rms} {secs}s seed {seed}: decoded {} -> {text:?}", !kept.is_empty());
+                if !text.is_empty() {
+                    heard.push(format!("{name} {rms} seed {seed}: {text}"));
+                }
+            }
+        }
+        assert!(heard.is_empty(), "noise became text: {heard:?}");
     }
 
     // ---- short-phrase language experiments (real model, public/synthetic audio) ----
