@@ -647,6 +647,9 @@ fn apply_print_screen(app: &AppHandle, on: bool) {
     );
 }
 
+/// The lone-modifier hotkeys being watched: key and action.
+static LONE_ACTIONS: parking_lot::Mutex<Vec<(u16, Action)>> = parking_lot::Mutex::new(Vec::new());
+
 /// The state of the lone modifier being watched (see `lone_key`).
 static LONE: parking_lot::Mutex<crate::lone_key::Machine> = parking_lot::Mutex::new(crate::lone_key::Machine::new());
 
@@ -654,7 +657,15 @@ static LONE: parking_lot::Mutex<crate::lone_key::Machine> = parking_lot::Mutex::
 /// is never blocked: Ctrl, Alt and Shift keep working in every app.
 fn apply_lone(app: &AppHandle, lone: Vec<(u16, Action)>) {
     use crate::lone_key::{Fire, HOLD_AFTER, VK_LCONTROL, VK_LMENU, VK_RMENU};
-    LONE.lock().reset();
+    // A key held to talk while the hotkeys change: stop that dictation as
+    // its release would have, with the action it was set to before.
+    let before = std::mem::replace(&mut *LONE_ACTIONS.lock(), lone.clone());
+    if let Some(Fire::Release(vk)) = LONE.lock().reset() {
+        if let Some(&(_, action)) = before.iter().find(|(v, _)| *v == vk) {
+            let app = app.clone();
+            std::thread::spawn(move || released_action(&app, action));
+        }
+    }
     if lone.is_empty() {
         platform::kbhook::set_handler("lone-modifier", None);
         return;
@@ -666,7 +677,8 @@ fn apply_lone(app: &AppHandle, lone: Vec<(u16, Action)>) {
         let action_of = action_of.clone();
         move |f: Fire| {
             let (vk, at) = match f {
-                Fire::Tap(vk) | Fire::Press(vk) | Fire::Release(vk) => (vk, Instant::now()),
+                Fire::Press(vk, at) => (vk, at),
+                Fire::Tap(vk) | Fire::Release(vk) => (vk, Instant::now()),
             };
             let Some(action) = action_of(vk) else { return };
             let app = app.clone();
@@ -687,19 +699,22 @@ fn apply_lone(app: &AppHandle, lone: Vec<(u16, Action)>) {
                 return false;
             }
             let action = action_of(ev.vk);
+            let watched = action.is_some();
             let holds = action.is_some_and(|a| times_hold(holds_to_talk(), a));
             // Another modifier already down makes it a combination. AltGr
             // arrives as left Ctrl then right Alt: that Ctrl does not count.
-            let others = [0xA0u16, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C]
-                .iter()
-                .filter(|&&vk| vk != ev.vk && !(ev.vk == VK_RMENU && vk == VK_LCONTROL))
-                .any(|&vk| platform::key_down(vk));
-            let watched = action.is_some();
-            if watched && matches!(ev.vk, VK_LMENU | VK_RMENU) {
-                // Alt alone would open the menu of the app in front on release.
+            // Only asked for a watched key: this runs on every keystroke.
+            let others = watched
+                && [0xA0u16, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C]
+                    .iter()
+                    .filter(|&&vk| vk != ev.vk && !(ev.vk == VK_RMENU && vk == VK_LCONTROL))
+                    .any(|&vk| platform::key_down(vk));
+            if watched && matches!(ev.vk, VK_LMENU | VK_RMENU) && !LONE.lock().is_down(ev.vk) {
+                // Alt alone would open the menu of the app in front on
+                // release. Once per press, not on every key repeat.
                 std::thread::spawn(crate::platform::mask_menu_key);
             }
-            if let Some(gen) = LONE.lock().down(ev.vk, now, watched, holds, others && watched) {
+            if let Some(gen) = LONE.lock().down(ev.vk, now, watched, holds, others) {
                 let fire = fire.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(HOLD_AFTER);
