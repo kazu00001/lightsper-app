@@ -26,7 +26,10 @@ Branch: `feat/epic-improvements`. Delivery: `ask-on-risk` (publish only when the
 - S19. Proposals: recommendations for Diagnóstico, new optional features, and research on improving the current optional features.
 - S20. Single-key hotkeys: "lo que tenemos que agregar sí o sí es que se pueda en dictado o en cualquier función que lleve un atajo seleccionar una sola tecla porque solamente combinaciones te dejan"; answer to which key: "Las dos cosas" (Ctrl, Alt or Shift alone, left and right apart, usable to hold and talk, never blocking typing; and any key alone with a warning for keys that type). Any key alone with the warning already exists; this adds the lone modifiers. Plus a Novedades card at the next release.
 
+- S21: "ahora el programa está gastando demasiada RAM ... 600 o 700 ... No puede gastar tanto. Fijate que hay muchos subprocesos dentro del proceso main que tiene Lightsper"; then "Arreglalo directo".
+
 ## Tasks
+- [x] T19 (S21) inline — RAM: toast and recording windows built on use and closed 30 s after hiding in every level; recording bar/frame load when a video capture opens. Risk: item 4. Verifier: one blocker (close skipped during a long save never retried) fixed. Not measured on the real app. Commits 0b6f5c1, 81eeb60.
 
 - [x] T1 (S2) inline — language bug. Commit b0d8c56.
 - [x] T2 (S1) inline — resident whisper-server, lazy start, idle unload per level, job object, CLI fallback, RAM note. Risk: item 4 and 5. Commit 40ae849, fd8e77f.
@@ -60,3 +63,4 @@ Branch: `feat/epic-improvements`. Delivery: `ask-on-risk` (publish only when the
 - L7 (2026-12-11, owner): "Sí, la 1 y la 2". Your-words uses a capital-letter rule plus a short built-in common-word list instead of a downloaded frequency list (no download needed).
 - L8 (2026-12-11, owner): "Sí, seguí" (power levels audit). Read-only explorer mapped the levels; 3 real issues fixed, 4 low risks noted, nothing tested on the real app.
 - L9 (2026-12-11, owner): "Sí, seguí" (single-key hotkeys). Owner had chosen "Las dos cosas" earlier; any key alone already existed, lone modifiers built.
+- L10 (2026-12-12, owner): RAM complaint (S21), "Arreglalo directo". Measured v0.5.10: 17 processes, ~970 MB private, 11 renderers, GPU process 359 MB (172 MB shared, Intel iGPU, 2 monitors). Cloud-delay map done (no sleep to remove on the happy path); cloud work paused for RAM.
