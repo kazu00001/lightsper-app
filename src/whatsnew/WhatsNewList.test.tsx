@@ -21,15 +21,25 @@ afterEach(() => {
 });
 
 const rows = () => [...host.querySelectorAll(".ct-row__label")].map((e) => e.textContent);
+const button = (name: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === name);
 const click = (el: Element) => act(() => el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
 const dialog = () => document.body.querySelector<HTMLElement>(".wn-overlay [role=dialog]");
 
 describe("WhatsNewList", () => {
-  it("lists every version newest first, then the welcome", () => {
+  it("shows the three newest versions, the rest behind one control, then the welcome", () => {
+    const older = RELEASES.length - 3;
+    expect(rows()).toEqual([...RELEASES.slice(0, 3).map((r) => `Versión ${r.version}`), "Bienvenida"]);
+    const more = button(`Ver ${older} versiones anteriores`);
+    expect(more?.getAttribute("aria-expanded")).toBe("false");
+    click(more!);
     expect(rows()).toEqual([...RELEASES.map((r) => `Versión ${r.version}`), "Bienvenida"]);
+    expect(button("Mostrar menos")?.getAttribute("aria-expanded")).toBe("true");
+    click(button("Mostrar menos")!);
+    expect(rows()).toHaveLength(4);
   });
 
   it("opens the card of a version over Settings and closes it", () => {
+    click(button(`Ver ${RELEASES.length - 3} versiones anteriores`)!);
     const ver = [...host.querySelectorAll("button")].filter((b) => b.textContent === "Ver");
     expect(ver).toHaveLength(RELEASES.length + 1);
     click(ver[1]);
