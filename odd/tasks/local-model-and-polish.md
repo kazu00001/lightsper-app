@@ -40,7 +40,7 @@ Branch: `feat/epic-improvements`. Delivery: `ask-on-risk` (publish only when the
 - [x] T11 (S14) inline — update download motion. Commit 3aebb57.
 - [x] T12 (S8) inline — feature card art: matte wells lit turquoise, light slot on the chosen card. Commit 9d40028.
 - [x] T13 (S9) inline — history paging. Commit 9cfb112.
-- [ ] T14 (S10) inline — dictionary (ideas first).
+- [x] T14 (S10) inline — dictionary learns: repeated fixes from transcript edits become suggested rules; capitalized uncommon words you keep saying become suggested vocabulary. Idea 3 (reading other apps) not built. Commit 485b15e.
 - [x] T15 (S11) inline — new sounds. Commit 8bbf85b.
 - [x] T16 (S12) inline — folder names: identifier com.lightsper.app, Pictures/Videos Lightsper, startup move + stored path rewrite with backups. Risk: items 1 and 5. Independent verifier: no blockers; minors fixed. Commits 9aab2d3, 27d945b.
 - [ ] T17 (S4) inline — power levels audit.
@@ -55,3 +55,4 @@ Branch: `feat/epic-improvements`. Delivery: `ask-on-risk` (publish only when the
 - Next: T3 Lightsper Model (ideas to owner), T12 card art, T14 dictionary ideas, T16 folder rename (data migration, needs owner OK), T17 power audit, T18 optimization pass.
 - L5 (2026-12-11, owner): "Sí, la opción 1". Option 2 (fine-tuning on Rioplatense audio) stays as a later idea.
 - L6 (2026-12-11, owner): "Sí, renombralas". Not tested on a real install: the first start after updating does the move.
+- L7 (2026-12-11, owner): "Sí, la 1 y la 2". Your-words uses a capital-letter rule plus a short built-in common-word list instead of a downloaded frequency list (no download needed).
