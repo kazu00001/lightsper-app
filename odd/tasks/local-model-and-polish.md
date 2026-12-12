@@ -24,6 +24,7 @@ Branch: `feat/epic-improvements`. Delivery: `ask-on-risk` (publish only when the
 - S17. Hotkeys help: the hover hint goes next to the shortcuts, not the keyboard; "lo de que cada atajo tiene que ser distinto ... podrías explicarlo de otra manera"; the black steps strip: "busco una manera más estética".
 - S18. After all of it: "una optimización completa del funcionamiento de la aplicación, para que cualquier delay que se haya agregado ... desaparezca", and faster cloud dictation; "Con el método local lo trabajamos aparte".
 - S19. Proposals: recommendations for Diagnóstico, new optional features, and research on improving the current optional features.
+- S20. Single-key hotkeys: "lo que tenemos que agregar sí o sí es que se pueda en dictado o en cualquier función que lleve un atajo seleccionar una sola tecla porque solamente combinaciones te dejan"; answer to which key: "Las dos cosas" (Ctrl, Alt or Shift alone, left and right apart, usable to hold and talk, never blocking typing; and any key alone with a warning for keys that type). Any key alone with the warning already exists; this adds the lone modifiers. Plus a Novedades card at the next release.
 
 ## Tasks
 
@@ -44,6 +45,7 @@ Branch: `feat/epic-improvements`. Delivery: `ask-on-risk` (publish only when the
 - [x] T15 (S11) inline — new sounds. Commit 8bbf85b.
 - [x] T16 (S12) inline — folder names: identifier com.lightsper.app, Pictures/Videos Lightsper, startup move + stored path rewrite with backups. Risk: items 1 and 5. Independent verifier: no blockers; minors fixed. Commits 9aab2d3, 27d945b.
 - [x] T17 (S4) explorer map + inline fixes — power levels audit: countdown toast in Ultra ahorro, model kept while transcribing, no forced transitions. Low risks left: destroy/rebuild race of hidden windows, first recording overlays in Ultra ahorro, double press while the clipboard panel builds. Commit d3afc53.
+- [x] T18 (S20) explorer map + inline — lone Ctrl/Alt/Shift hotkeys through the keyboard hook. Risk: item 4. Independent verifier: no blocker; fixed hold timing, release on reset, Alt mask once, lazy check. Known limits: mouse clicks with the modifier are not seen (Ctrl+click within 1 s fires a lone Ctrl tap), English UI shows Spanish side labels, a missed key-up heals after one press. Novedades card pending for the next release. Commits 13cb89b, c6c3926.
 - [ ] T18 (S18, S19) — optimization pass and proposals.
 
 ## Log
@@ -57,3 +59,4 @@ Branch: `feat/epic-improvements`. Delivery: `ask-on-risk` (publish only when the
 - L6 (2026-12-11, owner): "Sí, renombralas". Not tested on a real install: the first start after updating does the move.
 - L7 (2026-12-11, owner): "Sí, la 1 y la 2". Your-words uses a capital-letter rule plus a short built-in common-word list instead of a downloaded frequency list (no download needed).
 - L8 (2026-12-11, owner): "Sí, seguí" (power levels audit). Read-only explorer mapped the levels; 3 real issues fixed, 4 low risks noted, nothing tested on the real app.
+- L9 (2026-12-11, owner): "Sí, seguí" (single-key hotkeys). Owner had chosen "Las dos cosas" earlier; any key alone already existed, lone modifiers built.
