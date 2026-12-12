@@ -19,6 +19,8 @@ Releases are always created as **drafts**: installed apps ignore drafts, so noth
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | The key's password (empty while the key has none) |
 | `RELEASES_REPO_TOKEN` | Fine-grained PAT limited to `kazu00001/lightsper`, permission "Contents: read and write" |
 
+If the release for the tag already exists in `kazu00001/lightsper` (Flow B published it first), the draft step skips with a notice. Without `RELEASES_REPO_TOKEN` it skips with a warning instead of failing, so the run still checks the version, tests and build.
+
 The workflow was written without being run: expect to fix small things on the first tag. Test it first with a throwaway tag such as `v0.0.0-ci-test` (the version check will fail early, which at least proves the trigger).
 
 ## Flow B: from this machine
