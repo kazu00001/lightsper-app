@@ -3901,3 +3901,54 @@ body {
   font-size: var(--fs-s);
   text-align: center;
 }
+
+/* Recuadro: a wheel of light. Hue goes around, white sits in the centre
+   (the default border); the frame in the middle is the border as you will
+   see it over the screen. */
+.color-field__pick--wheel {
+  align-items: center;
+}
+.color-wheel {
+  position: relative;
+  width: 184px;
+  aspect-ratio: 1;
+  border-radius: 999px;
+  background:
+    radial-gradient(closest-side, #fff, rgba(255, 255, 255, 0.85) 18%, rgba(255, 255, 255, 0) 100%),
+    conic-gradient(from 90deg, hsl(0 100% 50%), hsl(60 100% 50%), hsl(120 100% 50%), hsl(180 100% 50%), hsl(240 100% 50%), hsl(300 100% 50%), hsl(360 100% 50%));
+  box-shadow:
+    0 0 0 1px var(--panel-border),
+    0 0 0 6px color-mix(in srgb, var(--text) 4%, transparent),
+    0 8px 28px rgba(0, 0, 0, 0.35);
+  cursor: crosshair;
+  touch-action: none;
+}
+.color-wheel:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 8px;
+}
+.color-wheel__frame {
+  position: absolute;
+  inset: 39%;
+  border: 2px solid;
+  border-radius: 3px;
+  background: rgba(20, 20, 22, 0.82);
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+.color-wheel__knob {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.35),
+    0 2px 8px rgba(0, 0, 0, 0.45);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.color-wheel__hint {
+  max-width: 200px;
+  text-align: center;
+}

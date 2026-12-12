@@ -37,3 +37,19 @@ export function hsvToHex(h: number, s: number, v: number): string {
       .padStart(2, "0");
   return `#${to(r)}${to(g)}${to(b)}`;
 }
+
+/** Colour wheel: a point (dx, dy) from the centre of a wheel of radius r,
+ *  screen axes (y down). Hue from the angle (0° to the right, clockwise),
+ *  intensity from the distance: white at the centre, full colour on the rim. */
+export function wheelToHs(dx: number, dy: number, r: number): { h: number; s: number } {
+  const dist = Math.hypot(dx, dy);
+  if (dist === 0 || r <= 0) return { h: 0, s: 0 };
+  const h = Math.round(((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360);
+  return { h, s: Math.round(Math.min(1, dist / r) * 100) / 100 };
+}
+
+/** Where a hue and intensity sit on the wheel, from its centre. */
+export function hsToWheel(h: number, s: number, r: number): { x: number; y: number } {
+  const a = (h * Math.PI) / 180;
+  return { x: Math.cos(a) * s * r, y: Math.sin(a) * s * r };
+}

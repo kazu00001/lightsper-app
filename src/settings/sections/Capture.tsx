@@ -166,6 +166,7 @@ function CapturePanel({ sv }: { sv: SectionSave }) {
         <div className="cv-card cv-card--pad">
           <Line title="Color del borde" hint="El que ves mientras marcás el área a capturar o grabar. Blanco por defecto." />
           <ColorField
+            picker="wheel"
             value={c.selectionColor.toLowerCase() === "#ffffff" ? null : c.selectionColor}
             original="#ffffff"
             palette={SELECTION_PALETTE}
