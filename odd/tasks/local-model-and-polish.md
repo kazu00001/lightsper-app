@@ -29,7 +29,7 @@ Branch: `feat/epic-improvements`. Delivery: `ask-on-risk` (publish only when the
 
 - [x] T1 (S2) inline — language bug. Commit b0d8c56.
 - [x] T2 (S1) inline — resident whisper-server, lazy start, idle unload per level, job object, CLI fallback, RAM note. Risk: item 4 and 5. Commit 40ae849, fd8e77f.
-- [ ] T3 (S3) inline — single "Lightsper Model" (ideas to owner first).
+- [x] T3 (S3) inline — single "Lightsper Model" (option 1: Large v3 Turbo + Lightsper decoding). Older models keep dictating until it is installed, then are deleted. Commit b71fb04.
 - [x] T4 (S5) inline — no white focus box in the sidebar. Commit 98e31b4.
 - [x] T5 (S6) inline — sidebar collapse motion. Commit 98e31b4.
 - [x] T6 (S7) inline — "Transcribir un archivo" section. Commit 6ad85a0.
@@ -53,3 +53,4 @@ Branch: `feat/epic-improvements`. Delivery: `ask-on-risk` (publish only when the
 - L3 (2026-12-11, owner, about the wheel picker): "eso de los colores y su selector no me gusta, deja el q ya estaba". Reverted.
 - L4: whisper-server.exe ships in the engine package (b5907). Resident engine verified by tests only, not on a real PC. Model hint said 1,6 GB; the real download is 575 MB (fixed).
 - Next: T3 Lightsper Model (ideas to owner), T12 card art, T14 dictionary ideas, T16 folder rename (data migration, needs owner OK), T17 power audit, T18 optimization pass.
+- L5 (2026-12-11, owner): "Sí, la opción 1". Option 2 (fine-tuning on Rioplatense audio) stays as a later idea.
