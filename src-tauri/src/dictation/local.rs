@@ -110,6 +110,16 @@ pub fn cli_args(model: &Path, wav: &Path, out_base: &Path, language: &str, promp
     a
 }
 
+/// The encoder window for `secs` of audio, in frames (50 per second): the
+/// audio plus about 4 s of margin, never under 384 (smaller windows cost
+/// accuracy). None past what a full 30 s window (1500) holds. whisper
+/// otherwise encodes 30 s whatever the length, which is most of the time a
+/// short dictation takes on the CPU.
+pub fn audio_ctx(secs: f32) -> Option<u32> {
+    let frames = (secs * 50.0).ceil() as u32 + 192;
+    (frames < 1500).then_some(frames.max(384))
+}
+
 /// Same run, JSON output with per-segment offsets (`<out_base>.json`).
 pub fn cli_args_timed(model: &Path, wav: &Path, out_base: &Path, language: &str, prompt: Option<&str>, threads: usize) -> Vec<String> {
     cli_args(model, wav, out_base, language, prompt, threads)
@@ -516,7 +526,12 @@ async fn run_cli(
     tokio::fs::write(&wav, super::dsp::wav_bytes(samples16k)).await?;
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
     let mut cmd = tokio::process::Command::new(cli_path(app));
-    cmd.args(make_args(&model, &wav, &out_base, threads))
+    let secs = samples16k.len() as f32 / super::dsp::RATE as f32;
+    cmd.args(make_args(&model, &wav, &out_base, threads));
+    if let Some(ac) = audio_ctx(secs) {
+        cmd.args(["-ac".to_string(), ac.to_string()]);
+    }
+    cmd
         .current_dir(bin_dir(app))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -527,7 +542,6 @@ async fn run_cli(
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let t0 = Instant::now();
-    let secs = samples16k.len() as f32 / super::dsp::RATE as f32;
     let run = cmd.output();
     let output = tokio::time::timeout(Duration::from_secs_f32(60.0 + secs * 3.0), run)
         .await
@@ -708,6 +722,17 @@ mod tests {
         assert!(model_spec("tiny").is_none());
         assert!(MODELS.iter().all(|m| m.asset.sha256.len() == 64 && m.asset.url.ends_with(m.file)));
         assert_eq!(BIN.sha256.len(), 64);
+    }
+
+    #[test]
+    fn a_short_dictation_is_encoded_in_a_window_its_size() {
+        // whisper encodes 30 s (1500 frames) whatever the length: a 1 s
+        // dictation paid the same as a 30 s one.
+        assert_eq!(audio_ctx(1.2), Some(384));
+        assert_eq!(audio_ctx(9.0), Some(642));
+        assert_eq!(audio_ctx(20.0), Some(1192));
+        assert_eq!(audio_ctx(26.5), None);
+        assert_eq!(audio_ctx(45.0), None);
     }
 
     #[test]
