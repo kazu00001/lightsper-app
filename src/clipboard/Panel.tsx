@@ -181,6 +181,9 @@ export function Panel() {
 
   useEffect(() => {
     if (filter === "all" && query === "" && defaultView.current) {
+      // The cached view shows at once: a filter or search load still in
+      // flight must not land on top of it.
+      reqId.current++;
       setView(defaultView.current);
       return;
     }
@@ -209,7 +212,10 @@ export function Panel() {
     hoverGate.current.reset();
     if (listRef.current) listRef.current.scrollTop = 0;
     setScrollTop(0);
-    if (defaultView.current) setView(defaultView.current);
+    if (defaultView.current) {
+      reqId.current++; // as in the filter/search effect: drop loads in flight
+      setView(defaultView.current);
+    }
   }, []);
 
   // Opened by the hotkey/tray: focus search, report the first painted frame.
@@ -318,6 +324,13 @@ export function Panel() {
     [reveal],
   );
 
+  /** New search text (typed, or cleared with Esc or ✕): the list starts over at its first row. */
+  const setSearch = useCallback((text: string) => {
+    setQuery(text);
+    setSelected(0);
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, []);
+
   const onHover = useCallback((i: number, x: number, y: number) => {
     if (hoverGate.current.accept(x, y)) setSelected(i);
   }, []);
@@ -399,7 +412,19 @@ export function Panel() {
       }
       case e.key === "Enter": {
         e.preventDefault();
-        if (sel) void act(e.shiftKey ? "copy" : "paste", sel);
+        const how: RowAction = e.shiftKey ? "copy" : "paste";
+        if (view && view.filter === filter && view.query === typed) {
+          if (sel) void act(how, sel);
+          break;
+        }
+        // Typed faster than the search runs: act on the first match of what
+        // is in the field, not on a row of the list still on screen.
+        listRows(filter, typed, 0, 1)
+          .then((res) => {
+            const first = res.items[0];
+            if (first) void act(how, first);
+          })
+          .catch((err: unknown) => flashError(errorText(err)));
         break;
       }
       case ctrl && e.key.toLowerCase() === "c" && noSelection: {
@@ -409,7 +434,8 @@ export function Panel() {
       }
       case ctrl && e.key.toLowerCase() === "p": {
         e.preventDefault();
-        if (sel) void act("pin", sel);
+        // A held key toggles once, not at the auto-repeat rate.
+        if (sel && !e.repeat) void act("pin", sel);
         break;
       }
       case rowShortcut(e, sel) !== null: {
@@ -419,7 +445,9 @@ export function Panel() {
       }
       case e.key === "Delete" && caretAtEnd && !ctrl: {
         e.preventDefault();
-        if (sel) void act("delete", sel);
+        // Only a fresh press confirms: a held Supr's auto-repeat would confirm
+        // the armed row, then arm and delete the next ones down the list.
+        if (sel && !e.repeat) void act("delete", sel);
         break;
       }
       case e.key === "Tab": {
@@ -432,7 +460,7 @@ export function Panel() {
       case e.key === "Escape": {
         e.preventDefault();
         if (armed) setArmed(null);
-        else if (typed) setQuery("");
+        else if (typed) setSearch("");
         else motion.leave(() => void clipboard.hidePanel());
         break;
       }
@@ -496,11 +524,7 @@ export function Panel() {
             spellCheck={false}
             placeholder={countAll > 0 ? `Buscar en ${countAll} ${countAll === 1 ? "elemento" : "elementos"}` : "Buscar"}
             aria-label="Buscar en el portapapeles"
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setSelected(0);
-              if (listRef.current) listRef.current.scrollTop = 0;
-            }}
+            onChange={(e) => setSearch(e.target.value)}
           />
           {typed && (
             <button
@@ -509,7 +533,7 @@ export function Panel() {
               aria-label="Borrar búsqueda"
               // Keep focus in the search field so typing can resume at once.
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => setQuery("")}
+              onClick={() => setSearch("")}
             >
               <IconClose />
             </button>
