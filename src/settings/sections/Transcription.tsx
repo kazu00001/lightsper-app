@@ -11,19 +11,13 @@ import { errorText, useSectionSave } from "../useSectionSave";
 
 type T = Settings["transcription"];
 
-const LOCAL_MODELS: { value: T["localModel"]; name: string; label: string; size: string; ram: string }[] = [
-  { value: "base", name: "Base", label: "Base — el más rápido", size: "unos 150 MB", ram: "unos 400 MB" },
-  { value: "small", name: "Small", label: "Small — equilibrado", size: "unos 490 MB", ram: "unos 850 MB" },
-  { value: "large-v3-turbo", name: "Large v3 Turbo", label: "Large v3 Turbo — el más preciso", size: "unos 575 MB", ram: "unos 1 GB" },
-];
+/** The one local model. */
+const LIGHTSPER_MODEL = { name: "Lightsper Model", size: "unos 575 MB", ram: "unos 1 GB" };
 
 /** Removing is instant on disk; the emptying bar lasts this long so it is seen. */
 const REMOVE_MS = 900;
 /** How long "Modelo quitado" stays before the field is back to normal. */
 const REMOVED_MS = 4000;
-
-/** Friendly model name for copy ("Large v3 Turbo", not "large-v3-turbo"). */
-const modelName = (id: string) => LOCAL_MODELS.find((m) => m.value === id)?.name ?? id;
 
 export function TranscriptionSection() {
   const sv = useSectionSave();
@@ -75,7 +69,7 @@ export function TranscriptionSection() {
             />
           </Field>
         ) : (
-          <LocalModel selected={t.localModel} onSelect={(localModel) => set({ localModel })} />
+          <LocalModel selected={t.localModel} />
         )}
       </Group>
 
@@ -139,7 +133,7 @@ export function TranscriptionSection() {
   );
 }
 
-function LocalModel({ selected, onSelect }: { selected: T["localModel"]; onSelect: (m: T["localModel"]) => void }) {
+function LocalModel({ selected }: { selected: T["localModel"] }) {
   const [st, setSt] = useState<LocalModelStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   // From the click until the download reports in: the key shows it is busy.
@@ -166,7 +160,7 @@ function LocalModel({ selected, onSelect }: { selected: T["localModel"]; onSelec
     if (!s.error) setError(null);
   });
 
-  const info = LOCAL_MODELS.find((m) => m.value === selected)!;
+  const info = LIGHTSPER_MODEL;
   const installedHere = !!st?.installed && st.model === selected;
   const install = () => {
     if (starting) return;
@@ -202,7 +196,10 @@ function LocalModel({ selected, onSelect }: { selected: T["localModel"]; onSelec
   return (
     <>
       <Field label="Modelo local" hint={`Se descarga una sola vez (${info.size}). Mientras dictás queda cargado y usa ${info.ram} de memoria; se libera solo al rato de no usarlo.`}>
-        <Select label="Modelo local" value={selected} width={280} onChange={onSelect} options={LOCAL_MODELS} />
+        <span className="model-name">
+          <strong>{info.name}</strong>
+          <span className="muted small">Basado en Whisper Large v3 Turbo, con la decodificación de Lightsper: prioriza tu idioma y usa tu diccionario.</span>
+        </span>
       </Field>
       <Field label="Estado del modelo" stacked={!!st?.installing || removing !== null}>
         {removing !== null ? (
@@ -234,22 +231,20 @@ function LocalModel({ selected, onSelect }: { selected: T["localModel"]; onSelec
               </span>
             )}
           <Button variant="primary" icon={<Download size={16} />} loading={starting} onClick={install}>
-            {st?.installed ? `Instalar ${info.name}` : "Instalar modelo"}
+            Instalar {info.name}
           </Button>
           </>
         )}
       </Field>
-      {st?.installed && !installedHere && !st.installing && (
-        <Notice tone="info">
-          Tenés instalado el modelo «{modelName(st.model)}». Instalá «{info.name}» para usarlo, o volvé a elegir «{modelName(st.model)}».
-        </Notice>
+      {st?.legacy && !installedHere && !st.installing && (
+        <Notice tone="info">Estás dictando con un modelo anterior. Instalá {info.name} para transcribir mejor; el anterior se borra solo.</Notice>
       )}
       {err && (
         <Notice tone="error" action={!st?.installing && <Button size="s" loading={starting} onClick={install}>Reintentar</Button>}>
           {err}
         </Notice>
       )}
-      {!st?.installed && !st?.installing && !err && removing === null && removed === null && (
+      {!st?.installed && !st?.legacy && !st?.installing && !err && removing === null && removed === null && (
         <Notice tone="warn">Sin un modelo instalado, el dictado local no puede transcribir.</Notice>
       )}
     </>

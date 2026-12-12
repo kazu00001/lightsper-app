@@ -96,11 +96,7 @@ pub fn warm(app: &AppHandle) {
 /// The port of a server that has the selected model loaded, starting it if
 /// needed. None when it cannot be had: the caller uses the CLI instead.
 async fn ensure(app: &AppHandle) -> Option<u16> {
-    let id = crate::settings::get(app).transcription.local_model;
-    if !super::local::is_installed(app, &id) {
-        return None;
-    }
-    let model = super::local::model_path(app, &id)?;
+    let model = super::local::usable_model(app)?;
     let exe = super::local::server_path(app);
     if !exe.exists() {
         return None;
@@ -144,7 +140,7 @@ async fn ensure(app: &AppHandle) -> Option<u16> {
         };
         #[cfg(windows)]
         job::adopt(&child);
-        log::info!("whisper-server: loading '{id}'");
+        log::info!("whisper-server: loading {}", model.file_name().and_then(|n| n.to_str()).unwrap_or("?"));
         *g = Some(Running { child, port, model, ready: false });
     }
     // Wait for the model while holding the lock: a second caller waits for

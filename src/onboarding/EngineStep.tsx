@@ -5,7 +5,7 @@ import { Check, Cloud, Cpu, Download } from "lucide-react";
 import { useEffect, useState } from "react";
 import { dictation } from "../shared/api";
 import type { LocalModelStatus, Settings } from "../shared/types";
-import { Button, Select } from "../shared/ui";
+import { Button } from "../shared/ui";
 import { ProgressBar, useEvent } from "../settings/parts";
 import type { Strings } from "./i18n";
 
@@ -31,8 +31,8 @@ export function EngineChoice({ t, engine, onEngine }: { t: Strings; engine: Engi
   );
 }
 
-/** Model picker and download. Reports "installed or downloading" upward. */
-export function LocalSetup({ t, model, onModel, onReady }: { t: Strings; model: LocalId; onModel: (m: LocalId) => void; onReady: (ready: boolean) => void }) {
+/** Lightsper Model and its download. Reports "installed or downloading" upward. */
+export function LocalSetup({ t, model, onReady }: { t: Strings; model: LocalId; onReady: (ready: boolean) => void }) {
   const [st, setSt] = useState<LocalModelStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   // From the click until the download reports in: the key shows it is busy.
@@ -67,11 +67,13 @@ export function LocalSetup({ t, model, onModel, onReady }: { t: Strings; model: 
       setError(t.localError);
     });
   };
-  const info = t.localModels.find((m) => m.value === model) ?? t.localModels[0];
 
   return (
     <div className="ob-key">
-      <Select label={t.localModel} value={model} width={320} disabled={installing} onChange={onModel} options={t.localModels} />
+      <span className="model-name">
+        <strong>{t.localModelName}</strong>
+        <span className="muted small">{t.localModelHint}</span>
+      </span>
       {installing ? (
         <div className="ob-local-progress">
           <span className="muted">
@@ -86,7 +88,7 @@ export function LocalSetup({ t, model, onModel, onReady }: { t: Strings; model: 
         </span>
       ) : (
         <Button variant="primary" icon={<Download size={16} />} loading={starting} onClick={install}>
-          {t.localInstall(info.size)}
+          {t.localInstall(t.localModelName, t.localSize)}
         </Button>
       )}
       {error && !installing && <span className="field-error">{error}</span>}

@@ -241,7 +241,7 @@ function StepView({
             </div>
           ) : local ? (
             <>
-              <LocalSetup t={t} model={settings.transcription.localModel} onModel={(localModel) => save({ transcription: { localModel } })} onReady={groq.onLocalReady} />
+              <LocalSetup t={t} model={settings.transcription.localModel} onReady={groq.onLocalReady} />
               <Button size="s" variant="ghost" className="ob-skip" onClick={() => groq.setSkipped(true)}>
                 {t.skip}
               </Button>

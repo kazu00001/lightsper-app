@@ -37,26 +37,13 @@ pub const BIN: Asset = Asset {
     size: 9_168_428,
 };
 
-pub const MODELS: [ModelSpec; 3] = [
-    ModelSpec {
-        id: "base",
-        file: "ggml-base.bin",
-        asset: Asset {
-            url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin",
-            sha256: "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
-            size: 147_951_465,
-        },
-    },
-    ModelSpec {
-        id: "small",
-        file: "ggml-small.bin",
-        asset: Asset {
-            url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
-            sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
-            size: 487_601_967,
-        },
-    },
-    // Quantized turbo: ~1/3 of the full download with near-identical accuracy.
+/// "Lightsper Model": the one local model. Large v3 Turbo, quantized (about
+/// a third of the full download, near-identical accuracy), run with
+/// Lightsper's own decoding: the chosen language framed first, a retry when
+/// it answers in another one, the audio window sized to the dictation and
+/// the personal dictionary as context. The id stays the model's own name
+/// so existing installs keep their file.
+pub const MODELS: [ModelSpec; 1] = [
     ModelSpec {
         id: "large-v3-turbo",
         file: "ggml-large-v3-turbo-q5_0.bin",
@@ -70,6 +57,35 @@ pub const MODELS: [ModelSpec; 3] = [
 
 pub fn model_spec(id: &str) -> Option<&'static ModelSpec> {
     MODELS.iter().find(|m| m.id == id)
+}
+
+/// Models the app offered before Lightsper Model, best first. One already on
+/// disk keeps dictating until Lightsper Model is installed, then it is
+/// deleted (it can always be downloaded again).
+const LEGACY_FILES: [&str; 2] = ["ggml-small.bin", "ggml-base.bin"];
+
+/// The model file a transcription should load, and whether it is one of the
+/// older models: Lightsper Model when complete (`own_size` bytes), else
+/// the best older model left on disk.
+fn usable_model_in(models: &Path, own_size: u64) -> Option<(PathBuf, bool)> {
+    let own = models.join(MODELS[0].file);
+    if std::fs::metadata(&own).map(|m| m.len() == own_size).unwrap_or(false) {
+        return Some((own, false));
+    }
+    LEGACY_FILES
+        .iter()
+        .map(|f| models.join(f))
+        .find(|p| std::fs::metadata(p).map(|m| m.len() > 0).unwrap_or(false))
+        .map(|p| (p, true))
+}
+
+/// Delete the older models; what is already gone is fine.
+fn remove_legacy_in(models: &Path) {
+    for f in LEGACY_FILES {
+        if let Err(e) = remove_model_in(models, f) {
+            log::warn!("could not delete the older model {f}: {e}");
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -202,6 +218,15 @@ pub fn is_installed(app: &AppHandle, id: &str) -> bool {
     cli_path(app).exists() && model_ready(app, id)
 }
 
+/// The model file transcriptions load: Lightsper Model, or an older one
+/// still on disk until it is installed. None when nothing can transcribe.
+pub fn usable_model(app: &AppHandle) -> Option<PathBuf> {
+    if !cli_path(app).exists() {
+        return None;
+    }
+    usable_model_in(&models_dir(app), MODELS[0].asset.size).map(|(p, _)| p)
+}
+
 static INSTALLING: AtomicBool = AtomicBool::new(false);
 static LAST: parking_lot::Mutex<(Option<String>, Option<f64>, Option<String>)> = parking_lot::Mutex::new((None, None, None));
 
@@ -209,6 +234,8 @@ static LAST: parking_lot::Mutex<(Option<String>, Option<f64>, Option<String>)> =
 #[serde(rename_all = "camelCase")]
 pub struct LocalModelStatus {
     pub installed: bool,
+    /// Lightsper Model is not in, but an older model still dictates.
+    pub legacy: bool,
     pub model: String,
     pub size_bytes: u64,
     pub installing: bool,
@@ -234,8 +261,13 @@ pub fn status_for(app: &AppHandle, wanted: Option<&str>) -> LocalModelStatus {
             .unwrap_or_else(|| crate::settings::get(app).transcription.local_model)
     };
     let size_bytes = model_spec(&model).map(|m| m.asset.size).unwrap_or(0);
+    let installed = is_installed(app, &model);
+    let legacy = !installed
+        && cli_path(app).exists()
+        && usable_model_in(&models_dir(app), MODELS[0].asset.size).is_some_and(|(_, old)| old);
     LocalModelStatus {
-        installed: is_installed(app, &model),
+        installed,
+        legacy,
         model,
         size_bytes,
         installing,
@@ -352,6 +384,9 @@ pub async fn install(app: &AppHandle, id: &str) -> AppResult<bool> {
     match &res {
         Ok(()) => {
             LAST.lock().2 = None;
+            // The server may hold an older model; it starts again with this one.
+            super::resident::stop().await;
+            remove_legacy_in(&models_dir(app));
             if crate::settings::get(app).transcription.local_model != id {
                 let id = id.to_string();
                 let _ = crate::settings::mutate(app, |s| s.transcription.local_model = id);
@@ -390,6 +425,7 @@ pub fn remove(app: &AppHandle) -> AppResult<bool> {
     if let Some(spec) = model_spec(&id) {
         remove_model_in(&models_dir(app), spec.file)?;
     }
+    remove_legacy_in(&models_dir(app));
     *LAST.lock() = (None, None, None);
     super::resident::stop_soon();
     emit(app);
@@ -426,13 +462,13 @@ fn percent(progress: f64) -> u32 {
 }
 
 /// Ok when the model can transcribe now; otherwise the error to show.
-pub fn ensure_ready(app: &AppHandle, id: &str) -> AppResult<()> {
+pub fn ensure_ready(app: &AppHandle, _id: &str) -> AppResult<()> {
     // The download state is read before the disk is checked, so a download
     // that ends between the two answers "ready" (or "downloading" once
     // more), not "missing".
     let installing = INSTALLING.load(Ordering::SeqCst);
     let progress = LAST.lock().1;
-    gate(is_installed(app, id), installing, progress)
+    gate(usable_model(app).is_some(), installing, progress)
 }
 
 /// Toast text when a download ends well.
@@ -493,8 +529,7 @@ pub fn prewarm_model(app: &AppHandle) {
         }
         *last = Some(now);
     }
-    let id = crate::settings::get(app).transcription.local_model;
-    let Some(path) = model_path(app, &id).filter(|p| p.exists()) else { return };
+    let Some(path) = usable_model(app) else { return };
     let _ = std::thread::Builder::new().name("ct-whisper-warm".into()).spawn(move || {
         use std::io::Read;
         let t0 = Instant::now();
@@ -520,11 +555,9 @@ async fn run_cli(
     make_args: impl FnOnce(&Path, &Path, &Path, usize) -> Vec<String>,
     ext: &str,
 ) -> AppResult<String> {
-    let id = crate::settings::get(app).transcription.local_model;
-    if !is_installed(app, &id) {
+    let Some(model) = usable_model(app) else {
         return Err(missing());
-    }
-    let model = model_path(app, &id).expect("known model");
+    };
     let tmp = crate::paths::temp_dir(app);
     let stem = format!("whisper-{}", uuid::Uuid::new_v4());
     let wav = tmp.join(format!("{stem}.wav"));
@@ -553,7 +586,7 @@ async fn run_cli(
     let run = cmd.output();
     let output = tokio::time::timeout(Duration::from_secs_f32(60.0 + secs * 3.0), run)
         .await
-        .map_err(|_| AppError::new("timeout", "El motor local tardó demasiado. Probá un modelo más chico."))?
+        .map_err(|_| AppError::new("timeout", "El motor local tardó demasiado. Probá con un audio más corto."))?
         .map_err(|e| AppError::new("local_failed", "No se pudo iniciar el motor local. Reinstalalo en Configuración.").with_detail(e.to_string()));
     let _ = tokio::fs::remove_file(&wav).await;
     let output = output?;
@@ -722,6 +755,45 @@ mod tests {
         assert!(failed_toast(longest).chars().count() <= 90, "{}", failed_toast(longest));
     }
 
+    fn scratch_models(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ct-local-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_model_from_before_keeps_dictating_until_lightsper_model_is_in() {
+        let models = scratch_models("legacy");
+        assert_eq!(usable_model_in(&models, 3), None);
+        std::fs::write(models.join("ggml-base.bin"), b"b").unwrap();
+        assert_eq!(usable_model_in(&models, 3), Some((models.join("ggml-base.bin"), true)));
+        // Small was the better of the two older models.
+        std::fs::write(models.join("ggml-small.bin"), b"s").unwrap();
+        assert_eq!(usable_model_in(&models, 3), Some((models.join("ggml-small.bin"), true)));
+        // A half-downloaded Lightsper Model is not used yet.
+        let own = models.join(MODELS[0].file);
+        std::fs::write(&own, b"ab").unwrap();
+        assert_eq!(usable_model_in(&models, 3), Some((models.join("ggml-small.bin"), true)));
+        std::fs::write(&own, b"abc").unwrap();
+        assert_eq!(usable_model_in(&models, 3), Some((own, false)));
+        std::fs::remove_dir_all(&models).unwrap();
+    }
+
+    #[test]
+    fn older_models_go_once_lightsper_model_is_in() {
+        let models = scratch_models("cleanup");
+        std::fs::write(models.join("ggml-base.bin"), b"b").unwrap();
+        std::fs::write(models.join("ggml-small.bin"), b"s").unwrap();
+        std::fs::write(models.join(MODELS[0].file), b"abc").unwrap();
+        remove_legacy_in(&models);
+        assert!(!models.join("ggml-base.bin").exists());
+        assert!(!models.join("ggml-small.bin").exists());
+        assert!(models.join(MODELS[0].file).exists());
+        remove_legacy_in(&models); // nothing left to remove is fine
+        std::fs::remove_dir_all(&models).unwrap();
+    }
+
     #[test]
     fn removing_a_model_keeps_the_engine_and_other_models() {
         let dir = std::env::temp_dir().join(format!("ct-local-rm-{}", std::process::id()));
@@ -741,9 +813,11 @@ mod tests {
     }
 
     #[test]
-    fn known_models() {
-        assert_eq!(model_spec("small").unwrap().file, "ggml-small.bin");
+    fn lightsper_model_is_the_only_local_model() {
+        assert_eq!(MODELS.len(), 1);
         assert_eq!(model_spec("large-v3-turbo").unwrap().file, "ggml-large-v3-turbo-q5_0.bin");
+        assert!(model_spec("small").is_none());
+        assert!(model_spec("base").is_none());
         assert!(model_spec("tiny").is_none());
         assert!(MODELS.iter().all(|m| m.asset.sha256.len() == 64 && m.asset.url.ends_with(m.file)));
         assert_eq!(BIN.sha256.len(), 64);

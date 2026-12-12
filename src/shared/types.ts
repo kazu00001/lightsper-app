@@ -22,7 +22,8 @@ export interface Settings {
     autoPaste: boolean;
     streamChunks: boolean;
     trimSilence: boolean;
-    localModel: "base" | "small" | "large-v3-turbo";
+    /** Lightsper Model (Large v3 Turbo); the only local model. */
+    localModel: "large-v3-turbo";
     /** Optional: hold the hotkey to talk, release to transcribe. */
     holdToTalk: boolean;
     /** Optional: spoken formatting commands. */
@@ -249,6 +250,8 @@ export interface PendingAudio {
 
 export interface LocalModelStatus {
   installed: boolean;
+  /** Lightsper Model is not in, but an older model still dictates. */
+  legacy: boolean;
   model: string;
   sizeBytes: number;
   installing: boolean;
