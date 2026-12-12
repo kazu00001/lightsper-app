@@ -2586,7 +2586,8 @@ body {
 .settings .stage::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 38px; border-top: 1px solid var(--hair); background: color-mix(in srgb, var(--ink) 2%, transparent); pointer-events: none; }
 .settings .replay {
   position: absolute; right: 6px; bottom: 6px; z-index: 3; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px 0 7px;
-  border: 0; border-radius: 7px; background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink-2); font: inherit; font-size: 11.5px; cursor: pointer;
+  /* Small text over a moving demo: brighter than --ink-2 to stay readable (4.5:1). */
+  border: 0; border-radius: 7px; background: color-mix(in srgb, var(--ink) 6%, transparent); color: color-mix(in srgb, var(--ink) 88%, transparent); font: inherit; font-size: 11.5px; cursor: pointer;
   backdrop-filter: blur(10px); transition: background .16s, color .16s, transform .12s var(--snap);
 }
 .settings .replay:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
@@ -3499,14 +3500,15 @@ body {
   right: 12px;
   padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
-  color: var(--text-2);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  /* Small text: brighter than --text-2 to stay readable (4.5:1). */
+  color: color-mix(in srgb, var(--text) 88%, transparent);
   font-size: var(--fs-xs);
   font-weight: 500;
 }
 .cv-tool__state[data-on] {
-  background: rgba(84, 224, 208, 0.14);
-  color: #54e0d0;
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 .cv-panel {
   animation: cv-in 0.22s var(--snap);
