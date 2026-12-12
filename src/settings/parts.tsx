@@ -9,7 +9,7 @@ import { orTell } from "../shared/tell";
 import { on } from "../shared/rpc";
 import type { AppStatus, AudioDevice, MediaItem } from "../shared/types";
 import { Button, IconButton, SaveIndicator, Select, Slider, Spinner, TextField, formatDuration, formatWhen } from "../shared/ui";
-import { hexToHsv, hsToWheel, hsvToHex, normalizeHex, wheelToHs } from "./color";
+import { hexToHsv, hsvToHex, normalizeHex } from "./color";
 import { SECTIONS, type SectionId } from "./sections";
 import { errorText, type SectionSave } from "./useSectionSave";
 
@@ -284,7 +284,6 @@ export function ColorField({
   onPreview,
   onCommit,
   resetLabel = "Volver al original",
-  picker = "pad",
 }: {
   /** null = original color. */
   value: string | null;
@@ -293,9 +292,6 @@ export function ColorField({
   onPreview?: (hex: string) => void;
   onCommit: (hex: string | null) => void;
   resetLabel?: string;
-  /** "wheel": hue around, white in the centre (a border colour); "pad":
-   *  intensity and brightness square plus a hue slider. */
-  picker?: "pad" | "wheel";
 }) {
   const shown = value ?? original;
   const [hsv, setHsv] = useState(() => hexToHsv(shown));
@@ -347,55 +343,8 @@ export function ColorField({
     onCommit(hex);
   };
 
-  const wheel = useRef<HTMLDivElement>(null);
-  const fromWheel = (e: { clientX: number; clientY: number }) => {
-    const r = wheel.current?.getBoundingClientRect();
-    if (!r || !r.width) return;
-    const { h, s: sat } = wheelToHs(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2), r.width / 2);
-    fromHsv(h, sat, 1);
-  };
-  const wheelKey = (e: React.KeyboardEvent) => {
-    const { h, s: sat } = latest.current;
-    const turn = e.shiftKey ? 15 : 5;
-    const moves: Record<string, [number, number]> = { ArrowLeft: [-turn, 0], ArrowRight: [turn, 0], ArrowUp: [0, 0.05], ArrowDown: [0, -0.05] };
-    const m = moves[e.key];
-    if (!m) return;
-    e.preventDefault();
-    const nh = (Math.round(h) + m[0] + 360) % 360;
-    const ns = Math.round(Math.min(1, Math.max(0, sat + m[1])) * 100) / 100;
-    onCommit(fromHsv(nh, ns, 1));
-  };
-  const knob = hsToWheel(hsv.h, hsv.s, 50);
-
   return (
     <div className="color-field">
-      {picker === "wheel" ? (
-        <div className="color-field__pick color-field__pick--wheel">
-          <div
-            ref={wheel}
-            className="color-wheel"
-            role="slider"
-            tabIndex={0}
-            aria-label="Color del borde"
-            aria-valuetext={hsv.s < 0.02 ? "Blanco" : `Tono ${Math.round(hsv.h)}°, intensidad ${Math.round(hsv.s * 100)} %`}
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              fromWheel(e);
-            }}
-            onPointerMove={(e) => e.buttons & 1 && fromWheel(e)}
-            onPointerUp={commitLatest}
-            onKeyDown={wheelKey}
-          >
-            <span className="color-wheel__frame" style={{ borderColor: hsvToHex(hsv.h, hsv.s, hsv.v) }} aria-hidden />
-            <span
-              className="color-wheel__knob"
-              style={{ left: `${50 + knob.x}%`, top: `${50 + knob.y}%`, background: hsvToHex(hsv.h, hsv.s, hsv.v) }}
-              aria-hidden
-            />
-          </div>
-          <span className="color-field__caption color-wheel__hint">Arrastrá hacia el borde para más color; al centro, blanco.</span>
-        </div>
-      ) : (
       <div className="color-field__pick">
         <div
           ref={pad}
@@ -426,7 +375,6 @@ export function ColorField({
           />
         </span>
       </div>
-      )}
       <div className="color-field__side">
         <span className="color-field__caption">Colores rápidos</span>
         <div className="color-field__swatches" role="radiogroup" aria-label="Colores rápidos">
