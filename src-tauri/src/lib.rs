@@ -88,6 +88,7 @@ fn setup(app: &AppHandle) {
     // Before anything opens a file: the folders may still have their old name.
     paths::init(app);
     logbuf::attach_file(&paths::logs_dir(app));
+    dir_rename::flush_log();
     log::info!("Lightsper {} starting", app.package_info().version);
 
     let s = settings::init(app);
