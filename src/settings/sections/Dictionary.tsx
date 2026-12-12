@@ -1,5 +1,5 @@
 import { ArrowRight, BookA, Pencil, Plus, Search, Sparkles, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { dictation } from "../../shared/api";
 import type { DictRule, LearnSuggestions } from "../../shared/types";
 import { Button, Group, IconButton, TextField, Toggle } from "../../shared/ui";
@@ -8,6 +8,18 @@ import { findDuplicate } from "../dictRules";
 import { focusByData } from "../focus";
 import { fold } from "../sections";
 import { errorText, useSectionSave } from "../useSectionSave";
+
+/** A rule as its row's keys name it: the same name on every key, whatever its state. */
+const ruleName = (r: DictRule) => (r.from === r.to ? `«${r.to}»` : `«${r.from} → ${r.to}»`);
+
+// A suggestion is a fix you repeat or a word you keep saying.
+const fixKey = (from: string, to: string) => `c:${from}:${to}`;
+const wordKey = (word: string) => `w:${word}`;
+
+/** The rest of a list, nearest first: the items after `i`, then the ones before it. */
+function around<T>(items: T[], i: number): T[] {
+  return [...items.slice(i + 1), ...items.slice(0, Math.max(i, 0)).reverse()];
+}
 
 export function DictionarySection() {
   const sv = useSectionSave();
@@ -19,19 +31,29 @@ export function DictionarySection() {
   const [addError, setAddError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
-  // Leaving the editor puts focus back on the row's edit key, not on the page.
+  // Focus never falls to the page. When the focused key leaves (the editor
+  // closes, a rule is deleted, a suggestion is settled), focus goes to the
+  // row that takes its place, or to the add field when no row is left. Set
+  // right before the change, it runs after that render, and only when focus
+  // fell to the page: a slow save never pulls focus back from where you went.
   const listRef = useRef<HTMLDivElement>(null);
-  const refocus = useRef<string | null>(null);
+  const learnRef = useRef<HTMLDivElement>(null);
+  const refocus = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const move = refocus.current;
+    if (!move) return;
+    refocus.current = null;
+    const at = document.activeElement;
+    if (!at || at === document.body || !at.isConnected) move();
+  });
+  /** After the next render, focus the first of `order` still under `root` as `data-<key>`, else the add field. */
+  const refocusFirst = (root: RefObject<HTMLElement | null>, key: string, order: string[]) => {
+    refocus.current = () => order.some((v) => focusByData(root.current, key, v)) || document.getElementById("dict-from")?.focus();
+  };
   const closeEditor = (id: string) => {
-    refocus.current = id;
+    refocusFirst(listRef, "edit", [id]);
     setEditing(null);
   };
-  useEffect(() => {
-    const id = refocus.current;
-    if (editing !== null || id === null) return;
-    refocus.current = null;
-    focusByData(listRef.current, "edit", id);
-  }, [editing]);
 
   const load = useCallback(() => {
     dictation
@@ -57,14 +79,36 @@ export function DictionarySection() {
         words: l.words.filter((w) => !(to === "" && w.word === from) && w.word.toLowerCase() !== to.toLowerCase()),
       },
     );
-  const accept = async (from: string, to: string) => {
-    const rule = await sv.track(dictation.dictAdd(from, to));
-    if (!rule) return;
-    setRules((rs) => [rule, ...(rs ?? [])]);
+  // A settled suggestion leaves the list: focus goes to the next one.
+  const settle = (key: string, from: string, to: string) => {
+    const keys = learned ? [...learned.corrections.map((c) => fixKey(c.from, c.to)), ...learned.words.map((w) => wordKey(w.word))] : [];
+    refocusFirst(learnRef, "suggest", around(keys, keys.indexOf(key)));
     forget(from, to);
   };
-  const ignore = async (from: string, to = "") => {
-    forget(from, to);
+  // One rule per detected word, as in the form: a word that already has a
+  // rule gets no second one, and neither does a click while it is saving.
+  // State, not a ref: the word clears in the same render that lists its
+  // rule, so no click lands in between.
+  const [accepting, setAccepting] = useState<string[]>([]);
+  const accept = async (key: string, from: string, to: string) => {
+    if (findDuplicate(rules ?? [], from)) {
+      settle(key, from, to);
+      return;
+    }
+    const word = fold(from);
+    if (accepting.includes(word)) return;
+    setAccepting((a) => [...a, word]);
+    try {
+      const rule = await sv.track(dictation.dictAdd(from, to));
+      if (!rule) return;
+      setRules((rs) => [rule, ...(rs ?? [])]);
+      settle(key, from, to);
+    } finally {
+      setAccepting((a) => a.filter((w) => w !== word));
+    }
+  };
+  const ignore = async (key: string, from: string, to = "") => {
+    settle(key, from, to);
     await sv.track(dictation.learnDismiss(from, to));
   };
   const suggested = learned ? learned.corrections.length + learned.words.length : 0;
@@ -113,6 +157,8 @@ export function DictionarySection() {
 
   const remove = async (id: string) => {
     const prev = rules;
+    const ids = (shown ?? []).map((r) => r.id);
+    refocusFirst(listRef, "edit", around(ids, ids.indexOf(id)));
     setRules((rs) => rs?.filter((r) => r.id !== id) ?? null);
     const ok = await sv.track(dictation.dictDelete(id));
     if (!ok) setRules(prev);
@@ -138,43 +184,53 @@ export function DictionarySection() {
             Agregar
           </Button>
         </form>
-        {addError && <p className="field-error group-pad-b">{addError}</p>}
+        {addError && (
+          <p className="field-error group-pad-b" role="alert">
+            {addError}
+          </p>
+        )}
       </Group>
 
       {learned && suggested > 0 && (
         <Group title="Sugerencias">
           <p className="dict-learn__intro">Salen de tus transcripciones. No se agrega nada sin que lo aceptes.</p>
-          <div className="list">
-            {learned.corrections.map((c) => (
-              <div key={`c:${c.from}:${c.to}`} className="list-row dict-row dict-learn">
-                <Sparkles size={15} className="dict-learn__mark" aria-hidden />
-                <span className="dict-row__from">{c.from}</span>
-                <ArrowRight size={14} className="dict-arrow" aria-hidden />
-                <span className="dict-row__to">{c.to}</span>
-                <small className="dict-learn__why">La corregiste {c.seen} veces</small>
-                <span className="grow" />
-                <Button size="s" aria-label={`Agregar «${c.from} → ${c.to}»`} onClick={() => void accept(c.from, c.to)}>
-                  Agregar
-                </Button>
-                <IconButton size="s" label={`Ignorar «${c.from} → ${c.to}»`} onClick={() => void ignore(c.from, c.to)}>
-                  <X size={16} />
-                </IconButton>
-              </div>
-            ))}
-            {learned.words.map((w) => (
-              <div key={`w:${w.word}`} className="list-row dict-row dict-learn">
-                <Sparkles size={15} className="dict-learn__mark" aria-hidden />
-                <span className="dict-row__to">{w.word}</span>
-                <small className="dict-learn__why">La dijiste {w.seen} veces</small>
-                <span className="grow" />
-                <Button size="s" aria-label={`Agregar «${w.word}»`} onClick={() => void accept(w.word, w.word)}>
-                  Agregar
-                </Button>
-                <IconButton size="s" label={`Ignorar «${w.word}»`} onClick={() => void ignore(w.word)}>
-                  <X size={16} />
-                </IconButton>
-              </div>
-            ))}
+          <div className="list" ref={learnRef}>
+            {learned.corrections.map((c) => {
+              const key = fixKey(c.from, c.to);
+              return (
+                <div key={key} className="list-row dict-row dict-learn">
+                  <Sparkles size={15} className="dict-learn__mark" aria-hidden />
+                  <span className="dict-row__from">{c.from}</span>
+                  <ArrowRight size={14} className="dict-arrow" aria-hidden />
+                  <span className="dict-row__to">{c.to}</span>
+                  <small className="dict-learn__why">La corregiste {c.seen} veces</small>
+                  <span className="grow" />
+                  <Button size="s" data-suggest={key} aria-label={`Agregar «${c.from} → ${c.to}»`} onClick={() => void accept(key, c.from, c.to)}>
+                    Agregar
+                  </Button>
+                  <IconButton size="s" label={`Ignorar «${c.from} → ${c.to}»`} onClick={() => void ignore(key, c.from, c.to)}>
+                    <X size={16} />
+                  </IconButton>
+                </div>
+              );
+            })}
+            {learned.words.map((w) => {
+              const key = wordKey(w.word);
+              return (
+                <div key={key} className="list-row dict-row dict-learn">
+                  <Sparkles size={15} className="dict-learn__mark" aria-hidden />
+                  <span className="dict-row__to">{w.word}</span>
+                  <small className="dict-learn__why">La dijiste {w.seen} veces</small>
+                  <span className="grow" />
+                  <Button size="s" data-suggest={key} aria-label={`Agregar «${w.word}»`} onClick={() => void accept(key, w.word, w.word)}>
+                    Agregar
+                  </Button>
+                  <IconButton size="s" label={`Ignorar «${w.word}»`} onClick={() => void ignore(key, w.word)}>
+                    <X size={16} />
+                  </IconButton>
+                </div>
+              );
+            })}
           </div>
         </Group>
       )}
@@ -216,7 +272,7 @@ export function DictionarySection() {
                 />
               ) : (
                 <div key={r.id} className={`list-row dict-row ${r.enabled ? "" : "is-off"}`}>
-                  <Toggle label={r.enabled ? "Desactivar regla" : "Activar regla"} checked={r.enabled} onChange={(enabled) => void updateRule({ ...r, enabled })} />
+                  <Toggle label={`Regla ${ruleName(r)}`} checked={r.enabled} onChange={(enabled) => void updateRule({ ...r, enabled })} />
                   {r.from === r.to ? (
                     <span className="dict-row__to dict-row__to--alone">{r.to}</span>
                   ) : (
@@ -227,10 +283,10 @@ export function DictionarySection() {
                     </>
                   )}
                   <span className="grow" />
-                  <IconButton size="s" label="Editar regla" data-edit={r.id} onClick={() => setEditing(r.id)}>
+                  <IconButton size="s" label={`Editar ${ruleName(r)}`} data-edit={r.id} onClick={() => setEditing(r.id)}>
                     <Pencil size={16} />
                   </IconButton>
-                  <ConfirmIconButton label="Borrar regla" confirmLabel="Confirmar: borrar regla" onConfirm={() => void remove(r.id)}>
+                  <ConfirmIconButton label={`Borrar ${ruleName(r)}`} confirmLabel={`Confirmar: borrar ${ruleName(r)}`} onConfirm={() => void remove(r.id)}>
                     <Trash2 size={16} />
                   </ConfirmIconButton>
                 </div>
