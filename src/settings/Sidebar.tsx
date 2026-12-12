@@ -30,7 +30,7 @@ import {
 import { forwardRef, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import type { UpdateState } from "../shared/types";
-import { markerMove } from "./marker";
+import { markerMove, markerSlideFrames } from "./marker";
 import { sameTip, type Tip } from "./tip";
 import { LIST_GROUPS, SECTIONS, searchSections, type SectionId } from "./sections";
 
@@ -94,7 +94,7 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ 
     if (!prev || prev.active === active || reducedMotion()) return;
     const move = markerMove(prev.top, to, btn.offsetHeight);
     if (move === "slide" && prev.top !== null) {
-      marker.animate([{ transform: `translateY(${prev.top}px)` }, { transform: `translateY(${to}px)` }], { duration: 190, easing: EASE_OUT });
+      marker.animate(markerSlideFrames(prev.top, to, btn.offsetHeight), { duration: 220, easing: EASE_OUT });
     } else if (move === "fade" || move === "appear") {
       marker.animate([{ opacity: 0, transform: `translateY(${to}px) scale(0.97)` }, { opacity: 1, transform: `translateY(${to}px)` }], {
         duration: 170,

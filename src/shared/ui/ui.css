@@ -640,8 +640,8 @@
   box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 70%, transparent), 0 -4px 14px color-mix(in srgb, var(--accent) 22%, transparent);
   pointer-events: none;
   transition:
-    transform 0.44s var(--spring),
-    width 0.44s var(--spring);
+    transform var(--dur-slow) var(--spring),
+    width var(--dur-slow) var(--spring);
 }
 
 .ct-slider {
