@@ -25,12 +25,29 @@ pub enum Move {
     BothExist,
     /// The old folder could not be moved; it stays in use.
     Kept(String),
+    /// Not a plain folder (a link, a file): never moved, never retried.
+    Skipped(String),
+}
+
+/// Notes from the move: it runs before the log file is open, so they are
+/// written once it is (`flush_log`).
+static NOTES: parking_lot::Mutex<Vec<(log::Level, String)>> = parking_lot::Mutex::new(Vec::new());
+
+fn note(level: log::Level, msg: String) {
+    NOTES.lock().push((level, msg));
+}
+
+/// Log what the move did, now that the log file is open.
+pub fn flush_log() {
+    for (level, msg) in NOTES.lock().drain(..) {
+        log::log!(level, "{msg}");
+    }
 }
 
 pub fn move_dir(old: &Path, new: &Path) -> Move {
     let Ok(meta) = std::fs::symlink_metadata(old) else { return Move::NothingOld };
     if !meta.is_dir() || meta.file_type().is_symlink() {
-        return Move::Kept("not a plain folder".into());
+        return Move::Skipped("not a plain folder".into());
     }
     if new.exists() {
         let empty = std::fs::read_dir(new).map(|mut d| d.next().is_none()).unwrap_or(false);
@@ -67,8 +84,15 @@ fn merge_into(old: &Path, new: &Path) -> Move {
     for e in entries.flatten() {
         let target = new.join(e.file_name());
         if target.exists() {
+            let both_folders = e.file_type().map(|t| t.is_dir()).unwrap_or(false) && target.is_dir();
             if e.file_name() == WEBVIEW_CACHE {
                 let _ = std::fs::remove_dir_all(e.path());
+            } else if both_folders {
+                match merge_into(&e.path(), &target) {
+                    Move::Moved | Move::NothingOld => {}
+                    Move::BothExist => clash = true,
+                    Move::Kept(x) | Move::Skipped(x) => err = Some(x),
+                }
             } else {
                 clash = true;
             }
@@ -100,11 +124,21 @@ pub fn rebase(s: &str, moves: &[(PathBuf, PathBuf)]) -> Option<String> {
     None
 }
 
+/// `rebase`, unless the file is still in the old folder and not in the new
+/// one (a clash or a file in use kept it there).
+pub fn rebase_existing(s: &str, moves: &[(PathBuf, PathBuf)]) -> Option<String> {
+    let n = rebase(s, moves)?;
+    if Path::new(s).exists() && !Path::new(&n).exists() {
+        return None;
+    }
+    Some(n)
+}
+
 /// Rebase every string in a JSON value; how many changed.
 pub fn rebase_json(v: &mut serde_json::Value, moves: &[(PathBuf, PathBuf)]) -> usize {
     use serde_json::Value;
     match v {
-        Value::String(s) => match rebase(s, moves) {
+        Value::String(s) => match rebase_existing(s, moves) {
             Some(n) => {
                 *s = n;
                 1
@@ -153,7 +187,7 @@ pub fn rewrite_db(conn: &mut rusqlite::Connection, moves: &[(PathBuf, PathBuf)])
                 let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&value) else { continue };
                 (rebase_json(&mut v, moves) > 0).then(|| v.to_string())
             } else {
-                rebase(&value, moves)
+                rebase_existing(&value, moves)
             };
             if let Some(new) = new {
                 tx.execute(&format!("UPDATE {table} SET {col} = ?1 WHERE rowid = ?2"), rusqlite::params![new, rowid])?;
@@ -188,7 +222,7 @@ fn pairs(app: &tauri::AppHandle) -> [Option<(PathBuf, PathBuf)>; 4] {
 
 fn roots_of(pairs: &[Option<(PathBuf, PathBuf)>; 4]) -> Roots {
     let at = |i: usize| pairs[i].as_ref().map(|(o, n)| pick(o, n));
-    Roots { data: at(0), local: at(1), pictures: at(2), videos: at(3) }
+    Roots { data: pairs[0].as_ref().map(|(o, n)| pick_data(o, n)), local: at(1), pictures: at(2), videos: at(3) }
 }
 
 /// The folders in use, without moving anything.
@@ -205,6 +239,37 @@ fn pick(old: &Path, new: &Path) -> PathBuf {
     }
 }
 
+/// The data folder in use: the one with the settings or the history, so a
+/// new folder holding only logs never hides the real data.
+fn pick_data(old: &Path, new: &Path) -> PathBuf {
+    let holds = |d: &Path| d.join("settings.json").exists() || d.join("captiontool.db").exists();
+    if holds(old) && !holds(new) {
+        old.to_path_buf()
+    } else {
+        pick(old, new)
+    }
+}
+
+/// Backups made before the rewrite, removed after a while.
+const BACKUPS: [&str; 2] = ["settings.json.before-rename", "captiontool.db.before-rename"];
+const KEEP_BACKUPS: std::time::Duration = std::time::Duration::from_secs(14 * 24 * 3600);
+
+/// Remove backups older than `max_age`, and any half-written one.
+fn prune_backups(data: &Path, max_age: std::time::Duration) {
+    for b in BACKUPS {
+        let _ = std::fs::remove_file(data.join(format!("{b}.tmp")));
+        let p = data.join(b);
+        let old_enough = std::fs::metadata(&p)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age >= max_age);
+        if old_enough {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
+}
+
 /// Left in the data folder while stored paths may still point at old
 /// folders; removed once they have all been rewritten.
 const PENDING: &str = "paths-rewrite-pending";
@@ -218,7 +283,7 @@ pub fn run(app: &tauri::AppHandle) -> Roots {
     // The marker goes where the data folder is now, so it travels with it.
     if pairs.iter().any(|(old, _)| old.exists()) {
         if let Some((old, new)) = &data_old_new {
-            let at = pick(old, new);
+            let at = pick_data(old, new);
             if std::fs::create_dir_all(&at).is_ok() {
                 let _ = std::fs::write(at.join(PENDING), b"");
             }
@@ -227,13 +292,14 @@ pub fn run(app: &tauri::AppHandle) -> Roots {
     let mut kept = false;
     for (old, new) in &pairs {
         match move_dir(old, new) {
-            Move::Moved => log::info!("folders: moved {old:?} to {new:?}"),
+            Move::Moved => note(log::Level::Info, format!("folders: moved {old:?} to {new:?}")),
             Move::NothingOld => {}
-            Move::BothExist => log::warn!("folders: both {old:?} and {new:?} have files; using the new one"),
+            Move::BothExist => note(log::Level::Warn, format!("folders: {old:?} and {new:?} both had some of the same files; those stay in the old one")),
             Move::Kept(e) => {
                 kept = true;
-                log::warn!("folders: could not move {old:?} ({e}); still using it");
+                note(log::Level::Warn, format!("folders: could not move {old:?} ({e}); still using it"));
             }
+            Move::Skipped(e) => note(log::Level::Warn, format!("folders: left {old:?} alone ({e})")),
         }
         // Files left in an old folder are still served (history, previews).
         if old.exists() {
@@ -241,17 +307,19 @@ pub fn run(app: &tauri::AppHandle) -> Roots {
         }
     }
     if let Some((old, new)) = &data_old_new {
-        let data = pick(old, new);
+        let data = pick_data(old, new);
         if data.join(PENDING).exists() {
             match rewrite_stored(&data, &moved_pairs(&pairs)) {
                 Ok(n) => {
-                    log::info!("folders: {n} stored paths now point at the new folders");
+                    note(log::Level::Info, format!("folders: {n} stored paths now point at the new folders"));
                     if !kept {
                         let _ = std::fs::remove_file(data.join(PENDING));
                     }
                 }
-                Err(e) => log::error!("folders: could not rewrite stored paths: {e:#}"),
+                Err(e) => note(log::Level::Error, format!("folders: could not rewrite stored paths: {e:#}")),
             }
+        } else {
+            prune_backups(&data, KEEP_BACKUPS);
         }
     }
     resolve(app)
@@ -275,7 +343,9 @@ fn rewrite_stored(data: &Path, moves: &[(PathBuf, PathBuf)]) -> anyhow::Result<u
         if n > 0 {
             let backup = data.join("settings.json.before-rename");
             if !backup.exists() {
-                std::fs::copy(&settings, &backup)?;
+                let tmp = data.join("settings.json.before-rename.tmp");
+                std::fs::copy(&settings, &tmp)?;
+                std::fs::rename(&tmp, &backup)?;
             }
             let tmp = data.join("settings.json.rename-tmp");
             std::fs::write(&tmp, serde_json::to_string_pretty(&v)?)?;
@@ -288,7 +358,10 @@ fn rewrite_stored(data: &Path, moves: &[(PathBuf, PathBuf)]) -> anyhow::Result<u
         let mut conn = rusqlite::Connection::open(&db)?;
         let backup = data.join("captiontool.db.before-rename");
         if !backup.exists() {
-            conn.execute("VACUUM INTO ?1", [backup.to_string_lossy()])?;
+            let tmp = data.join("captiontool.db.before-rename.tmp");
+            let _ = std::fs::remove_file(&tmp);
+            conn.execute("VACUUM INTO ?1", [tmp.to_string_lossy()])?;
+            std::fs::rename(&tmp, &backup)?;
         }
         changed += rewrite_db(&mut conn, moves)?;
     }
@@ -353,6 +426,73 @@ mod tests {
         assert!(!old.exists());
         assert_eq!(std::fs::read(new.join("tools").join("model.bin")).unwrap(), b"m");
         assert!(!new.join("EBWebView").join("old-cache").exists());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn folders_present_on_both_sides_are_merged_inside_too() {
+        let d = scratch("deep");
+        let (old, new) = (d.join("old"), d.join("new"));
+        std::fs::create_dir_all(old.join("captures")).unwrap();
+        std::fs::create_dir_all(new.join("captures")).unwrap();
+        std::fs::write(old.join("captures").join("a.png"), b"a").unwrap();
+        std::fs::write(new.join("captures").join("b.png"), b"b").unwrap();
+        assert_eq!(move_dir(&old, &new), Move::Moved);
+        assert!(new.join("captures").join("a.png").exists());
+        assert!(new.join("captures").join("b.png").exists());
+        assert!(!old.exists());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_path_whose_file_stayed_behind_keeps_pointing_at_it() {
+        let d = scratch("stayed");
+        let (old, new) = (d.join("old"), d.join("new"));
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(old.join("left.png"), b"x").unwrap();
+        std::fs::write(new.join("moved.png"), b"y").unwrap();
+        let m = vec![(old.clone(), new.clone())];
+        let left = old.join("left.png").to_string_lossy().to_string();
+        let moved = old.join("moved.png").to_string_lossy().to_string();
+        assert_eq!(rebase_existing(&left, &m), None);
+        assert_eq!(rebase_existing(&moved, &m), Some(new.join("moved.png").to_string_lossy().to_string()));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_data_folder_in_use_is_the_one_holding_the_settings_and_history() {
+        let d = scratch("data");
+        let (old, new) = (d.join("old"), d.join("new"));
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::create_dir_all(new.join("logs")).unwrap();
+        std::fs::write(old.join("captiontool.db"), b"db").unwrap();
+        assert_eq!(pick_data(&old, &new), old);
+        std::fs::write(new.join("settings.json"), b"{}").unwrap();
+        assert_eq!(pick_data(&old, &new), new);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_link_is_left_alone_and_does_not_count_as_pending() {
+        let d = scratch("file");
+        std::fs::write(d.join("old"), b"not a folder").unwrap();
+        assert!(matches!(move_dir(&d.join("old"), &d.join("new")), Move::Skipped(_)));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn backups_go_once_they_are_old_enough() {
+        let d = scratch("prune");
+        std::fs::write(d.join("settings.json.before-rename"), b"{}").unwrap();
+        std::fs::write(d.join("captiontool.db.before-rename"), b"db").unwrap();
+        std::fs::write(d.join("captiontool.db.before-rename.tmp"), b"half").unwrap();
+        prune_backups(&d, std::time::Duration::from_secs(3600));
+        assert!(d.join("settings.json.before-rename").exists());
+        assert!(!d.join("captiontool.db.before-rename.tmp").exists());
+        prune_backups(&d, std::time::Duration::ZERO);
+        assert!(!d.join("settings.json.before-rename").exists());
+        assert!(!d.join("captiontool.db.before-rename").exists());
         std::fs::remove_dir_all(&d).unwrap();
     }
 
