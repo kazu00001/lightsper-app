@@ -72,7 +72,7 @@
   border: 1px solid var(--panel-border);
   border-radius: var(--r-s);
   background: #000;
-  box-shadow: 0 2px 0 var(--key-drop), 0 10px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 2px 0 var(--key-drop), var(--lift-m);
   cursor: pointer;
   animation: tr-rise var(--dur-slow) var(--ease-out) both;
 }
