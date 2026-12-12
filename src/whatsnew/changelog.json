@@ -1,7 +1,7 @@
 {
   "releases": [
     {
-      "version": "0.5.11",
+      "version": "0.5.12",
       "date": "2026-12-12",
       "items": [
         { "title":"Atajos de una sola tecla", "body":"Cualquier atajo puede ser una tecla sola, también Ctrl, Alt o Shift. Izquierda y derecha cuentan por separado, y con Mantener para hablar dictás mientras la tenés apretada.", "art":"settings" },

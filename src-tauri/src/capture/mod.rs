@@ -176,9 +176,19 @@ pub(crate) fn place_waiting(w: &tauri::WebviewWindow, m: &MonitorInfo) {
 }
 
 pub(crate) fn refresh_monitors_soon(app: &AppHandle) {
+    refresh_monitors_after(app, Duration::from_millis(400));
+}
+
+/// A capture overlay was closed to give back its memory: build it again
+/// tiny at once, so a capture right after finds it ready.
+pub(crate) fn rebuild_overlays_now(app: &AppHandle) {
+    refresh_monitors_after(app, Duration::ZERO);
+}
+
+fn refresh_monitors_after(app: &AppHandle, delay: Duration) {
     let app = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(400));
+        std::thread::sleep(delay);
         let m = platform::monitors();
         if ACTIVE.load(Ordering::SeqCst) {
             return;
