@@ -317,6 +317,12 @@ export function ColorField({
       return;
     }
     setInvalid(false);
+    // Leaving the field (or Enter, then leaving) with the color unchanged saves
+    // nothing: an original color keeps following the theme or the model.
+    if (n === normalizeHex(shown)) {
+      setHexText(shown);
+      return;
+    }
     onPreview?.(n);
     onCommit(n);
   };
