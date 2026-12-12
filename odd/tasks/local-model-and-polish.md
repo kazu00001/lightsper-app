@@ -42,7 +42,7 @@ Branch: `feat/epic-improvements`. Delivery: `ask-on-risk` (publish only when the
 - [x] T13 (S9) inline — history paging. Commit 9cfb112.
 - [ ] T14 (S10) inline — dictionary (ideas first).
 - [x] T15 (S11) inline — new sounds. Commit 8bbf85b.
-- [ ] T16 (S12) inline — folder names. Risk: item 1 (data location).
+- [x] T16 (S12) inline — folder names: identifier com.lightsper.app, Pictures/Videos Lightsper, startup move + stored path rewrite with backups. Risk: items 1 and 5. Independent verifier: no blockers; minors fixed. Commits 9aab2d3, 27d945b.
 - [ ] T17 (S4) inline — power levels audit.
 - [ ] T18 (S18, S19) — optimization pass and proposals.
 
@@ -54,3 +54,4 @@ Branch: `feat/epic-improvements`. Delivery: `ask-on-risk` (publish only when the
 - L4: whisper-server.exe ships in the engine package (b5907). Resident engine verified by tests only, not on a real PC. Model hint said 1,6 GB; the real download is 575 MB (fixed).
 - Next: T3 Lightsper Model (ideas to owner), T12 card art, T14 dictionary ideas, T16 folder rename (data migration, needs owner OK), T17 power audit, T18 optimization pass.
 - L5 (2026-12-11, owner): "Sí, la opción 1". Option 2 (fine-tuning on Rioplatense audio) stays as a later idea.
+- L6 (2026-12-11, owner): "Sí, renombralas". Not tested on a real install: the first start after updating does the move.
