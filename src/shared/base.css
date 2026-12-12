@@ -93,7 +93,9 @@ img {
 
 /* Liviano and Ultra ahorro (appearance.power): the look stays, the motion that costs
    goes. Keyframe animations jump to their end (spinners and looping lights
-   stand still), state changes still fade, quickly, and nothing is blurred.
+   stand still) and nothing is blurred. Transitions stay as they are: they run
+   only on a state change, and forcing a duration on every element made things
+   with none (the capture selection) trail the cursor.
    Exempt: the click rings in recordings and the discard countdown ring,
    which carry information. */
 :root[data-lite] *:not(.rf-click, .rb__wait circle),
@@ -102,8 +104,6 @@ img {
   animation-duration: 1ms !important;
   animation-iteration-count: 1 !important;
   animation-delay: 0ms !important;
-  transition-duration: 0.12s !important;
-  transition-delay: 0ms !important;
   backdrop-filter: none !important;
   scroll-behavior: auto !important;
 }

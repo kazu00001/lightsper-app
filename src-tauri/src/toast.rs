@@ -117,6 +117,22 @@ pub fn show(app: &AppHandle, text: &str, kind: Kind) {
     });
 }
 
+/// Build the toast page if it was let go (Ultra ahorro closes it while
+/// hidden) and wait, up to `max`, until it listens. From a worker thread.
+pub fn ensure_ready(app: &AppHandle, max: std::time::Duration) -> bool {
+    if app.get_webview_window(LABEL).is_none() {
+        prewarm(app);
+    }
+    let t0 = std::time::Instant::now();
+    while !winmgr::is_ready(LABEL) {
+        if t0.elapsed() >= max {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    true
+}
+
 /// Bottom center of the work area of the monitor under the cursor.
 fn place(w: &tauri::WebviewWindow) {
     if let Some(m) = platform::monitor_under_cursor() {
@@ -140,8 +156,12 @@ fn countdown_id(prev: Option<u64>, current: u64) -> Option<u64> {
 /// One step of a countdown (S9: "Captura con espera"). Every step keeps the
 /// id it returns, so the page swaps the text inside the same pill instead of
 /// animating a new one. Nothing hides it on a timer: `clear` ends it. Returns
-/// `None` while the toast page is not ready (the step is just not shown).
+/// `None` while the toast page is not ready (the step is just not shown);
+/// call `ensure_ready` first so the page exists.
 pub fn countdown(app: &AppHandle, prev: Option<u64>, text: &str) -> Option<u64> {
+    if app.get_webview_window(LABEL).is_none() {
+        prewarm(app);
+    }
     if !winmgr::is_ready(LABEL) {
         return None;
     }

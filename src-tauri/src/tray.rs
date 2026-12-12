@@ -225,6 +225,9 @@ pub fn start_delayed_capture(app: &AppHandle) -> AppResult<bool> {
     }
     let app = app.clone();
     std::thread::spawn(move || {
+        // Ultra ahorro lets the toast page go while hidden: build it before
+        // the first step, or the countdown would not show at all.
+        toast::ensure_ready(&app, Duration::from_millis(1500));
         let mut toast_id = None;
         let mut turned_off = false;
         for left in steps {
