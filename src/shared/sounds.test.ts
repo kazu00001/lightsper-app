@@ -90,3 +90,39 @@ describe("sound engine sleep", () => {
     expect(FakeContext.made[0].suspends).toBe(0);
   });
 });
+
+describe("sound pairs: all variations of Lightsper Original", () => {
+  it("are smooth: only soft waves, no noise burst and no hard attack", async () => {
+    const { SOUND_PAIRS, recipeOf } = await import("./sounds");
+    expect(SOUND_PAIRS[0].id).toBe("original");
+    expect(SOUND_PAIRS).toHaveLength(10);
+    for (const p of SOUND_PAIRS) {
+      for (const start of [true, false]) {
+        const [tones, noise] = recipeOf(p.id, start);
+        expect(noise, p.id).toBeUndefined();
+        for (const t of tones) {
+          expect(["sine", "triangle"], p.id).toContain(t.type);
+          expect(t.attack ?? 0.006, p.id).toBeGreaterThanOrEqual(0.006);
+          expect(t.gain, p.id).toBeLessThanOrEqual(0.36);
+        }
+      }
+    }
+  });
+
+  it("rise to start and fall to end, like the original", async () => {
+    const { SOUND_PAIRS, recipeOf } = await import("./sounds");
+    for (const p of SOUND_PAIRS) {
+      const lead = (start: boolean) => recipeOf(p.id, start)[0].filter((t) => t.gain >= 0.1).sort((a, b) => a.at - b.at);
+      const up = lead(true);
+      const down = lead(false);
+      expect(up[up.length - 1].freq, p.id).toBeGreaterThan(up[0].freq);
+      expect(down[down.length - 1].freq, p.id).toBeLessThan(down[0].freq);
+    }
+  });
+
+  it("a pair saved before the new set plays the original and is shown as it", async () => {
+    const { resolvePair } = await import("./sounds");
+    expect(resolvePair("wood")).toBe("original");
+    expect(resolvePair("original")).toBe("original");
+  });
+});
