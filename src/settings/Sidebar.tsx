@@ -25,6 +25,7 @@ import {
   Volume2,
   X,
   type LucideIcon,
+  FileAudio,
 } from "lucide-react";
 import { forwardRef, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
@@ -46,6 +47,7 @@ const ICONS: Record<SectionId, LucideIcon> = {
   dictionary: BookA,
   history: History,
   clipboard: ClipboardList,
+  "transcribe-file": FileAudio,
   app: AppWindow,
   power: Gauge,
   updates: Download,

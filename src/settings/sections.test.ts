@@ -6,7 +6,7 @@ describe("settings sections model", () => {
     expect(GROUPS.map((g) => g.title)).toEqual(["Preferencias", "Tu espacio", "Aplicación"]);
     const byGroup = (g: string) => SECTIONS.filter((s) => s.group === g).map((s) => s.id);
     expect(byGroup("prefs")).toEqual(["transcription", "appearance", "hotkeys", "capture", "sounds", "extras"]);
-    expect(byGroup("space")).toEqual(["dictionary", "history", "clipboard"]);
+    expect(byGroup("space")).toEqual(["dictionary", "history", "clipboard", "transcribe-file"]);
     expect(byGroup("app")).toEqual(["app", "power", "updates", "diagnostics"]);
   });
 
