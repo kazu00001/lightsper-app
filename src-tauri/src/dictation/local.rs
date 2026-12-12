@@ -553,13 +553,68 @@ async fn run_cli(
     Ok(txt)
 }
 
+/// The context (vocabulary, end of the last dictation) opens with a line in
+/// the chosen language: a bare English word list pulls Large v3 Turbo into
+/// translating Spanish speech to English.
+pub fn frame_prompt(language: &str, prompt: &str) -> String {
+    match language {
+        "es" => format!("Transcripción en español. {prompt}"),
+        "pt" => format!("Transcrição em português. {prompt}"),
+        _ => prompt.to_string(),
+    }
+}
+
+const EN_WORDS: [&str; 22] = [
+    "the", "and", "is", "are", "to", "of", "you", "that", "we", "it", "this", "with", "for", "should", "have", "i", "my", "was",
+    "not", "what", "be", "they",
+];
+const ES_WORDS: [&str; 24] = [
+    "de", "que", "el", "la", "y", "en", "los", "las", "es", "un", "una", "por", "con", "para", "no", "lo", "se", "al", "del", "mi",
+    "a", "me", "te", "hoy",
+];
+const PT_WORDS: [&str; 20] = [
+    "de", "que", "o", "a", "e", "em", "os", "as", "é", "um", "uma", "para", "com", "não", "do", "da", "no", "na", "eu", "se",
+];
+
+/// The text came back in English when the chosen language is Spanish or
+/// Portuguese: far more English function words than ones of that language.
+/// Product names in English don't count (they are not function words).
+pub fn wrong_language(language: &str, text: &str) -> bool {
+    let own: &[&str] = match language {
+        "es" => &ES_WORDS,
+        "pt" => &PT_WORDS,
+        _ => return false,
+    };
+    let words: Vec<String> = text
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    if words.len() < 5 {
+        return false;
+    }
+    let en = words.iter().filter(|w| EN_WORDS.contains(&w.as_str())).count();
+    let mine = words.iter().filter(|w| own.contains(&w.as_str())).count();
+    en >= 3 && en > mine * 2
+}
+
 pub async fn transcribe(app: &AppHandle, samples16k: &[f32], language: &str, prompt: Option<&str>) -> AppResult<String> {
-    let txt = run_cli(app, samples16k, |m, w, o, t| cli_args(m, w, o, language, prompt, t), "txt").await?;
-    Ok(parse_output(&txt))
+    let framed = prompt.map(|p| frame_prompt(language, p));
+    let txt = run_cli(app, samples16k, |m, w, o, t| cli_args(m, w, o, language, framed.as_deref(), t), "txt").await?;
+    let text = parse_output(&txt);
+    if prompt.is_some() && wrong_language(language, &text) {
+        // Still translated: once more without the context that pulled it.
+        log::warn!("whisper.cpp: answer came back in another language; retrying without context");
+        let txt = run_cli(app, samples16k, |m, w, o, t| cli_args(m, w, o, language, None, t), "txt").await?;
+        return Ok(parse_output(&txt));
+    }
+    Ok(text)
 }
 
 /// Like `transcribe`, with the start time of each sentence (ms).
 pub async fn transcribe_timed(app: &AppHandle, samples16k: &[f32], language: &str, prompt: Option<&str>) -> AppResult<Vec<super::Segment>> {
+    let framed = prompt.map(|p| frame_prompt(language, p));
+    let prompt = framed.as_deref();
     let json = run_cli(app, samples16k, |m, w, o, t| cli_args_timed(m, w, o, language, prompt, t), "json").await?;
     parse_json_segments(&json)
 }
@@ -653,6 +708,28 @@ mod tests {
         assert!(model_spec("tiny").is_none());
         assert!(MODELS.iter().all(|m| m.asset.sha256.len() == 64 && m.asset.url.ends_with(m.file)));
         assert_eq!(BIN.sha256.len(), 64);
+    }
+
+    #[test]
+    fn the_context_is_framed_in_the_chosen_language() {
+        // An English word list on its own pulls Turbo into translating.
+        assert_eq!(frame_prompt("es", "Lightsper, GitHub"), "Transcripción en español. Lightsper, GitHub");
+        assert_eq!(frame_prompt("pt", "GitHub"), "Transcrição em português. GitHub");
+        assert_eq!(frame_prompt("en", "GitHub"), "GitHub");
+        assert_eq!(frame_prompt("auto", "GitHub"), "GitHub");
+    }
+
+    #[test]
+    fn an_answer_in_english_for_spanish_speech_is_caught() {
+        assert!(wrong_language("es", "I think that we should send the report to the team today"));
+        assert!(!wrong_language("es", "Creo que tenemos que mandar el informe al equipo hoy"));
+        // Spanish with English product names is still Spanish.
+        assert!(!wrong_language("es", "Abrí GitHub y subí el pull request de Lightsper a la rama"));
+        // Too short to tell, or no language to check.
+        assert!(!wrong_language("es", "OK"));
+        assert!(!wrong_language("en", "I think that we should send it"));
+        assert!(!wrong_language("auto", "I think that we should send it"));
+        assert!(wrong_language("pt", "I think that we should send the report to the team"));
     }
 
     #[test]
