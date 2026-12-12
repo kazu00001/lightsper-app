@@ -1,6 +1,13 @@
 {
   "releases": [
     {
+      "version": "0.6.0",
+      "date": "2026-12-12",
+      "items": [
+        { "title":"Lightsper Model v1, con Parakeet", "body":"El modelo local ahora usa Parakeet de NVIDIA: transcribe más rápido y corrige por sonido las palabras de tu diccionario. Las próximas versiones bajan solo lo que cambia.", "art":"speed" }
+      ]
+    },
+    {
       "version": "0.5.12",
       "date": "2026-12-12",
       "items": [
