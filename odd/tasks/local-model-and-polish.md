@@ -38,7 +38,7 @@ Branch: `feat/epic-improvements`. Delivery: `ask-on-risk` (publish only when the
 - [x] T9 (S16) inline — sound buttons. Commit 04d56cd.
 - [ ] T10 (S13) inline — colour picker. Wheel built (9aa8d0d) and reverted at the owner's request (680a5d5); the original picker stays.
 - [x] T11 (S14) inline — update download motion. Commit 3aebb57.
-- [ ] T12 (S8) inline — feature card art.
+- [x] T12 (S8) inline — feature card art: matte wells lit turquoise, light slot on the chosen card. Commit 9d40028.
 - [x] T13 (S9) inline — history paging. Commit 9cfb112.
 - [ ] T14 (S10) inline — dictionary (ideas first).
 - [x] T15 (S11) inline — new sounds. Commit 8bbf85b.
