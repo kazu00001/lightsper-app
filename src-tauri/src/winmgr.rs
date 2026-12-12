@@ -378,6 +378,8 @@ pub fn settings_opts() -> WinOpts {
     o.size = (1080.0, 720.0);
     o.min_size = Some((880.0, 580.0));
     o.resizable = true;
+    // Tu espacio › Transcribir un archivo takes files dropped from Explorer.
+    o.file_drop = true;
     o
 }
 
@@ -491,6 +493,13 @@ pub fn open_onboarding(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_take_files_dropped_from_explorer() {
+        // Tu espacio › Transcribir un archivo.
+        assert!(settings_opts().file_drop);
+        assert!(!onboarding_opts().file_drop);
+    }
 
     #[test]
     fn settings_keep_their_size_on_a_roomy_screen() {

@@ -13,6 +13,7 @@ export type SectionId =
   | "dictionary"
   | "history"
   | "clipboard"
+  | "transcribe-file"
   | "app"
   | "power"
   | "updates"
@@ -98,6 +99,13 @@ export const SECTIONS: SectionDef[] = [
     title: "Portapapeles",
     subtitle: "Lo que copiás, guardado en tu PC",
     keywords: ["incógnito", "borrado", "capacidad", "estante", "panel", "fijado", "historial del portapapeles", "privacidad", "contraseñas", "borrar", "copiar"],
+  },
+  {
+    id: "transcribe-file",
+    group: "space",
+    title: "Transcribir un archivo",
+    subtitle: "Arrastrá un audio o un video y obtené el texto",
+    keywords: ["archivo", "audio", "video", "mp3", "wav", "mp4", "grabación", "reunión", "arrastrar", "subir", "importar"],
   },
   {
     id: "app",

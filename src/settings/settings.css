@@ -3816,3 +3816,68 @@ body {
     opacity: 1;
   }
 }
+
+/* Tu espacio › Transcribir un archivo: a sunken drop box whose rim lights
+   when a file is over it. */
+.tf-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 40px 24px 32px;
+  border-radius: 12px;
+  background: var(--well);
+  box-shadow:
+    var(--well-shadow),
+    inset 0 0 0 1px var(--panel-border);
+  text-align: center;
+  transition: box-shadow 200ms var(--ease-out), background-color 200ms var(--ease-out);
+}
+.tf-drop.is-hover {
+  background: color-mix(in srgb, var(--accent) 6%, var(--well));
+  box-shadow:
+    var(--well-shadow),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 70%, transparent),
+    0 0 22px var(--accent-glow);
+}
+.tf-drop__icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 4px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
+  transition: transform 240ms var(--spring);
+}
+.tf-drop.is-hover .tf-drop__icon {
+  transform: translateY(-3px) scale(1.04);
+}
+.tf-drop__title {
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.tf-drop__hint {
+  max-width: 420px;
+  margin-bottom: 10px;
+  color: var(--text-3);
+  font-size: var(--fs-s);
+  text-wrap: pretty;
+}
+.tf-error {
+  margin: 10px 2px 0;
+}
+.tf-text {
+  width: 100%;
+  min-height: 180px;
+  resize: vertical;
+}
+.tf-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 12px;
+}

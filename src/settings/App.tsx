@@ -27,6 +27,7 @@ import { HotkeysSection } from "./sections/Hotkeys";
 import { PowerSection } from "./sections/Power";
 import { SoundsSection } from "./sections/Sounds";
 import { TranscriptionSection } from "./sections/Transcription";
+import { TranscribeFileSection } from "./sections/TranscribeFile";
 import { UpdatesSection, useUpdateState } from "./sections/Updates";
 import { WhatsNewHost } from "../whatsnew/WhatsNewHost";
 
@@ -40,6 +41,7 @@ const VIEWS: Record<SectionId, ComponentType> = {
   dictionary: DictionarySection,
   history: HistorySection,
   clipboard: ClipboardSection,
+  "transcribe-file": TranscribeFileSection,
   app: AppSection,
   power: PowerSection,
   updates: UpdatesSection,
@@ -47,8 +49,6 @@ const VIEWS: Record<SectionId, ComponentType> = {
 };
 
 const LAST_KEY = "ct.settings.section";
-// The collapse settles like a mechanical detent (theme.css --ease-detent):
-// a sub-pixel overshoot, never a bounce.
 // A drawer settling: fast out of the gate, no overshoot (an overshoot
 // slid the page past its place and back).
 const DRAWER = "cubic-bezier(0.32, 0.72, 0, 1)";
