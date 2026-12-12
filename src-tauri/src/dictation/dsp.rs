@@ -122,16 +122,21 @@ pub fn frame_rms(samples: &[f32], frame: usize) -> Vec<f32> {
         .collect()
 }
 
+/// Quietest frame energy that can count as speech.
+const MIN_THRESHOLD: f32 = 0.002;
+
 /// Speech threshold from the frame energies: a multiple of the noise floor
-/// (10th percentile), clamped to a sane range for desktop microphones.
+/// (10th percentile), clamped to a sane range for desktop microphones. The
+/// lower bound is low on purpose: a soft last word after a pause is judged
+/// on a tail of a few hundred milliseconds, and a higher floor threw it away.
 pub fn speech_threshold(rms: &[f32]) -> f32 {
     if rms.is_empty() {
-        return 0.006;
+        return MIN_THRESHOLD;
     }
     let mut sorted = rms.to_vec();
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let floor = sorted[sorted.len() / 10];
-    (floor * 3.0).clamp(0.006, 0.02)
+    (floor * 3.0).clamp(MIN_THRESHOLD, 0.02)
 }
 
 /// At least ~160 ms of frames above the speech threshold.
@@ -444,6 +449,18 @@ mod tests {
         assert!(level_from_peak(0.002) < 0.05);
         assert!(level_from_peak(0.5) > 0.9);
         assert_eq!(level_from_peak(1.0), 1.0);
+    }
+
+    #[test]
+    fn a_soft_last_word_after_a_pause_is_still_speech() {
+        // The tail of a dictation: the half pause before the last word, then
+        // the word said softly (rms about 0.004, under the old 0.006 floor).
+        let mut x = noise(0.15, 0.0003);
+        x.extend(tone(0.6, 0.0057, 220.0, RATE));
+        x.extend(noise(0.1, 0.0003));
+        assert!(has_speech(&x), "a soft word is speech");
+        let kept = trim_silence(&x);
+        assert!(kept.len() >= (0.6 * RATE as f32) as usize, "the word survives the trim: {} samples", kept.len());
     }
 
     #[test]
