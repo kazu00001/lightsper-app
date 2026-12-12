@@ -28,6 +28,7 @@ mod paste;
 mod polish;
 mod learn;
 mod resident;
+mod rioplatense;
 mod session;
 mod soundfix;
 mod state;

@@ -621,7 +621,7 @@ fn dictionary_words(app: &AppHandle) -> Vec<String> {
 /// Lightsper Model reads context; any other engine ignores it.
 pub async fn transcribe_after(app: &AppHandle, before: &[f32], samples16k: &[f32], language: &str, prompt: Option<&str>) -> AppResult<String> {
     if super::lsmodel::is_usable(app) {
-        let text = super::lsmodel::transcribe_after(app, before, samples16k, &dictionary_words(app)).await?;
+        let text = super::lsmodel::transcribe_after(app, before, samples16k, &dictionary_words(app), language).await?;
         let text = super::lsmodel::drop_noise_word(&text, samples16k);
         return Ok(super::lsmodel::fix_language(language, &text));
     }
@@ -630,9 +630,10 @@ pub async fn transcribe_after(app: &AppHandle, before: &[f32], samples16k: &[f32
 
 pub async fn transcribe(app: &AppHandle, samples16k: &[f32], language: &str, prompt: Option<&str>) -> AppResult<String> {
     if super::lsmodel::is_usable(app) {
-        let text = super::lsmodel::transcribe(app, samples16k, &dictionary_words(app)).await?;
+        let text = super::lsmodel::transcribe(app, samples16k, &dictionary_words(app), language).await?;
         let text = super::lsmodel::drop_noise_word(&text, samples16k);
-        return Ok(super::lsmodel::fix_language(language, &text));
+        let text = super::lsmodel::fix_language(language, &text);
+        return Ok(if language == "es" { super::rioplatense::sentence_start(&text) } else { text });
     }
     let framed = prompt.map(|p| frame_prompt(language, p));
     let text = run_text(app, samples16k, language, framed.as_deref()).await?;
@@ -666,7 +667,7 @@ async fn run_text(app: &AppHandle, samples16k: &[f32], language: &str, prompt: O
 /// Like `transcribe`, with the start time of each sentence (ms).
 pub async fn transcribe_timed(app: &AppHandle, samples16k: &[f32], language: &str, prompt: Option<&str>) -> AppResult<Vec<super::Segment>> {
     if super::lsmodel::is_usable(app) {
-        return super::lsmodel::transcribe_timed(app, samples16k, &dictionary_words(app)).await;
+        return super::lsmodel::transcribe_timed(app, samples16k, &dictionary_words(app), language).await;
     }
     let framed = prompt.map(|p| frame_prompt(language, p));
     let prompt = framed.as_deref();

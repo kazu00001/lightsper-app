@@ -88,6 +88,28 @@ const ENGINE_FILES: [&str; 3] = ["onnxruntime.dll", "onnxruntime_providers_share
 /// times over silence.
 const HOTWORD_SCORE: f32 = 3.0;
 
+/// Added to the blank symbol's score: positive makes the search write
+/// slightly more words. Measured on 880 Argentine clips (OpenSLR 61): 1.0
+/// lowers the word error 4.76% -> 4.63% and 3.86% -> 3.78%; 0.5 and 2.5 gain
+/// less or the same, and it costs no time.
+const BLANK_PENALTY: f32 = 1.0;
+
+/// The search knobs of the recognizer.
+#[derive(Clone, Debug)]
+#[cfg_attr(not(windows), allow(dead_code))]
+struct Tune {
+    method: &'static str,
+    paths: i32,
+    hotword_score: f32,
+    blank_penalty: f32,
+}
+
+impl Default for Tune {
+    fn default() -> Self {
+        Self { method: "modified_beam_search", paths: 4, hotword_score: HOTWORD_SCORE, blank_penalty: BLANK_PENALTY }
+    }
+}
+
 /// The model reads at most this much audio at once (longer audio is cut at
 /// a pause): memory stays flat however long the file.
 const PIECE: ChunkCfg = ChunkCfg {
@@ -393,6 +415,10 @@ fn open(app: &AppHandle) -> AppResult<Loaded> {
 }
 
 fn open_at(root: &Path) -> AppResult<Loaded> {
+    open_at_tuned(root, &Tune::default())
+}
+
+fn open_at_tuned(root: &Path, tune: &Tune) -> AppResult<Loaded> {
     let root = root.to_path_buf();
     let record = read_record(&root);
     if !usable(&record, &PARTS, &|p| present(&root, &record, p)) {
@@ -404,7 +430,7 @@ fn open_at(root: &Path) -> AppResult<Loaded> {
         .lines()
         .filter_map(|l| l.rsplit_once(' ').map(|(p, _)| p.to_string()))
         .collect();
-    let rec = Recognizer::open(&engine, &root, threads())?;
+    let rec = Recognizer::open_tuned(&engine, &root, threads(), tune)?;
     log::info!("lightsper-model: {} loaded in {} ms", record.version, t0.elapsed().as_millis());
     Ok(Loaded { rec, pieces })
 }
@@ -423,6 +449,16 @@ impl Drop for Busy {
     }
 }
 
+/// The words pushed into the search: the dictionary, and in Spanish the
+/// Rioplatense ones too (the model writes "puedes" for "podés").
+fn push_words(dictionary: &[String], language: &str) -> Vec<String> {
+    if language == "es" {
+        super::rioplatense::with_dictionary(dictionary)
+    } else {
+        dictionary.to_vec()
+    }
+}
+
 /// What the model heard in one piece of audio.
 struct Heard {
     offset_ms: u64,
@@ -431,10 +467,10 @@ struct Heard {
     times: Vec<f32>,
 }
 
-async fn run(app: &AppHandle, samples16k: &[f32], words: &[String]) -> AppResult<Vec<Heard>> {
+async fn run(app: &AppHandle, samples16k: &[f32], words: &[String], language: &str) -> AppResult<Vec<Heard>> {
     let app2 = app.clone();
     let samples = samples16k.to_vec();
-    let words = words.to_vec();
+    let words = push_words(words, language);
     let secs = samples.len() as f32 / RATE as f32;
     let t0 = Instant::now();
     let _busy = Busy::start();
@@ -544,8 +580,8 @@ pub fn drop_noise_word(text: &str, samples16k: &[f32]) -> String {
 const CONTEXT_SLACK: f32 = 0.04;
 
 /// Text for 16 kHz audio, with the dictionary words pushed and fixed.
-pub async fn transcribe(app: &AppHandle, samples16k: &[f32], words: &[String]) -> AppResult<String> {
-    let heard = run(app, samples16k, words).await?;
+pub async fn transcribe(app: &AppHandle, samples16k: &[f32], words: &[String], language: &str) -> AppResult<String> {
+    let heard = run(app, samples16k, words, language).await?;
     let text = heard.iter().map(|h| h.text.trim()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
     Ok(super::soundfix::correct(&text, words, &super::learn::is_common))
 }
@@ -560,11 +596,11 @@ pub const CONTEXT: usize = 2 * RATE as usize;
 /// Alone, a word or two has no language to go by and may come out in another;
 /// after a sentence it stays in that sentence's. The words heard inside
 /// `before` are dropped.
-pub async fn transcribe_after(app: &AppHandle, before: &[f32], samples16k: &[f32], words: &[String]) -> AppResult<String> {
+pub async fn transcribe_after(app: &AppHandle, before: &[f32], samples16k: &[f32], words: &[String], language: &str) -> AppResult<String> {
     let app2 = app.clone();
     let before = before[before.len().saturating_sub(CONTEXT)..].to_vec();
     let samples = samples16k.to_vec();
-    let words2 = words.to_vec();
+    let words2 = push_words(words, language);
     let t0 = Instant::now();
     let _busy = Busy::start();
     let text = tokio::task::spawn_blocking(move || -> AppResult<String> {
@@ -587,8 +623,8 @@ pub async fn transcribe_after(app: &AppHandle, before: &[f32], samples16k: &[f32
 }
 
 /// Like `transcribe`, sentence by sentence with when each one starts.
-pub async fn transcribe_timed(app: &AppHandle, samples16k: &[f32], words: &[String]) -> AppResult<Vec<Segment>> {
-    let heard = run(app, samples16k, words).await?;
+pub async fn transcribe_timed(app: &AppHandle, samples16k: &[f32], words: &[String], language: &str) -> AppResult<Vec<Segment>> {
+    let heard = run(app, samples16k, words, language).await?;
     Ok(heard
         .iter()
         .flat_map(|h| sentences(&h.tokens, &h.times, h.offset_ms))
@@ -603,7 +639,7 @@ struct Recognizer(sherpa_onnx::OfflineRecognizer);
 
 #[cfg(windows)]
 impl Recognizer {
-    fn open(engine: &Path, model: &Path, threads: i32) -> AppResult<Self> {
+    fn open_tuned(engine: &Path, model: &Path, threads: i32, tune: &Tune) -> AppResult<Self> {
         load_libraries(engine)?;
         let file = |f: &str| Some(short_path(&model.join(f)));
         let mut c = sherpa_onnx::OfflineRecognizerConfig::default();
@@ -614,9 +650,10 @@ impl Recognizer {
         c.model_config.model_type = Some("nemo_transducer".into());
         c.model_config.num_threads = threads;
         // Beam search is what lets dictionary words be pushed per dictation.
-        c.decoding_method = Some("modified_beam_search".into());
-        c.max_active_paths = 4;
-        c.hotwords_score = HOTWORD_SCORE;
+        c.decoding_method = Some(tune.method.into());
+        c.max_active_paths = tune.paths;
+        c.hotwords_score = tune.hotword_score;
+        c.blank_penalty = tune.blank_penalty;
         sherpa_onnx::OfflineRecognizer::create(&c)
             .map(Recognizer)
             .ok_or_else(|| AppError::new("local_failed", "No se pudo abrir Lightsper Model. Reinstalalo en Configuración."))
@@ -678,7 +715,7 @@ struct Recognizer;
 
 #[cfg(not(windows))]
 impl Recognizer {
-    fn open(_engine: &Path, _model: &Path, _threads: i32) -> AppResult<Self> {
+    fn open_tuned(_engine: &Path, _model: &Path, _threads: i32, _tune: &Tune) -> AppResult<Self> {
         Err(AppError::new("local_unsupported", "El motor local todavía no está disponible en este sistema."))
     }
 
@@ -686,6 +723,9 @@ impl Recognizer {
         (String::new(), Vec::new(), Vec::new())
     }
 }
+
+#[cfg(all(test, windows))]
+mod eval;
 
 #[cfg(test)]
 mod tests {
@@ -763,6 +803,16 @@ mod tests {
         let p = pieces(&["▁Ta", "uri"]);
         assert_eq!(hotwords(&["Tauri".to_string(), "Zß".to_string()], &p), "▁Ta uri");
         assert_eq!(hotwords(&[], &p), "");
+    }
+
+    #[test]
+    fn spanish_pushes_the_voseo_words_and_other_languages_do_not() {
+        let dict = vec!["Groq".to_string()];
+        let es = push_words(&dict, "es");
+        assert_eq!(es[0], "Groq");
+        assert!(es.contains(&"podés".to_string()));
+        assert_eq!(push_words(&dict, "en"), dict);
+        assert_eq!(push_words(&dict, "auto"), dict);
     }
 
     fn toks(list: &[&str]) -> Vec<String> {
@@ -867,7 +917,13 @@ mod tests {
     /// What `session.rs` does for one dictation, without the clock: a piece
     /// at every pause (planned every 300 ms of audio), each trimmed like
     /// `transcribe_chunk` does, then the tail, then `join`. Returns the text.
-    fn dictate(l: &Recognizer, s: &[f32]) -> String {
+    /// The words the app pushes into a Spanish dictation with no personal
+    /// dictionary, so these checks hear what the app hears.
+    fn spanish_hot(l: &Loaded) -> String {
+        hotwords(&push_words(&[], "es"), &l.pieces)
+    }
+
+    fn dictate(l: &Recognizer, s: &[f32], hot: &str) -> String {
         use crate::dictation::dsp::{self, ChunkCfg};
         let (mut cut, mut fed) = (0usize, 0usize);
         let mut texts = Vec::new();
@@ -876,7 +932,7 @@ mod tests {
             if audio.is_empty() {
                 return;
             }
-            let (t, _, _) = l.decode(&audio, "");
+            let (t, _, _) = l.decode(&audio, hot);
             let t = crate::dictation::dict::strip_hallucination(&t);
             if !t.is_empty() {
                 texts.push(t);
@@ -926,7 +982,7 @@ mod tests {
                 s.extend(sil(600));
                 s.extend(w.iter().map(|x| x * gain));
                 s.extend(sil(tail_ms));
-                let text = dictate(&l.rec, &s).to_lowercase();
+                let text = dictate(&l.rec, &s, &spanish_hot(&l)).to_lowercase();
                 let ok = text.split(|c: char| !c.is_alphanumeric()).any(|w| w == key);
                 eprintln!("{} {word} gain {gain} tail {tail_ms}ms -> {text}", if ok { "ok  " } else { "LOST" });
                 if !ok {
@@ -1029,7 +1085,7 @@ mod tests {
                 let text = if kept.is_empty() {
                     String::new()
                 } else {
-                    let (t, _, _) = l.rec.decode(&kept, "");
+                    let (t, _, _) = l.rec.decode(&kept, &spanish_hot(&l));
                     let t = crate::dictation::dict::strip_hallucination(&t);
                     fix_language("es", &drop_noise_word(&t, &kept))
                 };
@@ -1148,7 +1204,7 @@ mod tests {
         let eval = PathBuf::from(std::env::var("LIGHTSPER_EVAL_DIR").unwrap());
         let l = open_at(&root).unwrap();
         let words: Vec<String> = HOT_WORDS.iter().map(|s| s.to_string()).collect();
-        let hot = hotwords(&words, &l.pieces);
+        let hot = hotwords(&push_words(&words, "es"), &l.pieces);
         let t = |f: &mut dyn FnMut() -> String| {
             let t0 = Instant::now();
             let r = f();
@@ -1260,7 +1316,7 @@ mod tests {
         let max_groups: usize = std::env::var("LIGHTSPER_GROUPS").ok().and_then(|v| v.parse().ok()).unwrap_or(40);
         let l = open_at(&root).unwrap();
         let words: Vec<String> = HOT_WORDS.iter().map(|s| s.to_string()).collect();
-        let hot = hotwords(&words, &l.pieces);
+        let hot = hotwords(&push_words(&words, "es"), &l.pieces);
         let idx = std::fs::read_to_string(eval.join("line_index_male.tsv")).unwrap();
         let mut by: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
         for r in idx.lines().filter_map(|r| r.split_once('\t')) {
