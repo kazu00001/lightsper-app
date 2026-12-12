@@ -5,12 +5,13 @@ import { retentionEmptyHint, retentionNotice, type TranscriptRetention } from ".
 import type { DictationState, TranscriptItem } from "../../shared/types";
 import { Button, ConfirmButton, Group, IconButton, Segmented, Spinner, TextField, formatDuration, formatWhen } from "../../shared/ui";
 import { focusByData } from "../focus";
-import { appendPage } from "../historyList";
+import { appendPage, groupByDay } from "../historyList";
 import { PendingVideos } from "../PendingVideos";
 import { CopyButton, EmptyState, LoadingRow, MediaGrid, Notice, SectionHeader, copyToClipboard, useEvent } from "../parts";
 import { errorText, useSectionSave } from "../useSectionSave";
 
 const PAGE = 50;
+const timeOf = (ts: number) => new Date(ts).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
 
 export function HistorySection() {
   const sv = useSectionSave();
@@ -134,6 +135,21 @@ function Transcripts({ track, retention }: { track: <T>(p: Promise<T>) => Promis
     if (st.phase === "done" && open === null && (items?.length ?? 0) <= PAGE) void load(query.trim(), 0);
   });
 
+  // The next page loads by itself when the end of the list comes near.
+  const more = items !== null && items.length < total;
+  const sentinel = useRef<HTMLDivElement>(null);
+  const next = useRef(() => {});
+  next.current = () => {
+    if (more && !loading && !error) void load(query.trim(), items.length);
+  };
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || typeof IntersectionObserver !== "function") return;
+    const io = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && next.current(), { rootMargin: "0px 0px 400px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [more]);
+
   const patch = (id: string, fn: (t: TranscriptItem) => TranscriptItem | null) =>
     setItems((list) => list?.flatMap((t) => (t.id === id ? (fn(t) ? [fn(t)!] : []) : [t])) ?? null);
 
@@ -180,7 +196,10 @@ function Transcripts({ track, retention }: { track: <T>(p: Promise<T>) => Promis
           )
         ) : (
           <div className="list" ref={listRef}>
-            {items.map((t) =>
+            {groupByDay(items).map((g) => (
+              <div key={g.label} className="day" role="group" aria-label={g.label}>
+                <div className="day-head">{g.label}</div>
+            {g.items.map((t) =>
               open === t.id ? (
                 <TranscriptEditor
                   key={t.id}
@@ -204,20 +223,27 @@ function Transcripts({ track, retention }: { track: <T>(p: Promise<T>) => Promis
                 <button key={t.id} type="button" data-id={t.id} className="list-row transcript-row" onClick={() => setOpen(t.id)}>
                   <span className="transcript-row__text">{t.text || <em className="muted">Sin texto</em>}</span>
                   <span className="transcript-row__meta">
-                    {formatWhen(t.createdAt)} · {formatDuration(t.durationMs)}
+                    {timeOf(t.createdAt)} · {formatDuration(t.durationMs)}
                   </span>
                 </button>
               ),
             )}
+              </div>
+            ))}
           </div>
         )}
-        {items && items.length < total && (
-          <div className="load-more">
-            <Button loading={loading} onClick={() => void load(query.trim(), items.length)}>
-              Cargar 50 más
-            </Button>
+        {more && (
+          <div ref={sentinel} className="load-more">
+            {typeof IntersectionObserver === "function" ? (
+              <LoadingRow>Cargando más…</LoadingRow>
+            ) : (
+              <Button loading={loading} onClick={() => next.current()}>
+                Ver más
+              </Button>
+            )}
           </div>
         )}
+        {items && items.length > PAGE && !more && <p className="list-end">No hay más transcripciones.</p>}
       </Group>
     </>
   );
