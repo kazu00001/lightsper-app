@@ -487,10 +487,86 @@ pub fn join(pieces: &[String], is_common: &dyn Fn(&str) -> bool) -> String {
     out
 }
 
+/// What a piece decoded together with audio that came before it says about
+/// the piece alone: the words heard inside the context (their time is before
+/// `context_secs`) are dropped, the rest is the piece, starting with a
+/// capital as every piece does. Times are kept relative to the piece.
+pub fn after_context(tokens: &[String], times: &[f32], context_secs: f32) -> (String, Vec<String>, Vec<f32>) {
+    // A word that starts at the seam belongs to the piece.
+    let edge = context_secs - CONTEXT_SLACK;
+    let keep: Vec<usize> = (0..tokens.len()).filter(|&i| times.get(i).is_none_or(|&t| t >= edge)).collect();
+    let toks: Vec<String> = keep.iter().map(|&i| tokens[i].clone()).collect();
+    let ts: Vec<f32> = keep.iter().map(|&i| times.get(i).map_or(0.0, |&t| (t - context_secs).max(0.0))).collect();
+    let joined = toks.concat();
+    let mut cs = joined.trim().chars();
+    let text = match cs.next() {
+        Some(c) => c.to_uppercase().chain(cs).collect(),
+        None => String::new(),
+    };
+    (text, toks, ts)
+}
+
+/// The model hears a very short phrase with no language to go by, and a lone
+/// "sí" can come out "Yeah". When the dictation language is Spanish and the
+/// whole text is one of these words, it is the Spanish word (same ending).
+pub fn fix_language(language: &str, text: &str) -> String {
+    if language != "es" {
+        return text.to_string();
+    }
+    let t = text.trim();
+    let word = t.trim_end_matches(['.', '?', '!', '…', ',']);
+    let spanish = match word.to_lowercase().as_str() {
+        "yeah" => "Sí",
+        "tchau" => "Chau",
+        "olá" | "olha" => "Hola",
+        _ => return text.to_string(),
+    };
+    format!("{spanish}{}", &t[word.len()..])
+}
+
+/// How far before the seam a word may be stamped and still be the piece's.
+const CONTEXT_SLACK: f32 = 0.04;
+
 /// Text for 16 kHz audio, with the dictionary words pushed and fixed.
 pub async fn transcribe(app: &AppHandle, samples16k: &[f32], words: &[String]) -> AppResult<String> {
     let heard = run(app, samples16k, words).await?;
     let text = heard.iter().map(|h| h.text.trim()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
+    Ok(super::soundfix::correct(&text, words, &super::learn::is_common))
+}
+
+/// A piece this short is decoded with what came before it (see `transcribe_after`).
+pub const SHORT_PIECE: usize = 3 * RATE as usize / 2;
+/// How much of the earlier audio of the same dictation a short piece hears.
+pub const CONTEXT: usize = 2 * RATE as usize;
+
+/// Text for a short piece decoded together with `before`, the audio that
+/// preceded it in this same dictation (kept only in memory while it lasts).
+/// Alone, a word or two has no language to go by and may come out in another;
+/// after a sentence it stays in that sentence's. The words heard inside
+/// `before` are dropped.
+pub async fn transcribe_after(app: &AppHandle, before: &[f32], samples16k: &[f32], words: &[String]) -> AppResult<String> {
+    let app2 = app.clone();
+    let before = before[before.len().saturating_sub(CONTEXT)..].to_vec();
+    let samples = samples16k.to_vec();
+    let words2 = words.to_vec();
+    let t0 = Instant::now();
+    let _busy = Busy::start();
+    let text = tokio::task::spawn_blocking(move || -> AppResult<String> {
+        let mut g = LOADED.lock();
+        if g.is_none() {
+            *g = Some(open(&app2)?);
+        }
+        let l = g.as_ref().expect("loaded above");
+        let hot = hotwords(&words2, &l.pieces);
+        let mut x = before.clone();
+        x.extend_from_slice(&samples);
+        let (_, tokens, times) = l.rec.decode(&x, &hot);
+        Ok(after_context(&tokens, &times, before.len() as f32 / RATE as f32).0)
+    })
+    .await
+    .map_err(AppError::internal)??;
+    log::info!("lightsper-model: short piece after context in {} ms", t0.elapsed().as_millis());
+    used();
     Ok(super::soundfix::correct(&text, words, &super::learn::is_common))
 }
 
@@ -843,6 +919,325 @@ mod tests {
             }
         }
         assert!(fails.is_empty(), "last word lost: {fails:?}");
+    }
+
+    // ---- short-phrase language experiments (real model, public/synthetic audio) ----
+
+    fn wav16(path: &Path) -> Vec<f32> {
+        let b = std::fs::read(path).unwrap();
+        let rate = u32::from_le_bytes(b[24..28].try_into().unwrap()) as usize;
+        let mut i = 12;
+        while &b[i..i + 4] != b"data" {
+            i += 8 + u32::from_le_bytes(b[i + 4..i + 8].try_into().unwrap()) as usize;
+        }
+        let pcm: Vec<f32> = b[i + 8..].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();
+        let k = (rate / RATE as usize).max(1);
+        pcm.chunks(k).map(|c| c.iter().sum::<f32>() / c.len() as f32).collect()
+    }
+
+    fn norm(s: &str) -> String {
+        let plain: String = s
+            .to_lowercase()
+            .chars()
+            .map(|c| match c {
+                'á' | 'à' | 'ã' | 'â' => 'a',
+                'é' | 'ê' => 'e',
+                'í' => 'i',
+                'ó' | 'õ' | 'ô' => 'o',
+                'ú' | 'ü' => 'u',
+                c => c,
+            })
+            .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+            .collect();
+        plain.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// Looks like Portuguese or English, not Spanish.
+    fn foreign(text: &str) -> bool {
+        const W: [&str; 24] = [
+            "ola", "olha", "yeah", "the", "to", "nao", "you", "yes", "hello", "hi", "ok", "oh", "uh", "okay", "thank", "obrigado", "tchau",
+            "papa", "bye", "so", "well", "no", "right", "um",
+        ];
+        let low = text.to_lowercase();
+        low.contains(['ã', 'õ', 'ç', 'ô', 'ê'])
+            || norm(&low).split(' ').any(|w| ["ola", "olha", "yeah", "the", "to", "nao", "you", "yes", "hello", "hi", "okay", "thank", "obrigado", "tchau", "bye", "well", "right", "um", "uh"].contains(&w) && W.contains(&w))
+    }
+
+    fn wer(reference: &str, hyp: &str) -> (usize, usize) {
+        let (r, h): (Vec<String>, Vec<String>) = (norm(reference).split(' ').map(String::from).collect(), norm(hyp).split(' ').map(String::from).collect());
+        let mut d: Vec<usize> = (0..=h.len()).collect();
+        for i in 1..=r.len() {
+            let mut prev = d[0];
+            d[0] = i;
+            for j in 1..=h.len() {
+                let cur = d[j];
+                d[j] = (prev + (r[i - 1] != h[j - 1]) as usize).min(d[j] + 1).min(d[j - 1] + 1);
+                prev = cur;
+            }
+        }
+        (d[h.len()], r.len())
+    }
+
+    fn zeros(secs: f32) -> Vec<f32> {
+        vec![0.0; (secs * RATE as f32) as usize]
+    }
+
+    /// The piece after `ctx` seconds of what came before it in the dictation.
+    fn after(l: &Loaded, before: &[f32], piece: &[f32], secs: f32, hot: &str) -> String {
+        let n = ((secs * RATE as f32) as usize).min(before.len());
+        if n == 0 {
+            return l.rec.decode(piece, hot).0;
+        }
+        let mut x = before[before.len() - n..].to_vec();
+        x.extend_from_slice(piece);
+        let (_, t, ts) = l.rec.decode(&x, hot);
+        after_context(&t, &ts, n as f32 / RATE as f32).0
+    }
+
+    const HOT_WORDS: [&str; 14] = ["hola", "sí", "dale", "gracias", "che", "vos", "papá", "mamá", "callate", "chau", "bueno", "mirá", "tu papá", "nos vemos"];
+
+    #[derive(Default)]
+    struct Score {
+        ok: usize,
+        foreign: usize,
+        other: usize,
+        ms: u128,
+    }
+    impl Score {
+        fn add(&mut self, expected: &str, got: &str, ms: u128) {
+            self.ms += ms;
+            if norm(expected) == norm(got) {
+                self.ok += 1;
+            } else if foreign(got) {
+                self.foreign += 1;
+            } else {
+                self.other += 1;
+            }
+        }
+        fn show(&self, name: &str, n: usize) {
+            eprintln!("{name:<22} exact {:>2}/{n}  foreign {:>2}  other {:>2}  avg {} ms", self.ok, self.foreign, self.other, self.ms / n.max(1) as u128);
+        }
+    }
+
+    #[test]
+    #[ignore = "needs the model on disk (about 680 MB)"]
+    fn the_real_model_keeps_short_phrases_in_spanish() {
+        let root = PathBuf::from(std::env::var("LIGHTSPER_MODEL_ROOT").unwrap());
+        let dir = PathBuf::from(std::env::var("LIGHTSPER_LANG_DIR").unwrap());
+        let eval = PathBuf::from(std::env::var("LIGHTSPER_EVAL_DIR").unwrap());
+        let l = open_at(&root).unwrap();
+        let words: Vec<String> = HOT_WORDS.iter().map(|s| s.to_string()).collect();
+        let hot = hotwords(&words, &l.pieces);
+        let t = |f: &mut dyn FnMut() -> String| {
+            let t0 = Instant::now();
+            let r = f();
+            (r, t0.elapsed().as_millis())
+        };
+        // (expected text, alone audio, a longer earlier sentence in the same dictation)
+        let tts: Vec<(String, Vec<f32>)> = [
+            ("p01", "Hola."), ("p02", "Tu papá."), ("p03", "Sí."), ("p04", "Dale."), ("p05", "Callate."), ("p06", "Gracias."), ("p07", "Nos vemos."),
+            ("p08", "Che, vení."), ("p09", "Mi mamá."), ("p10", "Buen día."), ("p11", "Vos sabés."), ("p12", "No sé."), ("p13", "Está bien."),
+            ("p14", "Perfecto."), ("p15", "Bueno."), ("p16", "Chau."), ("p17", "Hola, che."), ("p18", "Gracias, nos vemos."), ("p19", "Tu mamá."),
+            ("p20", "Qué lindo."),
+        ]
+        .iter()
+        .map(|(f, e)| (e.to_string(), wav16(&dir.join(format!("{f}.wav")))))
+        .collect();
+        let pres = [wav16(&dir.join("pre1.wav")), wav16(&dir.join("pre2.wav"))];
+        // real Argentine short lines and a longer line of the same speaker
+        let idx = std::fs::read_to_string(eval.join("line_index_male.tsv")).unwrap();
+        let rows: Vec<(String, String)> = idx.lines().filter_map(|r| r.split_once('\t')).map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        let spk = |id: &str| id.split('_').nth(1).unwrap_or("").to_string();
+        let real: Vec<(String, Vec<f32>, Vec<f32>)> = rows
+            .iter()
+            .filter(|(_, e)| e.split_whitespace().count() <= 3)
+            .filter_map(|(id, e)| {
+                let long = rows.iter().find(|(i2, e2)| spk(i2) == spk(id) && e2.split_whitespace().count() >= 6)?;
+                Some((e.clone(), wav16(&eval.join("male").join(format!("{id}.wav"))), wav16(&eval.join("male").join(format!("{}.wav", long.0)))))
+            })
+            .collect();
+        eprintln!("tts phrases {}, real short {}", tts.len(), real.len());
+
+        for (label, cases) in [
+            ("TTS", tts.iter().map(|(e, a)| (e.clone(), a.clone(), pres.to_vec())).collect::<Vec<_>>()),
+            ("REAL", real.iter().map(|(e, a, p)| (e.clone(), a.clone(), vec![p.clone()])).collect::<Vec<_>>()),
+        ] {
+            let pause = zeros(0.6);
+            let mut alone: Vec<(&str, Score)> = ["base", "hot", "pad 0.3/0.4"].iter().map(|n| (*n, Score::default())).collect();
+            let mut aft: Vec<(&str, Score)> = ["base(tail)", "ctx1s", "ctx2s", "ctx3s", "hot(tail)", "hot+ctx2s", "retry-ctx2s"].iter().map(|n| (*n, Score::default())).collect();
+            let (mut n_alone, mut n_after, mut retries) = (0, 0, 0);
+            for (exp, audio, prefixes) in &cases {
+                n_alone += 1;
+                let (g, ms) = t(&mut || l.rec.decode(audio, "").0);
+                alone[0].1.add(exp, &g, ms);
+                if label == "TTS" && alone[0].1.ok + alone[0].1.foreign + alone[0].1.other == n_alone && norm(exp) != norm(&g) {
+                    eprintln!("  alone miss: {exp:?} -> {g:?}");
+                }
+                let (g, ms) = t(&mut || l.rec.decode(audio, &hot).0);
+                alone[1].1.add(exp, &g, ms);
+                let mut padded = zeros(0.3);
+                padded.extend_from_slice(audio);
+                padded.extend(zeros(0.4));
+                let (g, ms) = t(&mut || l.rec.decode(&padded, "").0);
+                alone[2].1.add(exp, &g, ms);
+                for pre in prefixes {
+                    n_after += 1;
+                    // cut in the middle of the pause: the piece before ends there, the tail starts there
+                    let mut before = pre.clone();
+                    before.extend_from_slice(&pause[..pause.len() / 2]);
+                    let mut tail = pause[pause.len() / 2..].to_vec();
+                    tail.extend_from_slice(audio);
+                    let (g, ms) = t(&mut || l.rec.decode(&tail, "").0);
+                    aft[0].1.add(exp, &g, ms);
+                    if label == "TTS" && norm(exp) != norm(&g) {
+                        eprintln!("  tail miss: {exp:?} -> {g:?}");
+                    }
+                    let mut c2 = String::new();
+                    for (k, secs) in [1.0f32, 2.0, 3.0].iter().enumerate() {
+                        let (g, ms) = t(&mut || after(&l, &before, &tail, *secs, ""));
+                        if k == 1 {
+                            c2 = g.clone();
+                        }
+                        aft[1 + k].1.add(exp, &g, ms);
+                    }
+                    let (g, ms) = t(&mut || l.rec.decode(&tail, &hot).0);
+                    aft[4].1.add(exp, &g, ms);
+                    let (g, ms) = t(&mut || after(&l, &before, &tail, 2.0, &hot));
+                    aft[5].1.add(exp, &g, ms);
+                    // retry: base first, once more with context only when it looks foreign
+                    let first = l.rec.decode(&tail, "").0;
+                    let (g, ms) = if foreign(&first) {
+                        retries += 1;
+                        let (g, ms) = t(&mut || c2.clone());
+                        (g, ms)
+                    } else {
+                        (first, 0)
+                    };
+                    aft[6].1.add(exp, &g, ms);
+                }
+            }
+            eprintln!("===== {label}: {n_alone} phrases alone");
+            for (n, s) in &alone {
+                s.show(n, n_alone);
+            }
+            eprintln!("===== {label}: {n_after} after a sentence + pause (tail decode)");
+            for (n, s) in &aft {
+                s.show(n, n_after);
+            }
+            eprintln!("retries triggered: {retries} of {n_after}");
+        }
+    }
+
+    /// Long Argentine speech: dictations of three same-speaker lines with
+    /// pauses, cut at the pauses; word error rate and false hotword insertions
+    /// with and without context / hotwords.
+    #[test]
+    #[ignore = "needs the model on disk (about 680 MB)"]
+    fn the_real_model_long_speech_with_context_and_hotwords() {
+        let root = PathBuf::from(std::env::var("LIGHTSPER_MODEL_ROOT").unwrap());
+        let eval = PathBuf::from(std::env::var("LIGHTSPER_EVAL_DIR").unwrap());
+        let max_groups: usize = std::env::var("LIGHTSPER_GROUPS").ok().and_then(|v| v.parse().ok()).unwrap_or(40);
+        let l = open_at(&root).unwrap();
+        let words: Vec<String> = HOT_WORDS.iter().map(|s| s.to_string()).collect();
+        let hot = hotwords(&words, &l.pieces);
+        let idx = std::fs::read_to_string(eval.join("line_index_male.tsv")).unwrap();
+        let mut by: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+        for r in idx.lines().filter_map(|r| r.split_once('\t')) {
+            if r.1.split_whitespace().count() >= 5 {
+                by.entry(r.0.split('_').nth(1).unwrap_or("").to_string()).or_default().push((r.0.to_string(), r.1.to_string()));
+            }
+        }
+        let pause = zeros(0.6);
+        let names = ["base", "ctx2s", "hot", "hot+ctx2s"];
+        let mut errs = [(0usize, 0usize, 0usize, 0u128); 4]; // wrong words, ref words, hotword insertions, ms
+        let mut groups = 0;
+        'outer: for lines in by.values() {
+            for g in lines.chunks_exact(3) {
+                if groups >= max_groups {
+                    break 'outer;
+                }
+                groups += 1;
+                let clips: Vec<Vec<f32>> = g.iter().map(|(id, _)| wav16(&eval.join("male").join(format!("{id}.wav")))).collect();
+                let mut full = Vec::new();
+                let mut cuts = vec![0usize];
+                for (i, c) in clips.iter().enumerate() {
+                    full.extend_from_slice(c);
+                    if i + 1 < clips.len() {
+                        full.extend_from_slice(&pause[..pause.len() / 2]);
+                        cuts.push(full.len());
+                        full.extend_from_slice(&pause[pause.len() / 2..]);
+                    }
+                }
+                cuts.push(full.len());
+                let reference = g.iter().map(|(_, e)| e.as_str()).collect::<Vec<_>>().join(" ");
+                for (v, (use_ctx, use_hot)) in [(false, false), (true, false), (false, true), (true, true)].into_iter().enumerate() {
+                    let t0 = Instant::now();
+                    let texts: Vec<String> = (0..cuts.len() - 1)
+                        .map(|i| {
+                            let piece = &full[cuts[i]..cuts[i + 1]];
+                            let h = if use_hot { hot.as_str() } else { "" };
+                            if use_ctx && i > 0 { after(&l, &full[..cuts[i]], piece, 2.0, h) } else { l.rec.decode(piece, h).0 }
+                        })
+                        .collect();
+                    errs[v].3 += t0.elapsed().as_millis();
+                    let text = join(&texts, &crate::dictation::learn::is_common);
+                    let (e, n) = wer(&reference, &text);
+                    errs[v].0 += e;
+                    errs[v].1 += n;
+                    let (hyp, rf) = (norm(&text), norm(&reference));
+                    for w in HOT_WORDS.iter().filter(|w| !w.contains(' ')).map(|w| norm(w)) {
+                        let c = |s: &str| s.split(' ').filter(|x| *x == w).count();
+                        errs[v].2 += c(&hyp).saturating_sub(c(&rf));
+                    }
+                }
+            }
+        }
+        eprintln!("long speech: {groups} dictations of 3 lines");
+        for (n, e) in names.iter().zip(errs) {
+            eprintln!("{n:<10} WER {:.2}%  false hotword insertions {}  decode {} ms total", e.0 as f64 * 100.0 / e.1 as f64, e.2, e.3);
+        }
+    }
+
+    fn toks_at(list: &[(&str, f32)]) -> (Vec<String>, Vec<f32>) {
+        (list.iter().map(|(t, _)| t.to_string()).collect(), list.iter().map(|(_, t)| *t).collect())
+    }
+
+    #[test]
+    fn words_heard_inside_the_context_are_not_the_pieces() {
+        let (t, ts) = toks_at(&[(" fechas", 0.2), (",", 0.5), (" me", 2.1), (" escribe", 2.4)]);
+        let (text, toks, times) = after_context(&t, &ts, 2.0);
+        assert_eq!(text, "Me escribe");
+        assert_eq!(toks, [" me", " escribe"]);
+        assert!((times[0] - 0.1).abs() < 1e-4, "{times:?}");
+    }
+
+    #[test]
+    fn a_word_stamped_just_before_the_seam_is_the_pieces() {
+        let (t, ts) = toks_at(&[(" hola", 1.98)]);
+        assert_eq!(after_context(&t, &ts, 2.0).0, "Hola");
+    }
+
+    #[test]
+    fn a_piece_that_said_nothing_after_the_context_is_empty() {
+        let (t, ts) = toks_at(&[(" fechas", 0.2)]);
+        assert_eq!(after_context(&t, &ts, 2.0).0, "");
+    }
+
+    #[test]
+    fn a_lone_english_or_portuguese_word_is_the_spanish_one_when_dictating_spanish() {
+        assert_eq!(fix_language("es", "Yeah."), "Sí.");
+        assert_eq!(fix_language("es", "Tchau."), "Chau.");
+        assert_eq!(fix_language("es", "Olá."), "Hola.");
+        assert_eq!(fix_language("es", "Olha"), "Hola");
+        assert_eq!(fix_language("es", "Olha?"), "Hola?");
+    }
+
+    #[test]
+    fn other_languages_and_longer_texts_are_left_alone() {
+        assert_eq!(fix_language("en", "Yeah."), "Yeah.");
+        assert_eq!(fix_language("auto", "Yeah."), "Yeah.");
+        assert_eq!(fix_language("es", "Yeah, it works."), "Yeah, it works.");
+        assert_eq!(fix_language("es", "Hola."), "Hola.");
     }
 
     fn common(w: &str) -> bool {
