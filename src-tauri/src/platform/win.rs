@@ -687,6 +687,9 @@ fn put_to_rest<R: Runtime>(w: &WebviewWindow<R>, ticket: u64) {
                 let recording = crate::recording::running();
                 if on_screen || !crate::power::may_close_now(crate::power::level(), &label, recording) {
                     rest_book(|b| b.skipped(&label, ticket));
+                    if !on_screen && crate::power::close_again_later(crate::power::level(), &label, recording) {
+                        webview_hidden(&w);
+                    }
                     return;
                 }
                 if rest_book(|b| b.close(&label, ticket)) {

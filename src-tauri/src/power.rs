@@ -89,6 +89,12 @@ pub fn may_close_now(l: Level, label: &str, recording: bool) -> bool {
     closes_when_hidden(l, label) && !(recording && matches!(label, "recbar" | "recframe" | "recclicks"))
 }
 
+/// A close held back only by a recording (its save can outlast the grace):
+/// the hide timer runs again, so the window still closes once it ends.
+pub fn close_again_later(l: Level, label: &str, recording: bool) -> bool {
+    closes_when_hidden(l, label) && !may_close_now(l, label, recording)
+}
+
 /// The window is built at startup instead of on first use.
 pub fn preloads(l: Level, label: &str) -> bool {
     !closes_when_hidden(l, label)
@@ -181,6 +187,16 @@ mod tests {
         // The clipboard panel opens on a hotkey: kept loaded but in Ultra ahorro.
         assert!(preloads(Level::Normal, "clipboard"));
         assert!(!closes_when_hidden(Level::Light, "clipboard"));
+    }
+
+    #[test]
+    fn a_close_held_back_by_a_recording_is_tried_again() {
+        // The save after a recording can outlast the grace: the bar and frame
+        // must still close once it ends, not stay loaded until the next hide.
+        assert!(close_again_later(Level::Normal, "recframe", true));
+        assert!(!close_again_later(Level::Normal, "recframe", false));
+        assert!(!close_again_later(Level::Normal, "clipboard", true));
+        assert!(!close_again_later(Level::Normal, "dictation", true));
     }
 
     #[test]
