@@ -287,6 +287,25 @@ pub fn is_ready(label: &str) -> bool {
     with_show(|s| s.ready.contains(label))
 }
 
+/// Wait until every page in `labels` reported ready, at most `max`. True
+/// when all did. On the main thread it returns false at once: the pages load
+/// on that thread, so waiting there would only hold them up.
+pub fn wait_ready(labels: &[&str], max: std::time::Duration) -> bool {
+    if MAIN_THREAD.get().is_some_and(|id| *id == std::thread::current().id()) {
+        return labels.iter().all(|l| is_ready(l));
+    }
+    let t0 = Instant::now();
+    loop {
+        if labels.iter().all(|l| is_ready(l)) {
+            return true;
+        }
+        if t0.elapsed() >= max {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+}
+
 /// A reloaded/recreated page must report ready again.
 pub fn forget_ready(label: &str) {
     with_show(|s| s.ready.remove(label));
@@ -492,6 +511,15 @@ pub fn open_onboarding(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn waiting_for_pages_returns_once_they_report_ready_or_at_the_limit() {
+        with_show(|s| s.mark_ready("wait-a"));
+        let t = std::time::Instant::now();
+        assert!(wait_ready(&["wait-a"], std::time::Duration::from_secs(5)));
+        assert!(t.elapsed() < std::time::Duration::from_secs(1), "a ready page is not waited for");
+        assert!(!wait_ready(&["wait-a", "wait-never"], std::time::Duration::from_millis(60)));
+    }
+
     use super::*;
 
     #[test]

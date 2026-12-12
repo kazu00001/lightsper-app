@@ -111,9 +111,14 @@ pub fn show(app: &AppHandle, monitor: &MonitorInfo, area: Rect, full_screen: boo
         draw_mode: DRAW.load(Ordering::Relaxed),
     };
     *FRAME_INFO.lock() = Some(info.clone());
-    // Closed while hidden in "Ultra ahorro": built again here. Both pages ask
-    // for their state when they load, so nothing sent before is missed.
+    // Built on use and closed after they hide: built again here when
+    // missing. Both pages ask for their state when they load, so nothing sent
+    // before is missed; the first show waits for them (the recording itself
+    // already runs) so the controls never appear half drawn.
     prewarm(app);
+    if !winmgr::wait_ready(&[BAR, FRAME], std::time::Duration::from_millis(1500)) {
+        log::warn!("recording: controls shown before their pages were ready");
+    }
     if let Some(w) = win(app, FRAME) {
         let _ = w.emit_to(FRAME, EVENT_FRAME, &info);
         platform::set_window_rect(&w, monitor.rect);
