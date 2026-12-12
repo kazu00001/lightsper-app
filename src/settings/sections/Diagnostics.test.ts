@@ -33,7 +33,7 @@ describe("Diagnostics log helpers", () => {
 describe("supportText", () => {
   const info = { name: "Lightsper", version: "0.2.1", platform: "windows", debug: false, buildDate: "2026-12-10", windowsBuild: "Windows 11 (10.0.26300)" };
   const settings = {
-    transcription: { engine: "local", groqModel: "whisper-large-v3-turbo", localModel: "large-v3-turbo", language: "es", autoPaste: true },
+    transcription: { engine: "local", groqModel: "whisper-large-v3-turbo", localModel: "lightsper", language: "es", autoPaste: true },
     appearance: { theme: "plum", mode: "dark" },
     hotkeys: { dictation: "Alt+Shift+Space", capture: "Alt+Shift+KeyS", record: "Alt+Shift+KeyR", clipboard: "Alt+Shift+KeyV" },
     app: { autostart: true },

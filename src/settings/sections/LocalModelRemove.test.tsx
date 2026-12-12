@@ -35,7 +35,8 @@ beforeEach(() => {
   api.dictation.localModelStatus.mockResolvedValue({
     installed: true,
     legacy: false,
-    model: "large-v3-turbo",
+    model: "lightsper",
+    version: "v1",
     sizeBytes: SIZE,
     installing: false,
     progress: null,
@@ -55,7 +56,7 @@ async function show() {
   const transcription = {
     engine: "local",
     groqModel: "whisper-large-v3-turbo",
-    localModel: "large-v3-turbo",
+    localModel: "lightsper",
     language: "es",
     micDevice: null,
     keepMicReady: false,
@@ -78,7 +79,7 @@ async function confirmRemove() {
 describe("Modelo local: tamaño y memoria", () => {
   it("says the real download size and the memory it keeps while in use", async () => {
     await show();
-    expect(host.textContent).toContain("Se descarga una sola vez (unos 575 MB)");
+    expect(host.textContent).toContain("Se descarga una sola vez (unos 680 MB)");
     expect(host.textContent).toContain("Mientras dictás queda cargado y usa unos 1 GB de memoria");
     expect(host.textContent).toContain("se libera solo al rato de no usarlo");
     expect(host.textContent).not.toContain("1,6 GB");
@@ -89,12 +90,14 @@ describe("Lightsper Model", () => {
   it("is the one local model: named, explained, nothing to choose", async () => {
     await show();
     expect(host.textContent).toContain("Lightsper Model");
-    expect(host.textContent).toContain("Basado en Whisper Large v3 Turbo");
+    expect(host.textContent).toContain("Lightsper Model v1");
+    expect(host.textContent).toContain("Basado en Parakeet TDT v3 de NVIDIA (CC BY 4.0)");
+    expect(host.textContent).not.toContain("Whisper");
     expect(host.querySelector('[aria-label="Modelo local"]')).toBeNull();
   });
 
   it("keeps dictating with an older model and offers Lightsper Model", async () => {
-    api.dictation.localModelStatus.mockResolvedValue({ installed: false, legacy: true, model: "large-v3-turbo", sizeBytes: SIZE, installing: false, progress: null, error: null });
+    api.dictation.localModelStatus.mockResolvedValue({ installed: false, legacy: true, model: "lightsper", version: "v1", sizeBytes: SIZE, installing: false, progress: null, error: null });
     await show();
     expect(host.textContent).toContain("Estás dictando con un modelo anterior");
     expect(host.textContent).not.toContain("Sin un modelo instalado");

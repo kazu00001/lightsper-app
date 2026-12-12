@@ -1,6 +1,13 @@
 fn main() {
     println!("cargo:rustc-env=LIGHTSPER_BUILD_DATE={}", build_date());
     println!("cargo:rerun-if-changed=build.rs");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        // Lightsper Model's engine library comes with the model download,
+        // not with the app: it is loaded on first use (dictation/lsmodel.rs),
+        // so the app starts without it.
+        println!("cargo:rustc-link-arg=/DELAYLOAD:sherpa-onnx-c-api.dll");
+        println!("cargo:rustc-link-arg=delayimp.lib");
+    }
     tauri_build::build()
 }
 

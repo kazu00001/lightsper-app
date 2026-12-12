@@ -1,4 +1,9 @@
-//! Local engine: whisper.cpp CLI (`whisper-cli`) as a subprocess.
+//! Local engine. Lightsper Model (`lsmodel`, Parakeet) is the one local
+//! model; an install that still has whisper.cpp from an older version keeps
+//! dictating with it until Lightsper Model is installed, which deletes it.
+//!
+//! whisper.cpp, for those installs: the CLI (`whisper-cli`) as a subprocess
+//! and the resident server (`resident`).
 //!
 //! Sources (verified 2026-11-26):
 //! - Binary: GitHub release `b5907` of ggml-org/whisper.cpp, asset
@@ -31,12 +36,6 @@ pub struct ModelSpec {
     pub asset: Asset,
 }
 
-pub const BIN: Asset = Asset {
-    url: "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip",
-    sha256: "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b",
-    size: 9_168_428,
-};
-
 /// "Lightsper Model": the one local model. Large v3 Turbo, quantized (about
 /// a third of the full download, near-identical accuracy), run with
 /// Lightsper's own decoding: the chosen language framed first, a retry when
@@ -57,6 +56,14 @@ pub const MODELS: [ModelSpec; 1] = [
 
 pub fn model_spec(id: &str) -> Option<&'static ModelSpec> {
     MODELS.iter().find(|m| m.id == id)
+}
+
+/// The id of the one local model, Lightsper Model, in settings and calls.
+pub const MODEL_ID: &str = "lightsper";
+
+/// An id the install call accepts: Lightsper Model, also by its old id.
+pub fn known_model(id: &str) -> bool {
+    id == MODEL_ID || model_spec(id).is_some()
 }
 
 /// Models the app offered before Lightsper Model, best first. One already on
@@ -168,18 +175,6 @@ pub fn parse_output(txt: &str) -> String {
     re.replace_all(&joined, "").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Flatten a zip entry to a bare file name (also blocks `..` traversal).
-pub fn zip_entry_name(entry: &str) -> Option<String> {
-    if entry.ends_with('/') || entry.ends_with('\\') {
-        return None;
-    }
-    let name = entry.rsplit(['/', '\\']).next()?.trim();
-    if name.is_empty() || name == "." || name == ".." {
-        return None;
-    }
-    Some(name.to_string())
-}
-
 // ------------------------------------------------------------ install ----
 
 fn root(app: &AppHandle) -> PathBuf {
@@ -203,21 +198,6 @@ pub fn server_path(app: &AppHandle) -> PathBuf {
     bin_dir(app).join(if cfg!(windows) { "whisper-server.exe" } else { "whisper-server" })
 }
 
-pub fn model_path(app: &AppHandle, id: &str) -> Option<PathBuf> {
-    model_spec(id).map(|m| models_dir(app).join(m.file))
-}
-
-fn model_ready(app: &AppHandle, id: &str) -> bool {
-    match (model_spec(id), model_path(app, id)) {
-        (Some(spec), Some(p)) => std::fs::metadata(p).map(|m| m.len() == spec.asset.size).unwrap_or(false),
-        _ => false,
-    }
-}
-
-pub fn is_installed(app: &AppHandle, id: &str) -> bool {
-    cli_path(app).exists() && model_ready(app, id)
-}
-
 /// The model file transcriptions load: Lightsper Model, or an older one
 /// still on disk until it is installed. None when nothing can transcribe.
 pub fn usable_model(app: &AppHandle) -> Option<PathBuf> {
@@ -237,6 +217,8 @@ pub struct LocalModelStatus {
     /// Lightsper Model is not in, but an older model still dictates.
     pub legacy: bool,
     pub model: String,
+    /// Lightsper Model's version on disk ("v1"), or the one an install gets.
+    pub version: String,
     pub size_bytes: u64,
     pub installing: bool,
     pub progress: Option<f64>,
@@ -249,27 +231,18 @@ pub fn status(app: &AppHandle) -> LocalModelStatus {
 
 /// Status of `wanted` (or the selected model): Settings asks for the model
 /// on screen, which may not be saved yet.
-pub fn status_for(app: &AppHandle, wanted: Option<&str>) -> LocalModelStatus {
+pub fn status_for(app: &AppHandle, _wanted: Option<&str>) -> LocalModelStatus {
     let installing = INSTALLING.load(Ordering::SeqCst);
-    let (busy_model, progress, error) = LAST.lock().clone();
-    let model = if installing {
-        busy_model.unwrap_or_default()
-    } else {
-        wanted
-            .filter(|id| model_spec(id).is_some())
-            .map(str::to_string)
-            .unwrap_or_else(|| crate::settings::get(app).transcription.local_model)
-    };
-    let size_bytes = model_spec(&model).map(|m| m.asset.size).unwrap_or(0);
-    let installed = is_installed(app, &model);
-    let legacy = !installed
-        && cli_path(app).exists()
-        && usable_model_in(&models_dir(app), MODELS[0].asset.size).is_some_and(|(_, old)| old);
+    let (_, progress, error) = LAST.lock().clone();
+    let version = super::lsmodel::installed_version(app);
+    let installed = version.is_some();
+    let legacy = !installed && usable_model(app).is_some();
     LocalModelStatus {
         installed,
         legacy,
-        model,
-        size_bytes,
+        model: MODEL_ID.to_string(),
+        version: version.unwrap_or_else(|| super::lsmodel::VERSION.to_string()),
+        size_bytes: super::lsmodel::size(),
         installing,
         progress: if installing { progress } else { None },
         error,
@@ -280,7 +253,7 @@ fn emit(app: &AppHandle) {
     let _ = app.emit("dictation:local-model", status(app));
 }
 
-async fn download(app: &AppHandle, asset: &Asset, dest: &Path, done_before: u64, total: u64) -> AppResult<()> {
+pub(super) async fn download(app: &AppHandle, asset: &Asset, dest: &Path, done_before: u64, total: u64) -> AppResult<()> {
     use futures_util::StreamExt;
     use tokio::io::AsyncWriteExt;
     let part = dest.with_extension("part");
@@ -328,70 +301,36 @@ async fn download(app: &AppHandle, asset: &Asset, dest: &Path, done_before: u64,
     Ok(())
 }
 
-fn extract_zip(zip_path: &Path, dir: &Path) -> AppResult<()> {
-    let f = std::fs::File::open(zip_path)?;
-    let mut z = zip::ZipArchive::new(f).map_err(|e| AppError::new("unzip", "No se pudo abrir el motor descargado. Reintentá.").with_detail(e.to_string()))?;
-    std::fs::create_dir_all(dir)?;
-    for i in 0..z.len() {
-        let mut entry = z.by_index(i).map_err(|e| AppError::internal(e))?;
-        let Some(name) = zip_entry_name(entry.name()) else { continue };
-        let mut out = std::fs::File::create(dir.join(name))?;
-        std::io::copy(&mut entry, &mut out)?;
-    }
-    Ok(())
-}
-
 async fn install_inner(app: &AppHandle, id: &str) -> AppResult<()> {
     if cfg!(not(windows)) {
         return Err(AppError::new("local_unsupported", "El motor local todavía no está disponible en este sistema."));
     }
-    let spec = model_spec(id).ok_or_else(|| AppError::bad_args(format!("modelo desconocido: {id}")))?;
-    let need_bin = !cli_path(app).exists();
-    let need_model = !model_ready(app, id);
-    let total = if need_bin { BIN.size } else { 0 } + if need_model { spec.asset.size } else { 0 };
-    let mut done = 0;
-    if need_bin {
-        let zip_path = root(app).join("whisper-bin.zip");
-        std::fs::create_dir_all(root(app))?;
-        download(app, &BIN, &zip_path, 0, total).await?;
-        let (zp, bd) = (zip_path.clone(), bin_dir(app));
-        tokio::task::spawn_blocking(move || extract_zip(&zp, &bd)).await.map_err(AppError::internal)??;
-        let _ = std::fs::remove_file(&zip_path);
-        if !cli_path(app).exists() {
-            return Err(AppError::new(
-                "local_bin_missing",
-                "El paquete descargado no trae whisper-cli. Reintentá más tarde.",
-            ));
-        }
-        done += BIN.size;
+    if !known_model(id) {
+        return Err(AppError::bad_args(format!("modelo desconocido: {id}")));
     }
-    if need_model {
-        std::fs::create_dir_all(models_dir(app))?;
-        let dest = model_path(app, id).expect("known model");
-        download(app, &spec.asset, &dest, done, total).await?;
-    }
-    Ok(())
+    super::lsmodel::install(app).await
 }
 
 pub async fn install(app: &AppHandle, id: &str) -> AppResult<bool> {
     if INSTALLING.swap(true, Ordering::SeqCst) {
         return Err(AppError::new("busy", "Ya se está instalando un modelo."));
     }
-    *LAST.lock() = (Some(id.to_string()), Some(0.0), None);
+    *LAST.lock() = (Some(MODEL_ID.to_string()), Some(0.0), None);
     emit(app);
+    // A complete model already there: this only brings its newer parts.
+    let updating = super::lsmodel::is_usable(app);
     let res = install_inner(app, id).await;
     INSTALLING.store(false, Ordering::SeqCst);
     match &res {
         Ok(()) => {
             LAST.lock().2 = None;
-            // The server may hold an older model; it starts again with this one.
+            // whisper.cpp from an older version is not needed any more.
             super::resident::stop().await;
-            remove_legacy_in(&models_dir(app));
-            if crate::settings::get(app).transcription.local_model != id {
-                let id = id.to_string();
-                let _ = crate::settings::mutate(app, |s| s.transcription.local_model = id);
+            remove_whisper(app);
+            if crate::settings::get(app).transcription.local_model != MODEL_ID {
+                let _ = crate::settings::mutate(app, |s| s.transcription.local_model = MODEL_ID.to_string());
             }
-            log::info!("local whisper model '{id}' installed");
+            log::info!("Lightsper Model {} installed", super::lsmodel::VERSION);
         }
         Err(e) => {
             LAST.lock().2 = Some(e.message.clone());
@@ -402,10 +341,37 @@ pub async fn install(app: &AppHandle, id: &str) -> AppResult<bool> {
     // The one place a download ends (a second start was refused above), so
     // the toast fires once per download, whether or not a guide is open.
     match &res {
+        Ok(()) if updating => crate::toast::success(app, &updated_toast()),
         Ok(()) => crate::toast::success(app, ready_toast()),
         Err(e) => crate::toast::error(app, &failed_toast(&e.message)),
     }
     res.map(|_| true)
+}
+
+/// whisper.cpp (engine and models) from an older version: all of it.
+fn remove_whisper(app: &AppHandle) {
+    let dir = root(app);
+    if dir.exists() {
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => log::info!("whisper.cpp from an older version deleted"),
+            Err(e) => log::warn!("could not delete whisper.cpp: {e}"),
+        }
+    }
+}
+
+/// At start: tidy Lightsper Model's folder and, when this version changes
+/// parts of an installed model, download those parts in the background.
+pub fn on_start(app: &AppHandle) {
+    super::lsmodel::tidy(app);
+    if super::lsmodel::is_usable(app) && super::lsmodel::pending_bytes(app) > 0 {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            // Not while the app is still starting.
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            log::info!("Lightsper Model: updating to {}", super::lsmodel::VERSION);
+            let _ = install(&app, MODEL_ID).await;
+        });
+    }
 }
 
 /// Delete one model file; the engine and the other models stay.
@@ -421,13 +387,14 @@ pub fn remove(app: &AppHandle) -> AppResult<bool> {
     if INSTALLING.load(Ordering::SeqCst) {
         return Err(AppError::new("busy", "Esperá a que termine la instalación."));
     }
-    let id = crate::settings::get(app).transcription.local_model;
-    if let Some(spec) = model_spec(&id) {
-        remove_model_in(&models_dir(app), spec.file)?;
-    }
-    remove_legacy_in(&models_dir(app));
+    super::lsmodel::remove(app)?;
     *LAST.lock() = (None, None, None);
-    super::resident::stop_soon();
+    // An older whisper.cpp goes too, once its server has stopped.
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move {
+        super::resident::stop().await;
+        remove_whisper(&a);
+    });
     emit(app);
     Ok(true)
 }
@@ -468,12 +435,17 @@ pub fn ensure_ready(app: &AppHandle, _id: &str) -> AppResult<()> {
     // more), not "missing".
     let installing = INSTALLING.load(Ordering::SeqCst);
     let progress = LAST.lock().1;
-    gate(usable_model(app).is_some(), installing, progress)
+    gate(super::lsmodel::is_usable(app) || usable_model(app).is_some(), installing, progress)
 }
 
 /// Toast text when a download ends well.
 fn ready_toast() -> &'static str {
     "El modelo local ya está listo."
+}
+
+/// Toast text when a newer version of the model is in place.
+fn updated_toast() -> String {
+    format!("Lightsper Model se actualizó a {}.", super::lsmodel::VERSION)
 }
 
 /// Toast text when a download fails: what it is about, then the cause as
@@ -519,6 +491,10 @@ pub fn model_needs_warm(last: Option<Instant>, now: Instant) -> bool {
 /// cache instead of the disk. The user's speech hides the cost. Cheaper
 /// stand-in for a resident whisper process (audit D9).
 pub fn prewarm_model(app: &AppHandle) {
+    if super::lsmodel::is_usable(app) {
+        super::lsmodel::warm(app);
+        return;
+    }
     // The model starts loading in the resident engine while you speak.
     super::resident::warm(app);
     {
@@ -653,7 +629,15 @@ pub fn wrong_language(language: &str, text: &str) -> bool {
     en >= 3 && en > mine * 2
 }
 
+/// The dictionary's words, for Lightsper Model to push and fix.
+fn dictionary_words(app: &AppHandle) -> Vec<String> {
+    super::dict::rules_words(&super::session::dict_rules(app))
+}
+
 pub async fn transcribe(app: &AppHandle, samples16k: &[f32], language: &str, prompt: Option<&str>) -> AppResult<String> {
+    if super::lsmodel::is_usable(app) {
+        return super::lsmodel::transcribe(app, samples16k, &dictionary_words(app)).await;
+    }
     let framed = prompt.map(|p| frame_prompt(language, p));
     let text = run_text(app, samples16k, language, framed.as_deref()).await?;
     if prompt.is_some() && wrong_language(language, &text) {
@@ -685,6 +669,9 @@ async fn run_text(app: &AppHandle, samples16k: &[f32], language: &str, prompt: O
 
 /// Like `transcribe`, with the start time of each sentence (ms).
 pub async fn transcribe_timed(app: &AppHandle, samples16k: &[f32], language: &str, prompt: Option<&str>) -> AppResult<Vec<super::Segment>> {
+    if super::lsmodel::is_usable(app) {
+        return super::lsmodel::transcribe_timed(app, samples16k, &dictionary_words(app)).await;
+    }
     let framed = prompt.map(|p| frame_prompt(language, p));
     let prompt = framed.as_deref();
     let json = run_cli(app, samples16k, |m, w, o, t| cli_args_timed(m, w, o, language, prompt, t), "json").await?;
@@ -813,14 +800,13 @@ mod tests {
     }
 
     #[test]
-    fn lightsper_model_is_the_only_local_model() {
+    fn the_older_whisper_model_is_known_by_its_old_id() {
         assert_eq!(MODELS.len(), 1);
         assert_eq!(model_spec("large-v3-turbo").unwrap().file, "ggml-large-v3-turbo-q5_0.bin");
         assert!(model_spec("small").is_none());
         assert!(model_spec("base").is_none());
         assert!(model_spec("tiny").is_none());
         assert!(MODELS.iter().all(|m| m.asset.sha256.len() == 64 && m.asset.url.ends_with(m.file)));
-        assert_eq!(BIN.sha256.len(), 64);
     }
 
     #[test]
@@ -919,16 +905,6 @@ mod tests {
     fn parse_output_joins_lines_and_drops_markers() {
         assert_eq!(parse_output(" Hola mundo.\n\n [BLANK_AUDIO]\n Segunda línea. \n"), "Hola mundo. Segunda línea.");
         assert_eq!(parse_output("[BLANK_AUDIO]"), "");
-    }
-
-    #[test]
-    fn zip_entries_are_flattened_safely() {
-        assert_eq!(zip_entry_name("Release/whisper-cli.exe").as_deref(), Some("whisper-cli.exe"));
-        assert_eq!(zip_entry_name("ggml.dll").as_deref(), Some("ggml.dll"));
-        assert_eq!(zip_entry_name("../../evil.dll").as_deref(), Some("evil.dll"));
-        assert_eq!(zip_entry_name("a\\b\\c.dll").as_deref(), Some("c.dll"));
-        assert_eq!(zip_entry_name("Release/"), None);
-        assert_eq!(zip_entry_name("x/.."), None);
     }
 
     #[test]

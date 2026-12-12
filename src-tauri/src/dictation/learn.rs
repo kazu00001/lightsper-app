@@ -230,6 +230,11 @@ pub fn all(c: &Connection) -> rusqlite::Result<Suggestions> {
     Ok(Suggestions { corrections, words: your_words(&texts, common_words(), &skip) })
 }
 
+/// A common word (lowercase), never taken for a misheard name.
+pub fn is_common(word: &str) -> bool {
+    common_words().contains(word)
+}
+
 /// Common words that open sentences (`common_words.txt`).
 fn common_words() -> &'static HashSet<String> {
     static WORDS: std::sync::OnceLock<HashSet<String>> = std::sync::OnceLock::new();
