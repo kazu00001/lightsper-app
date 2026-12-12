@@ -109,4 +109,65 @@ describe("Bubble", () => {
       vi.useRealTimers();
     }
   });
+
+  // The pointer resting on the bubble keeps it up: Rust holds the auto-hide
+  // until the pointer leaves, then closes the bubble a moment later.
+  describe("holding it up", () => {
+    // React derives pointerenter and pointerleave from pointerover and
+    // pointerout across the bubble's edge, here to and from the page around it.
+    const cross = (type: "pointerover" | "pointerout", el: Element) =>
+      act(() => void el.dispatchEvent(new PointerEvent(type, { bubbles: true, relatedTarget: document.body })));
+
+    /** A done bubble in the page; `show` renders it again, shown or fading out. */
+    function mount(onHold: (on: boolean) => void) {
+      (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+      const host = document.body.appendChild(document.createElement("div"));
+      const root = createRoot(host);
+      const show = (leaving: boolean) =>
+        act(() =>
+          root.render(
+            <Bubble phase="done" leaving={leaving} text="hola" delivery="copied" error={null} details={false} onToggleDetails={noop} onHold={onHold} onCopy={noop} onRetry={noop} onSettings={noop} onDismiss={noop} />,
+          ),
+        );
+      show(false);
+      return {
+        bubble: () => host.querySelector(".dw-bubble")!,
+        show,
+        unmount: () => {
+          act(() => root.unmount());
+          host.remove();
+        },
+      };
+    }
+
+    it("holds while the pointer rests on it and lets go when it leaves", () => {
+      const onHold = vi.fn();
+      const b = mount(onHold);
+      try {
+        cross("pointerover", b.bubble());
+        expect(onHold.mock.calls).toEqual([[true]]);
+        cross("pointerout", b.bubble());
+        expect(onHold.mock.calls).toEqual([[true], [false]]);
+      } finally {
+        b.unmount();
+      }
+    });
+
+    // A fading bubble stops taking the pointer, so the pointer that just
+    // pressed "Reintentar" or "Deshacer" leaves it. Letting go then would close
+    // the next result about 2.5 s later instead of after its own time.
+    it("reports nothing while it fades out, so the next result keeps its time", () => {
+      const onHold = vi.fn();
+      const b = mount(onHold);
+      try {
+        cross("pointerover", b.bubble());
+        b.show(true);
+        cross("pointerout", b.bubble());
+        cross("pointerover", b.bubble());
+        expect(onHold.mock.calls).toEqual([[true]]);
+      } finally {
+        b.unmount();
+      }
+    });
+  });
 });
