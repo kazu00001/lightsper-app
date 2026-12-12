@@ -14,6 +14,7 @@ import { keepSoundsAwake, playSound, warmUpSounds } from "../shared/sounds";
 import type { AppError, DictationPhase, DictationState, FolderModel } from "../shared/types";
 import { dictInternal, EV, type DeliveryEvent } from "./api";
 import { Bubble, type BubblePhase } from "./Bubble";
+import { Envelope } from "./flow";
 import { Folder, type FolderVisualState } from "./Folder";
 import { Island, islandZoom } from "./Island";
 import { Timer } from "./Timer";
@@ -96,6 +97,10 @@ export function App() {
   const [st, setSt] = useState<DictationState>(IDLE);
   const [receivedAt, setReceivedAt] = useState(() => Date.now());
   const [level, setLevel] = useState(0);
+  // The folders get the voice smoothed (rises in ~90 ms, falls over ~500 ms)
+  // so their light and papers never flicker; the island smooths its own.
+  const [folderLevel, setFolderLevel] = useState(0);
+  const folderEnv = useRef<{ env: Envelope; at: number } | null>(null);
   const [delivery, setDelivery] = useState<DeliveryOutcome | null>(null);
   const [deliveryReason, setDeliveryReason] = useState<DeliveryReason | null>(null);
   const [details, setDetails] = useState(false);
@@ -128,7 +133,11 @@ export function App() {
         setDeliveryReason(null);
         setDetails(false);
       }
-      if (s.phase !== "recording") setLevel(0);
+      if (s.phase !== "recording") {
+        setLevel(0);
+        setFolderLevel(0);
+        folderEnv.current = null;
+      }
       if (keepsBubble(s.phase, s.error?.code)) {
         window.clearTimeout(leaveTimer.current);
         setLeaving(null);
@@ -151,7 +160,13 @@ export function App() {
     void dictation.state().then(apply).catch(() => {});
     const offs = [
       on<DictationState>(EV.state, apply),
-      on<number>(EV.level, (v) => setLevel(v)),
+      on<number>(EV.level, (v) => {
+        setLevel(v);
+        const now = performance.now();
+        const f = folderEnv.current ?? (folderEnv.current = { env: new Envelope(), at: now });
+        setFolderLevel(f.env.step(v, now - f.at));
+        f.at = now;
+      }),
       on<DeliveryEvent>(EV.delivery, (e) => {
         setDelivery(e.outcome);
         setDeliveryReason(e.note ?? null);
@@ -288,7 +303,7 @@ export function App() {
       {bubbleEl}
       <div className="dw-stage">
         <div className="dw-folder" onPointerDown={startDrag} title="Arrastrá para mover">
-          <Folder model={model} color={ap.folderColor} scale={ap.folderScale} motion={ap.papersMotion} state={pose} level={level} />
+          <Folder model={model} color={ap.folderColor} scale={ap.folderScale} motion={ap.papersMotion} state={pose} level={folderLevel} />
         </div>
 
         <div className="dw-ctl" data-open={capturing}>
