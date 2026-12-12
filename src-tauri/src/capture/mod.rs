@@ -162,6 +162,19 @@ fn store_monitors(app: &AppHandle, fresh: Vec<MonitorInfo>) {
 
 /// After a session: refresh names/DPI in the background and prewarm
 /// overlays for monitors that appeared.
+/// Put a freshly built overlay to wait tiny on its monitor, unless a session
+/// has meanwhile claimed it: that session grows it to the monitor, and this
+/// must not land after it. Holding SHOWN orders the two (a session marks its
+/// overlays there before placing them).
+pub(crate) fn place_waiting(w: &tauri::WebviewWindow, m: &MonitorInfo) {
+    let shown = SHOWN.lock();
+    if shown.as_ref().is_some_and(|s| s.contains_key(&overlay::label(m.index))) {
+        return;
+    }
+    overlay::place(w, overlay::waiting_rect(m.rect));
+    drop(shown);
+}
+
 pub(crate) fn refresh_monitors_soon(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
@@ -325,6 +338,11 @@ pub fn open_image_editor(app: &AppHandle, path: PathBuf) {
             Vec::new(),
         );
     });
+}
+
+/// A capture session is on (same as `is_active`, for code without an app handle).
+pub(crate) fn session_on() -> bool {
+    ACTIVE.load(Ordering::SeqCst)
 }
 
 /// An overlay is currently on screen (or a save dialog of a capture is open).
