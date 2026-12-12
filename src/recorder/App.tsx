@@ -13,7 +13,7 @@ import { useSettings } from "../shared/bootstrap";
 import { on, RpcError } from "../shared/rpc";
 import { keepSoundsAwake, playSound, warmUpSounds } from "../shared/sounds";
 import type { DictationPhase, DictationState, PendingAudio } from "../shared/types";
-import { Button, ConfirmButton, formatDuration, formatWhen, IconButton, SaveIndicator, Spinner, type SaveState } from "../shared/ui";
+import { Button, ConfirmButton, formatDuration, formatWhen, IconButton, SaveIndicator, Spinner, SplitButton, type SaveState } from "../shared/ui";
 import { dictInternal, EV, type RecorderTab } from "../dictation/api";
 import { Digits } from "../recbar/Digits";
 import { useKeyThumb } from "../recbar/thumb";
@@ -194,12 +194,17 @@ function RecordTab({ st, receivedAt, level, onRecordingStart }: { st: DictationS
           </IconButton>
         </div>
         <div className="rec-live__actions">
-          <Button variant="primary" size="l" icon={<Square size={14} fill="currentColor" />} onClick={() => void stop(true)}>
-            Detener y transcribir
-          </Button>
-          <Button size="l" icon={<Save size={16} />} onClick={() => void stop(false)}>
-            Guardar sin transcribir
-          </Button>
+          {/* The red studio stop key, split: keeping the audio without
+              transcribing waits behind its arrow. */}
+          <SplitButton
+            size="l"
+            className="rec-stop"
+            menuLabel="Más formas de detener"
+            actions={[
+              { id: "transcribe", label: "Detener y transcribir", icon: <Square size={13} fill="currentColor" />, onSelect: () => void stop(true) },
+              { id: "keep", label: "Guardar sin transcribir", onSelect: () => void stop(false) },
+            ]}
+          />
           <ConfirmButton
             size="l"
             icon={<X size={16} />}

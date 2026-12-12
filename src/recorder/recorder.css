@@ -410,18 +410,33 @@
   justify-content: center;
   gap: 10px;
 }
-/* "Detener y transcribir" is the red studio stop key. */
-.rec-live__actions .ct-btn--primary {
+/* "Detener y transcribir" is the red studio stop key, split: the seam is
+   cut into the red and "Guardar sin transcribir" waits behind the arrow.
+   The stop square sits in a dark well, like a lamp in the key. */
+.rec-stop.ct-split {
   background: linear-gradient(180deg, #ff6a5a, #f0412f);
   border-color: var(--danger);
-  color: #2a0d08;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.35),
     0 2px 0 #5e1810,
     0 0 16px rgba(255, 77, 61, 0.3);
 }
-.rec-live__actions .ct-btn--primary:active:not(:disabled) {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 0 0 #5e1810;
+.rec-stop .ct-split__main,
+.rec-stop .ct-split__more {
+  color: #2a0d08;
+}
+.rec-stop .ct-split__well {
+  background: rgba(42, 13, 8, 0.82);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.25);
+  color: #ff8a7c;
+}
+.rec-stop .ct-split__seam {
+  background: rgba(42, 13, 8, 0.45);
+  box-shadow: 1px 0 0 rgba(255, 255, 255, 0.3);
+}
+.rec-stop .ct-split__main::before,
+.rec-stop .ct-split__more::before {
+  background: rgba(255, 255, 255, 0.14);
 }
 
 /* ------------------------------------------------------------ result ---- */

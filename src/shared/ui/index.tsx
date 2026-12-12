@@ -42,6 +42,149 @@ export function Button({ variant = "secondary", size = "m", icon, loading, child
   );
 }
 
+export interface SplitAction {
+  id: string;
+  label: string;
+  /** Shown in the lit well when this is the usual action (the first). */
+  icon?: ReactNode;
+  /** The variant's shortcut, shown beside it in the menu. */
+  accel?: string | null;
+  onSelect: () => void;
+}
+
+/** One key for an action and its variants: the usual action on the left
+ *  (`actions[0]`, its icon in a lit well), every variant behind the arrow
+ *  with its shortcut beside it. The arrow is a menu button: a press, Enter,
+ *  Space or ArrowDown open the menu on the first variant, ArrowUp on the
+ *  last; the arrows, Home and End move; Escape or a press elsewhere closes
+ *  it, and choosing gives the focus back to the arrow. */
+export function SplitButton({
+  actions,
+  menuLabel,
+  size = "m",
+  disabled,
+  className = "",
+}: {
+  actions: SplitAction[];
+  menuLabel: string;
+  size?: "m" | "l";
+  disabled?: boolean;
+  className?: string;
+}) {
+  const [open, setOpen] = useState<false | "first" | "last">(false);
+  const [side, setSide] = useState<"below" | "above">("below");
+  const rootRef = useRef<HTMLDivElement>(null);
+  const arrowRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+  const usual = actions[0];
+
+  // Open where it fits (below, or above near the window's bottom edge),
+  // then focus the first or the last variant.
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    const root = rootRef.current;
+    if (!open || !menu || !root) return;
+    const r = root.getBoundingClientRect();
+    const need = menu.offsetHeight + 8;
+    setSide(window.innerHeight - r.bottom < need && r.top > need ? "above" : "below");
+    const list = menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
+    (open === "last" ? list[list.length - 1] : list[0])?.focus();
+  }, [open]);
+
+  // A press anywhere else closes it; the focus stays where that press put it.
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
+
+  const onMenuKey = (e: React.KeyboardEvent) => {
+    const list = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+    const at = list.indexOf(document.activeElement as HTMLButtonElement);
+    const go = (i: number) => list[(i + list.length) % list.length]?.focus();
+    if (e.key === "Tab") return setOpen(false);
+    const moves: Record<string, () => void> = {
+      ArrowDown: () => go(at + 1),
+      ArrowUp: () => go(at - 1),
+      Home: () => go(0),
+      End: () => go(list.length - 1),
+      Escape: () => {
+        setOpen(false);
+        arrowRef.current?.focus();
+      },
+    };
+    const move = moves[e.key];
+    if (!move) return;
+    e.preventDefault();
+    e.stopPropagation();
+    move();
+  };
+
+  return (
+    <div ref={rootRef} className={`ct-split ct-split--${size}${open ? " is-open" : ""} ${className}`.trim()}>
+      <button
+        type="button"
+        className="ct-split__main"
+        disabled={disabled}
+        onClick={() => {
+          setOpen(false);
+          usual.onSelect();
+        }}
+      >
+        {usual.icon != null && <span className="ct-split__well">{usual.icon}</span>}
+        <span className="ct-split__label">{usual.label}</span>
+      </button>
+      <i className="ct-split__seam" aria-hidden="true" />
+      <button
+        ref={arrowRef}
+        type="button"
+        className="ct-split__more"
+        aria-label={menuLabel}
+        title={menuLabel}
+        aria-haspopup="menu"
+        aria-expanded={!!open}
+        aria-controls={open ? menuId : undefined}
+        disabled={disabled}
+        onClick={() => setOpen((o) => (o ? false : "first"))}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+          e.preventDefault();
+          setOpen(e.key === "ArrowUp" ? "last" : "first");
+        }}
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {open && (
+        <div ref={menuRef} id={menuId} role="menu" aria-label={menuLabel} className="ct-menu" data-side={side} onKeyDown={onMenuKey}>
+          {actions.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              className="ct-menu__item"
+              onClick={() => {
+                setOpen(false);
+                arrowRef.current?.focus();
+                a.onSelect();
+              }}
+            >
+              <span className="ct-menu__label">{a.label}</span>
+              {a.accel && <Keycaps accel={a.accel} size="s" muted />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   label: string;
   active?: boolean;

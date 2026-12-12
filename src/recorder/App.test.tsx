@@ -141,6 +141,39 @@ describe("Recorder discard", () => {
   });
 });
 
+describe("Recorder stop key", () => {
+  const stops = async () => {
+    const { call } = await import("../shared/rpc");
+    return vi
+      .mocked(call)
+      .mock.calls.filter(([, method]) => method === "recorderStop")
+      .map(([, , args]) => (args as { transcribe: boolean }).transcribe);
+  };
+
+  it("stops and transcribes from the key itself", async () => {
+    status.state = { phase: "recording", elapsedMs: 42_000, muted: false, text: null, error: null, sessionId: "s" };
+    await render();
+    const main = host.querySelector<HTMLButtonElement>(".rec-live__actions .ct-split__main")!;
+    expect(main.textContent).toBe("Detener y transcribir");
+    const before = (await stops()).length;
+    await act(async () => main.click());
+    expect((await stops()).slice(before)).toEqual([true]);
+  });
+
+  it("keeps the audio without transcribing from behind its arrow", async () => {
+    status.state = { phase: "recording", elapsedMs: 42_000, muted: false, text: null, error: null, sessionId: "s" };
+    await render();
+    const arrow = host.querySelector<HTMLButtonElement>(".rec-live__actions .ct-split__more")!;
+    expect(arrow.getAttribute("aria-label")).toBe("Más formas de detener");
+    await act(async () => arrow.click());
+    const items = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    expect(items.map((i) => i.textContent)).toEqual(["Detener y transcribir", "Guardar sin transcribir"]);
+    const before = (await stops()).length;
+    await act(async () => items[1].click());
+    expect((await stops()).slice(before)).toEqual([false]);
+  });
+});
+
 describe("Recorder pending delete failure", () => {
   it("keeps the audio and says so when it could not be deleted", async () => {
     pending.list = [{ sessionId: "a", createdAt: Date.now(), durationMs: 4_000, error: null }];

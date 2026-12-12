@@ -1130,6 +1130,190 @@
   }
 }
 
+/* ------------------------------------------------------------ split key -- */
+/* One key for an action and its variants (SplitButton). The usual action
+   sits left with its icon in a lit well; a seam is cut into the key; the
+   arrow on the right opens the variants. Each half dips on its own. */
+.ct-split {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  height: 40px;
+  border: 1px solid var(--key-border);
+  border-radius: 999px;
+  background: var(--key);
+  box-shadow: var(--key-shadow);
+  isolation: isolate;
+}
+/* While its menu is open the key rises over its neighbours, so the sheet
+   it holds is never painted under them. */
+.ct-split.is-open {
+  z-index: 30;
+}
+.ct-split--l {
+  height: 44px;
+}
+.ct-split__main,
+.ct-split__more {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    transform var(--dur-release) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.ct-split__main {
+  gap: 9px;
+  padding: 0 16px 0 4px;
+  border-radius: 999px 0 0 999px;
+  font-size: var(--fs-m);
+  white-space: nowrap;
+}
+.ct-split--l .ct-split__main {
+  padding: 0 18px 0 5px;
+  font-size: var(--fs-l);
+}
+.ct-split__well {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--well);
+  box-shadow: var(--well-shadow);
+  color: var(--accent-text);
+}
+.ct-split--l .ct-split__well {
+  width: 32px;
+  height: 32px;
+}
+.ct-split__seam {
+  align-self: center;
+  flex: none;
+  width: 1px;
+  height: 22px;
+  background: var(--key-drop);
+  box-shadow: 1px 0 0 var(--key-hl);
+}
+.ct-split__more {
+  justify-content: center;
+  width: 40px;
+  border-radius: 0 999px 999px 0;
+  color: var(--accent-text);
+}
+.ct-split__more svg {
+  transition: transform var(--dur) var(--ease-out);
+}
+.ct-split.is-open .ct-split__more svg {
+  transform: rotate(180deg);
+}
+/* Hover: a wash over the half under the pointer (and the arrow while open). */
+.ct-split__main::before,
+.ct-split__more::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--key-wash);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.ct-split__main:hover:not(:disabled)::before,
+.ct-split__more:hover:not(:disabled)::before,
+.ct-split.is-open .ct-split__more::before {
+  opacity: 1;
+}
+.ct-split__main:active:not(:disabled),
+.ct-split__more:active:not(:disabled) {
+  transform: translateY(1px);
+  transition-duration: var(--dur-press);
+}
+.ct-split__main:active:not(:disabled)::before,
+.ct-split__more:active:not(:disabled)::before {
+  opacity: 0.5;
+}
+/* The two halves share one pill: their rings sit inside it. */
+.ct-split__main:focus-visible,
+.ct-split__more:focus-visible {
+  outline-offset: -3px;
+}
+.ct-split:has(:disabled) {
+  opacity: 0.5;
+}
+.ct-split :disabled {
+  cursor: default;
+}
+
+/* The variants: a small sheet hanging from the arrow (or standing on it
+   near the window's bottom edge). Opens from the arrow's side. */
+.ct-menu {
+  position: absolute;
+  z-index: 30;
+  right: 0;
+  top: calc(100% + 6px);
+  min-width: max(100%, 210px);
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  background: var(--popup);
+  box-shadow: var(--shadow);
+  transform-origin: calc(100% - 20px) 0;
+  animation: ct-menu-in var(--dur-enter) var(--ease-out);
+}
+.ct-menu[data-side="above"] {
+  top: auto;
+  bottom: calc(100% + 6px);
+  transform-origin: calc(100% - 20px) 100%;
+  --menu-from: 4px;
+}
+@keyframes ct-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--menu-from, -4px)) scale(0.97);
+  }
+}
+.ct-menu__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-s);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.ct-menu__item:hover,
+.ct-menu__item:focus {
+  outline: none;
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.ct-menu__item:focus-visible {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
 /* Reduced motion: base.css already collapses durations; keys and knobs
    also stop lifting and squashing, so only color and opacity change. */
 @media (prefers-reduced-motion: reduce) {
@@ -1148,6 +1332,19 @@
   .ct-toggle:active:not(:disabled) {
     transform: none;
   }
+  .ct-split__main:active:not(:disabled),
+  .ct-split__more:active:not(:disabled),
+  .ct-split.is-open .ct-split__more svg {
+    transform: none;
+  }
+  .ct-menu {
+    animation-name: ct-menu-fade;
+  }
+}
+@keyframes ct-menu-fade {
+  from {
+    opacity: 0;
+  }
 }
 
 /* S11: Windows high contrast. Hierarchy comes from border weight and system
@@ -1161,6 +1358,25 @@
     background: ButtonFace;
     color: ButtonText;
     box-shadow: none;
+  }
+  .ct-split,
+  .ct-menu {
+    border-color: ButtonText;
+    background: ButtonFace;
+    box-shadow: none;
+  }
+  .ct-split__main,
+  .ct-split__more,
+  .ct-split__well {
+    color: ButtonText;
+  }
+  .ct-split__seam {
+    background: ButtonText;
+  }
+  .ct-menu__item:hover,
+  .ct-menu__item:focus {
+    background: Highlight;
+    color: HighlightText;
   }
   .ct-btn::before {
     display: none;
