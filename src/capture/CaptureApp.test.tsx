@@ -172,6 +172,24 @@ const key = (k: string, init: KeyboardEventInit = {}) =>
 
 const button = (scope: Element, label: string) => scope.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 
+describe("overlay parked small while hidden", () => {
+  it("lays the editor out for the whole monitor even before the window has grown", async () => {
+    // Hidden overlays wait as a tiny window (its graphics memory follows its
+    // size) and grow to the monitor as they show: the session may arrive first.
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 16 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 16 });
+    await begin({
+      mode: "editor",
+      image: [1200, 800],
+      sourceName: "foto.png",
+      scale: 2,
+      monitors: [{ index: 0, name: "Pantalla", primary: true, width: VW * 2, height: VH * 2 }],
+    });
+    const sel = host.querySelector<HTMLElement>(".cap-sel")!;
+    expect(pos(sel)).toEqual({ x: EDITOR_SEL.x, y: EDITOR_SEL.y });
+  });
+});
+
 describe("selection drag", () => {
   it("puts the new selection on screen within the animation frame that applied it", async () => {
     await begin();

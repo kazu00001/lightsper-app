@@ -672,7 +672,10 @@ fn put_to_rest<R: Runtime>(w: &WebviewWindow<R>, ticket: u64) {
             rest_book(|b| b.skipped(&label, ticket));
             return;
         }
-        if crate::power::closes_when_hidden(crate::power::level(), &label) {
+        // A capture overlay that grew to its monitor is closed and built again
+        // tiny (see power::recycles_when_hidden).
+        let recycle = hwnd != 0 && crate::power::recycles_when_hidden(&label, window_width(hwnd));
+        if recycle || crate::power::closes_when_hidden(crate::power::level(), &label) {
             // Freed for good; it is built again on its next use. Checked again
             // in the same UI-thread step as the close, so a show that came in
             // between wins and nothing on screen is ever closed.
@@ -685,7 +688,7 @@ fn put_to_rest<R: Runtime>(w: &WebviewWindow<R>, ticket: u64) {
                 }
                 let on_screen = hwnd != 0 && IsWindowVisible(h(hwnd)).as_bool();
                 let recording = crate::recording::running();
-                if on_screen || !crate::power::may_close_now(crate::power::level(), &label, recording) {
+                if on_screen || !(recycle || crate::power::may_close_now(crate::power::level(), &label, recording)) {
                     rest_book(|b| b.skipped(&label, ticket));
                     if !on_screen && crate::power::close_again_later(crate::power::level(), &label, recording) {
                         webview_hidden(&w);
@@ -706,6 +709,18 @@ fn put_to_rest<R: Runtime>(w: &WebviewWindow<R>, ticket: u64) {
             set_memory_low(&core, true);
         }
     });
+}
+
+/// Outer width of a window, in physical px (0 when unknown).
+fn window_width(hwnd: isize) -> i32 {
+    let mut r = windows::Win32::Foundation::RECT::default();
+    unsafe {
+        if GetWindowRect(h(hwnd), &mut r).is_ok() {
+            r.right - r.left
+        } else {
+            0
+        }
+    }
 }
 
 /// The window was hidden: its page goes to rest if it stays hidden.

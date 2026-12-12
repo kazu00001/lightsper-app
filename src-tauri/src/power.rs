@@ -95,6 +95,13 @@ pub fn close_again_later(l: Level, label: &str, recording: bool) -> bool {
     closes_when_hidden(l, label) && !may_close_now(l, label, recording)
 }
 
+/// A capture overlay that grew to its monitor is closed once it rests (and
+/// built again tiny): its graphics memory follows the largest size it ever
+/// had, which shrinking does not give back. One still waiting tiny stays.
+pub fn recycles_when_hidden(label: &str, width: i32) -> bool {
+    label.starts_with("capture-") && width > 64
+}
+
 /// The window is built at startup instead of on first use.
 pub fn preloads(l: Level, label: &str) -> bool {
     !closes_when_hidden(l, label)
@@ -197,6 +204,17 @@ mod tests {
         assert!(!close_again_later(Level::Normal, "recframe", false));
         assert!(!close_again_later(Level::Normal, "clipboard", true));
         assert!(!close_again_later(Level::Normal, "dictation", true));
+    }
+
+    #[test]
+    fn a_capture_overlay_that_grew_is_rebuilt_small_once_hidden() {
+        // Its graphics memory follows the largest size it ever had, and
+        // shrinking it does not give that back: only a new window does.
+        assert!(recycles_when_hidden("capture-0", 3440));
+        assert!(recycles_when_hidden("capture-1", 1920));
+        assert!(!recycles_when_hidden("capture-0", 16), "a parked one is left as it is");
+        assert!(!recycles_when_hidden("dictation", 3440));
+        assert!(!recycles_when_hidden("clipboard", 800));
     }
 
     #[test]
