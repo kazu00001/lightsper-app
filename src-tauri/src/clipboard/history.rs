@@ -2,6 +2,7 @@
 //! classified, deduplicated (moves to the top) and stored; retention and
 //! capacity run after every insert, on a timer and when settings change.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
@@ -12,6 +13,7 @@ use tauri::{AppHandle, Emitter, Listener};
 use super::reader::{self, Prepared, Read};
 use super::store::{self, ClipRow, OwnedFiles};
 use super::win;
+use crate::capture::files;
 use crate::error::AppResult;
 use crate::{db, paths, settings};
 
@@ -330,30 +332,44 @@ pub fn prunable_count(app: &AppHandle, retention: &str, max_items: u32) -> AppRe
     Ok(store::count_prunable(&conn, db::now_ms(), store::retention_ms(retention), max_items as usize)?)
 }
 
-/// Saved images and thumbnails nobody references anymore (crash leftovers).
+/// Saved images, thumbnails and kept shelf copies nobody references anymore
+/// (crash leftovers).
 fn cleanup_orphans(app: &AppHandle) {
-    let referenced: std::collections::HashSet<PathBuf> = {
+    let degraded = db::is_degraded();
+    let referenced: HashSet<String> = {
         let conn = db::conn(app);
         match store::referenced_files(&conn) {
-            Ok(v) => v.into_iter().map(PathBuf::from).collect(),
+            Ok(v) => v.iter().map(|p| files::path_key(Path::new(p))).collect(),
             Err(_) => return,
         }
     };
+    let now = db::now_ms();
     for dir in [
         images_dir(app),
         thumbs_dir(app),
         paths::clipboard_dir(app).join("shelf"),
     ] {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for e in entries.flatten() {
-            let p = e.path();
-            if p.is_file() && !referenced.contains(&p) {
-                let _ = std::fs::remove_file(&p);
-            }
+        for p in orphans_to_delete(&files::list_files(&dir), &referenced, degraded, now) {
+            let _ = std::fs::remove_file(&p);
         }
     }
+}
+
+/// The files of `entries` (path, modified ms) the orphan sweep deletes: no
+/// item or shelf entry points to them, and they are old enough not to be
+/// one still being saved (ingest and the shelf write the file a moment
+/// before its row). None while the database is degraded (recovered empty or
+/// in memory): its missing rows say nothing about the real history.
+fn orphans_to_delete(
+    entries: &[(PathBuf, i64)],
+    referenced: &HashSet<String>,
+    degraded: bool,
+    now_ms: i64,
+) -> Vec<PathBuf> {
+    if degraded {
+        return Vec::new();
+    }
+    files::select_orphans(entries, referenced, now_ms, files::ORPHAN_MIN_AGE_MS)
 }
 
 fn attach_transcripts(app: &AppHandle) {
@@ -486,5 +502,47 @@ mod tests {
         assert!(file_thumbnail(&file).is_some());
         assert!(file_thumbnail(&dir.join("missing.png")).is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    const NOW: i64 = 1_765_000_000_000;
+    const MINUTE: i64 = 60 * 1000;
+
+    fn listed(name: &str, age_ms: i64) -> (PathBuf, i64) {
+        (PathBuf::from(format!("C:/app/clipboard/{name}")), NOW - age_ms)
+    }
+
+    fn rows_point_to(names: &[&str]) -> HashSet<String> {
+        names
+            .iter()
+            .map(|n| files::path_key(Path::new(&format!("C:/app/clipboard/{n}"))))
+            .collect()
+    }
+
+    // A degraded database (recovered empty or in memory) references nothing:
+    // the sweep deleted every saved image, thumbnail and shelf copy.
+    #[test]
+    fn a_degraded_database_deletes_no_file() {
+        let old = listed("a.png", 60 * MINUTE);
+        assert!(orphans_to_delete(&[old], &rows_point_to(&[]), true, NOW).is_empty());
+    }
+
+    // Ingest writes the image a moment before its row.
+    #[test]
+    fn a_file_written_a_minute_ago_is_not_an_orphan_yet() {
+        let fresh = listed("a.png", MINUTE);
+        assert!(orphans_to_delete(&[fresh], &rows_point_to(&[]), false, NOW).is_empty());
+    }
+
+    #[test]
+    fn an_old_file_no_item_points_to_is_deleted() {
+        let old = listed("a.png", 60 * MINUTE);
+        let got = orphans_to_delete(&[old.clone()], &rows_point_to(&[]), false, NOW);
+        assert_eq!(got, vec![old.0]);
+    }
+
+    #[test]
+    fn an_old_file_an_item_points_to_is_kept() {
+        let old = listed("a.png", 60 * MINUTE);
+        assert!(orphans_to_delete(&[old], &rows_point_to(&["a.png"]), false, NOW).is_empty());
     }
 }

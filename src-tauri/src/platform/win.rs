@@ -1209,6 +1209,19 @@ pub fn vk_for_code(code: &str) -> Option<u16> {
         "NumpadMultiply" => 0x6A,
         "NumpadDivide" => 0x6F,
         "NumpadDecimal" => 0x6E,
+        "NumpadEnter" => 0x0D,
+        "CapsLock" => 0x14,
+        "NumLock" => 0x90,
+        "AudioVolumeMute" => 0xAD,
+        "AudioVolumeDown" => 0xAE,
+        "AudioVolumeUp" => 0xAF,
+        "MediaTrackNext" => 0xB0,
+        "MediaTrackPrevious" => 0xB1,
+        "MediaStop" => 0xB2,
+        "MediaPlayPause" => 0xB3,
+        "MediaPlay" => 0xFA,
+        "MediaPause" => 0x13,
+        // NumpadEqual stays out: global-hotkey maps it to VK_E.
         _ => return None,
     })
 }
@@ -1226,6 +1239,50 @@ pub fn key_exists(code: &str) -> bool {
 /// Is a physical key currently held? (`vk` virtual key code)
 pub fn key_down(vk: u16) -> bool {
     unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 }
+}
+
+#[cfg(test)]
+mod key_table_tests {
+    use super::{key_exists, vk_for_code};
+
+    // global-hotkey registers these with the same virtual keys
+    // (platform_impl/windows/mod.rs). Missing here, the shortcut field said
+    // "Esa tecla no existe en tu teclado" for Caps Lock or a volume key.
+    #[test]
+    fn lock_num_enter_and_media_keys_have_the_virtual_key_global_hotkey_uses() {
+        assert_eq!(vk_for_code("CapsLock"), Some(0x14));
+        assert_eq!(vk_for_code("NumLock"), Some(0x90));
+        assert_eq!(vk_for_code("NumpadEnter"), Some(0x0D));
+        assert_eq!(vk_for_code("AudioVolumeMute"), Some(0xAD));
+        assert_eq!(vk_for_code("AudioVolumeDown"), Some(0xAE));
+        assert_eq!(vk_for_code("AudioVolumeUp"), Some(0xAF));
+        assert_eq!(vk_for_code("MediaTrackNext"), Some(0xB0));
+        assert_eq!(vk_for_code("MediaTrackPrevious"), Some(0xB1));
+        assert_eq!(vk_for_code("MediaStop"), Some(0xB2));
+        assert_eq!(vk_for_code("MediaPlayPause"), Some(0xB3));
+        assert_eq!(vk_for_code("MediaPlay"), Some(0xFA));
+        assert_eq!(vk_for_code("MediaPause"), Some(0x13));
+    }
+
+    #[test]
+    fn caps_lock_is_a_key_this_keyboard_has() {
+        assert!(key_exists("CapsLock"));
+    }
+
+    #[test]
+    fn keys_already_in_the_table_keep_their_virtual_keys() {
+        assert_eq!(vk_for_code("Enter"), Some(0x0D));
+        assert_eq!(vk_for_code("Pause"), Some(0x13));
+        assert_eq!(vk_for_code("Numpad7"), Some(0x67));
+        assert_eq!(vk_for_code("NumpadAdd"), Some(0x6B));
+        assert_eq!(vk_for_code("KeyA"), Some(0x41));
+        assert_eq!(vk_for_code("Digit5"), Some(0x35));
+        assert_eq!(vk_for_code("F24"), Some(0x87));
+        assert_eq!(vk_for_code("Backquote"), Some(0xC0));
+        // global-hotkey maps NumpadEqual to VK_E: it stays out of the table.
+        assert_eq!(vk_for_code("NumpadEqual"), None);
+        assert_eq!(vk_for_code("NoSuchKey"), None);
+    }
 }
 
 // ------------------------------------------------------------ clipboard ----

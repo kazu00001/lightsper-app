@@ -454,7 +454,23 @@ fn busy_error(phase: Phase) -> AppError {
 /// Start a session. Blocking (waits for the mic stream): call from a
 /// worker thread, never the main thread.
 pub fn start(app: &AppHandle, kind: Kind) -> AppResult<()> {
-    start_with(app, kind, false, None).map(|_| ())
+    let gen = start_with(app, kind, false, None)?;
+    let s = S.lock();
+    if s.gen != gen {
+        return Ok(());
+    }
+    start_reply(kind, s.phase, s.error.as_ref())
+}
+
+/// What `start` answers once the session began. A recorder start that ended
+/// in an error (the microphone did not open) says why: the recorder window
+/// and the microphone test show it. The folder answers Ok, its bubble
+/// already shows the error.
+fn start_reply(kind: Kind, phase: Phase, error: Option<&AppError>) -> AppResult<()> {
+    match (kind, phase, error) {
+        (Kind::Recorder, Phase::Error, Some(e)) => Err(e.clone()),
+        _ => Ok(()),
+    }
 }
 
 /// `start`, returning the new session's generation. `send`: "Dictar y
@@ -1861,5 +1877,25 @@ mod tests {
         assert_eq!(e.code, "mic_silent");
         assert!(e.message.contains("silenciado"));
         assert!(!closes_silently(&e));
+    }
+
+    // The mic test (Settings and onboarding) starts a recorder session: a
+    // mic that could not open used to answer Ok, so after 5 s it only said
+    // "No pudimos medir el nivel" instead of why.
+    #[test]
+    fn a_recorder_start_whose_mic_did_not_open_answers_with_that_error() {
+        let e = start_reply(Kind::Recorder, Phase::Error, Some(&mic_error("x"))).unwrap_err();
+        assert_eq!(e.code, "mic_unavailable");
+        assert_eq!(
+            e.message,
+            "No se pudo usar el micrófono. Conectá uno o elegí otro en Configuración › Transcripción."
+        );
+    }
+
+    #[test]
+    fn a_folder_start_and_a_recorder_that_records_answer_ok() {
+        // The folder's bubble already shows the error.
+        assert!(start_reply(Kind::Folder, Phase::Error, Some(&mic_error("x"))).is_ok());
+        assert!(start_reply(Kind::Recorder, Phase::Recording, None).is_ok());
     }
 }
