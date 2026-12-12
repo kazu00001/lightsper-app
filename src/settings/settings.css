@@ -3995,3 +3995,17 @@ body {
     animation: none;
   }
 }
+
+/* Modelo local: the one model, named with what it is built on. */
+.model-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 420px;
+}
+.model-name strong {
+  font-weight: 600;
+}
+.model-name .small {
+  text-wrap: pretty;
+}

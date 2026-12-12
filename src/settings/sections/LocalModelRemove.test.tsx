@@ -34,6 +34,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   api.dictation.localModelStatus.mockResolvedValue({
     installed: true,
+    legacy: false,
     model: "large-v3-turbo",
     sizeBytes: SIZE,
     installing: false,
@@ -84,6 +85,23 @@ describe("Modelo local: tamaño y memoria", () => {
   });
 });
 
+describe("Lightsper Model", () => {
+  it("is the one local model: named, explained, nothing to choose", async () => {
+    await show();
+    expect(host.textContent).toContain("Lightsper Model");
+    expect(host.textContent).toContain("Basado en Whisper Large v3 Turbo");
+    expect(host.querySelector('[aria-label="Modelo local"]')).toBeNull();
+  });
+
+  it("keeps dictating with an older model and offers Lightsper Model", async () => {
+    api.dictation.localModelStatus.mockResolvedValue({ installed: false, legacy: true, model: "large-v3-turbo", sizeBytes: SIZE, installing: false, progress: null, error: null });
+    await show();
+    expect(host.textContent).toContain("Estás dictando con un modelo anterior");
+    expect(host.textContent).not.toContain("Sin un modelo instalado");
+    expect(button("Instalar Lightsper Model")).toBeDefined();
+  });
+});
+
 describe("Modelo local: quitar", () => {
   it("shows the model being removed, then that it is gone and what it freed", async () => {
     api.dictation.localModelRemove.mockResolvedValue(true);
@@ -91,19 +109,19 @@ describe("Modelo local: quitar", () => {
     expect(host.textContent).toContain("Instalado");
     await confirmRemove();
     expect(api.dictation.localModelRemove).toHaveBeenCalledTimes(1);
-    expect(host.textContent).toContain("Quitando «Large v3 Turbo»");
+    expect(host.textContent).toContain("Quitando «Lightsper Model»");
     expect(host.querySelector('[role="progressbar"][aria-label="Quitando el modelo local"]')).not.toBeNull();
 
     await act(async () => vi.advanceTimersByTime(1000));
     expect(host.querySelector('[role="progressbar"]')).toBeNull();
     expect(host.textContent).toContain("Modelo quitado · 574.0 MB liberados");
-    expect(button("Instalar modelo")).toBeDefined();
+    expect(button("Instalar Lightsper Model")).toBeDefined();
     // The "nothing installed" warning waits until the confirmation has gone.
     expect(host.textContent).not.toContain("Sin un modelo instalado");
 
     await act(async () => vi.advanceTimersByTime(5000));
     expect(host.textContent).not.toContain("Modelo quitado");
-    expect(button("Instalar modelo")).toBeDefined();
+    expect(button("Instalar Lightsper Model")).toBeDefined();
   });
 
   it("says why when it cannot remove it, and the model stays", async () => {

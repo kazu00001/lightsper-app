@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocalModelStatus } from "../shared/types";
 import { STRINGS } from "./i18n";
 
-const status: LocalModelStatus = { model: "base", installed: false, installing: false, progress: null, sizeBytes: 0, error: null };
+const status: LocalModelStatus = { model: "base", installed: false, legacy: false, installing: false, progress: null, sizeBytes: 0, error: null };
 
 const api = vi.hoisted(() => ({
   app: {},
@@ -31,7 +31,7 @@ const installKey = () => Array.from(host.querySelectorAll("button")).find((b) =>
 
 async function render() {
   const { LocalSetup } = await import("./EngineStep");
-  await act(async () => root.render(<LocalSetup t={STRINGS.es} model="base" onModel={() => {}} onReady={() => {}} />));
+  await act(async () => root.render(<LocalSetup t={STRINGS.es} model="large-v3-turbo" onReady={() => {}} />));
 }
 
 beforeEach(() => {
@@ -47,6 +47,15 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+});
+
+describe("LocalSetup model", () => {
+  it("downloads Lightsper Model, with nothing to choose", async () => {
+    await render();
+    expect(host.textContent).toContain("Lightsper Model");
+    expect(installKey().textContent).toBe("Descargar Lightsper Model (unos 575 MB)");
+    expect(host.querySelector("select, [role=combobox]")).toBeNull();
+  });
 });
 
 describe("LocalSetup install key", () => {

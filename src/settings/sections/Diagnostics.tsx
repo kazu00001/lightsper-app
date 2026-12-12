@@ -36,7 +36,7 @@ export function nextLogs(prev: LogLine[] | null, next: LogLine[]): LogLine[] {
 
 /** The engine as the user knows it, for the header and the support text. */
 export function engineLabel(t: Settings["transcription"]): string {
-  return t.engine === "local" ? `Local (whisper.cpp, modelo ${t.localModel})` : `Groq (${t.groqModel})`;
+  return t.engine === "local" ? "Local (Lightsper Model)" : `Groq (${t.groqModel})`;
 }
 
 const SUPPORT_LOG_LINES = 30;
