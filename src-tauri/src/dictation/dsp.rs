@@ -122,28 +122,93 @@ pub fn frame_rms(samples: &[f32], frame: usize) -> Vec<f32> {
         .collect()
 }
 
-/// Quietest frame energy that can count as speech.
-const MIN_THRESHOLD: f32 = 0.002;
+/// Frames louder than this (or than the room, see `speech_threshold`) count
+/// as speech on their energy alone.
+const MIN_THRESHOLD: f32 = 0.006;
+/// Softer frames, down to this, count as speech only when they are voiced:
+/// a soft last word after a pause has a pitch, a breath or a rustle does not
+/// (and the model hears "Yeah" in those).
+const SOFT_THRESHOLD: f32 = 0.002;
+/// How periodic a frame must be to be voiced (normalized autocorrelation).
+const VOICED: f32 = 0.6;
+
+fn noise_floor(rms: &[f32]) -> f32 {
+    let mut sorted = rms.to_vec();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    sorted[sorted.len() / 10]
+}
 
 /// Speech threshold from the frame energies: a multiple of the noise floor
-/// (10th percentile), clamped to a sane range for desktop microphones. The
-/// lower bound is low on purpose: a soft last word after a pause is judged
-/// on a tail of a few hundred milliseconds, and a higher floor threw it away.
+/// (10th percentile), clamped to a sane range for desktop microphones.
 pub fn speech_threshold(rms: &[f32]) -> f32 {
     if rms.is_empty() {
         return MIN_THRESHOLD;
     }
-    let mut sorted = rms.to_vec();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let floor = sorted[sorted.len() / 10];
-    (floor * 3.0).clamp(MIN_THRESHOLD, 0.02)
+    (noise_floor(rms) * 3.0).clamp(MIN_THRESHOLD, 0.02)
 }
 
-/// At least ~160 ms of frames above the speech threshold.
-pub fn has_speech(samples16k: &[f32]) -> bool {
+/// Whether the 40 ms from `start` carry a pitch between 60 and 400 Hz: the
+/// best normalized autocorrelation over those periods, at 8 kHz.
+fn voiced_at(samples16k: &[f32], start: usize) -> bool {
+    let end = samples16k.len().min(start + 2 * FRAME);
+    if end <= start + FRAME / 2 {
+        return false;
+    }
+    let mut y: Vec<f32> = samples16k[start..end].chunks_exact(2).map(|p| (p[0] + p[1]) * 0.5).collect();
+    let mean = y.iter().sum::<f32>() / y.len() as f32;
+    y.iter_mut().for_each(|v| *v -= mean);
+    const MIN_LAG: usize = 20; // 400 Hz at 8 kHz
+    const MAX_LAG: usize = 133; // 60 Hz
+    const OVERLAP: usize = 60;
+    let max_lag = MAX_LAG.min(y.len().saturating_sub(OVERLAP));
+    (MIN_LAG..=max_lag).any(|lag| {
+        let (a, b) = (&y[..y.len() - lag], &y[lag..]);
+        let (mut ab, mut aa, mut bb) = (0.0f32, 0.0f32, 0.0f32);
+        for (x, z) in a.iter().zip(b) {
+            ab += x * z;
+            aa += x * x;
+            bb += z * z;
+        }
+        ab > VOICED * (aa * bb).sqrt().max(f32::MIN_POSITIVE)
+    })
+}
+
+fn soft_threshold(rms: &[f32]) -> f32 {
+    (noise_floor(rms) * 3.0).clamp(SOFT_THRESHOLD, 0.02)
+}
+
+/// How many 20 ms frames above the room's noise carry a pitch. Vowels do;
+/// a breath, a hiss or a rustle does not.
+pub fn voiced_frames(samples16k: &[f32]) -> usize {
     let rms = frame_rms(samples16k, FRAME);
-    let thr = speech_threshold(&rms);
-    rms.iter().filter(|&&r| r > thr).count() >= 8
+    if rms.is_empty() {
+        return 0;
+    }
+    let soft = soft_threshold(&rms);
+    rms.iter()
+        .enumerate()
+        .filter(|&(i, &r)| r > soft && voiced_at(samples16k, i * FRAME))
+        .count()
+}
+
+/// For each 20 ms frame, whether it sounds like speech: loud enough on its
+/// own, or softer but voiced. Lazy, and the pitch check only runs on the
+/// softer frames, so long loud audio costs what it did before.
+fn speech_frames(samples16k: &[f32]) -> impl Iterator<Item = bool> + '_ {
+    let rms = frame_rms(samples16k, FRAME);
+    let (strong, soft) = if rms.is_empty() {
+        (MIN_THRESHOLD, SOFT_THRESHOLD)
+    } else {
+        (speech_threshold(&rms), soft_threshold(&rms))
+    };
+    rms.into_iter()
+        .enumerate()
+        .map(move |(i, r)| r > strong || (r > soft && voiced_at(samples16k, i * FRAME)))
+}
+
+/// At least ~160 ms of frames that sound like speech.
+pub fn has_speech(samples16k: &[f32]) -> bool {
+    speech_frames(samples16k).filter(|&v| v).nth(7).is_some()
 }
 
 /// Remove leading/trailing silence (keeping 200 ms of padding) and shorten
@@ -151,9 +216,7 @@ pub fn has_speech(samples16k: &[f32]) -> bool {
 /// sounds like speech.
 pub fn trim_silence(samples16k: &[f32]) -> Vec<f32> {
     const PAD: usize = 10; // frames (200 ms)
-    let rms = frame_rms(samples16k, FRAME);
-    let thr = speech_threshold(&rms);
-    let voiced: Vec<bool> = rms.iter().map(|&r| r > thr).collect();
+    let voiced: Vec<bool> = speech_frames(samples16k).collect();
     if voiced.iter().filter(|&&v| v).count() < 8 {
         return Vec::new();
     }
@@ -461,6 +524,60 @@ mod tests {
         assert!(has_speech(&x), "a soft word is speech");
         let kept = trim_silence(&x);
         assert!(kept.len() >= (0.6 * RATE as f32) as usize, "the word survives the trim: {} samples", kept.len());
+    }
+
+    /// Pitchless noise at a given RMS: white, or smoothed into a low rumble
+    /// (wind on the microphone, an exhale on it). Deterministic per seed.
+    fn pitchless(secs: f32, rms: f32, smooth: f32, seed: u32) -> Vec<f32> {
+        let n = (secs * RATE as f32) as usize;
+        let mut s: u32 = seed.wrapping_mul(2_654_435_761) | 1;
+        let mut lp = 0.0f32;
+        let mut x: Vec<f32> = (0..n)
+            .map(|_| {
+                s = s.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                let white = (s >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0;
+                lp += smooth * (white - lp);
+                lp
+            })
+            .collect();
+        let now = (x.iter().map(|v| v * v).sum::<f32>() / n.max(1) as f32).sqrt();
+        x.iter_mut().for_each(|v| *v *= rms / now.max(1e-9));
+        x
+    }
+
+    #[test]
+    fn a_breath_after_the_last_word_is_not_speech() {
+        // As soft as the soft last word above, but without a pitch: a breath,
+        // a rustle or wind on the microphone. The model hears "Yeah" in it,
+        // so it must not count as speech.
+        for (what, smooth) in [("breath", 1.0f32), ("hiss", 0.5), ("rumble", 0.08)] {
+            for (rms, seed) in [(0.003f32, 1u32), (0.004, 2), (0.005, 3)] {
+                let mut x = noise(0.15, 0.0003);
+                x.extend(pitchless(0.6, rms, smooth, seed));
+                x.extend(noise(0.1, 0.0003));
+                assert!(!has_speech(&x), "{what} at rms {rms} is not speech");
+                assert!(trim_silence(&x).is_empty(), "{what} at rms {rms} is trimmed away");
+            }
+        }
+    }
+
+    #[test]
+    fn vowels_have_voiced_frames_and_breath_has_none() {
+        let mut x = noise(0.2, 0.0003);
+        x.extend(tone(0.4, 0.05, 180.0, RATE));
+        assert!(voiced_frames(&x) >= 15, "a 400 ms vowel: {}", voiced_frames(&x));
+        assert_eq!(voiced_frames(&pitchless(0.6, 0.01, 1.0, 5)), 0);
+        assert_eq!(voiced_frames(&silence(1.0, RATE)), 0);
+    }
+
+    #[test]
+    fn soft_speech_is_judged_like_before_when_loud_enough() {
+        // Above the old floor nothing changes: energy alone decides, so even
+        // pitchless sound (a whisper) still counts as speech.
+        let mut x = noise(0.15, 0.0003);
+        x.extend(pitchless(0.6, 0.012, 1.0, 4));
+        x.extend(noise(0.1, 0.0003));
+        assert!(has_speech(&x), "a whisper is speech");
     }
 
     #[test]
