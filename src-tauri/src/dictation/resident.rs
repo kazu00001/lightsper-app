@@ -174,13 +174,36 @@ async fn ensure(app: &AppHandle) -> Option<u16> {
     }
 }
 
+/// Transcriptions running on the server right now.
+static BUSY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Counts one running transcription for as long as it lives.
+struct Busy;
+impl Busy {
+    fn start() -> Self {
+        BUSY.fetch_add(1, Ordering::SeqCst);
+        Busy
+    }
+}
+impl Drop for Busy {
+    fn drop(&mut self) {
+        BUSY.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Whether an idle timer may let the model go: no use since it started and
+/// no transcription running (a long one outlasts the idle time).
+fn may_let_go(uses_then: u64, uses_now: u64, busy: usize) -> bool {
+    uses_then == uses_now && busy == 0
+}
+
 /// A use: the model stays for the idle time of the current level after it.
 fn used() {
     let n = USES.fetch_add(1, Ordering::SeqCst) + 1;
     let wait = idle_after(crate::power::level());
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(wait).await;
-        if USES.load(Ordering::SeqCst) == n {
+        if may_let_go(n, USES.load(Ordering::SeqCst), BUSY.load(Ordering::SeqCst)) {
             log::info!("whisper-server: idle for {} s; model let go", wait.as_secs());
             stop().await;
         }
@@ -210,6 +233,7 @@ pub async fn transcribe(
     secs: f32,
 ) -> Option<AppResult<String>> {
     let port = ensure(app).await?;
+    let _busy = Busy::start();
     let file = reqwest::multipart::Part::bytes(wav).file_name("audio.wav").mime_str("audio/wav").ok()?;
     let mut form = reqwest::multipart::Form::new().part("file", file);
     for (k, v) in request_fields(language, prompt, audio_ctx) {
@@ -285,6 +309,13 @@ mod tests {
         assert_eq!(idle_after(Level::Normal), Duration::from_secs(300));
         assert_eq!(idle_after(Level::Light), Duration::from_secs(120));
         assert_eq!(idle_after(Level::Saver), Duration::from_secs(60));
+    }
+
+    #[test]
+    fn a_running_transcription_keeps_the_model_loaded() {
+        assert!(may_let_go(3, 3, 0));
+        assert!(!may_let_go(3, 3, 1), "busy: a long transcription outlasted the idle time");
+        assert!(!may_let_go(3, 4, 0), "used again since");
     }
 
     #[test]
