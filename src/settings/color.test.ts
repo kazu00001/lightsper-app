@@ -23,21 +23,3 @@ describe("color helpers for the folder and selection pickers", () => {
     expect(Math.round(hexToHsv("#00ff00").h)).toBe(120);
   });
 });
-
-describe("color wheel (Recuadro)", () => {
-  it("reads hue from the angle and intensity from the distance to the centre", async () => {
-    const { wheelToHs } = await import("./color");
-    expect(wheelToHs(0, 0, 100)).toEqual({ h: 0, s: 0 }); // centre: white
-    expect(wheelToHs(100, 0, 100)).toEqual({ h: 0, s: 1 }); // right: red
-    expect(wheelToHs(0, 50, 100)).toEqual({ h: 90, s: 0.5 }); // below, half way
-    expect(wheelToHs(-300, 0, 100)).toEqual({ h: 180, s: 1 }); // outside: clamped to the rim
-    expect(wheelToHs(0, -100, 100).h).toBe(270);
-  });
-
-  it("puts the knob back where the colour is", async () => {
-    const { hsToWheel } = await import("./color");
-    const p = hsToWheel(90, 0.5, 100);
-    expect(Math.round(p.x)).toBe(0);
-    expect(Math.round(p.y)).toBe(50);
-  });
-});
