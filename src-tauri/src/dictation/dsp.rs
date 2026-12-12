@@ -186,6 +186,13 @@ impl ChunkCfg {
         max: 45 * RATE as usize,
         search: 6 * RATE as usize,
     };
+    /// While dictating with Lightsper Model: a piece at every real pause
+    /// after 2 s (forced at 12 s), so stopping leaves only the last phrase.
+    pub const LOCAL_STREAM: ChunkCfg = ChunkCfg {
+        min: 2 * RATE as usize,
+        max: 12 * RATE as usize,
+        search: 6 * RATE as usize,
+    };
     /// Long files: 5–10 min pieces (well under Groq's upload limit as WAV).
     pub const FILE: ChunkCfg = ChunkCfg {
         min: 300 * RATE as usize,
@@ -218,6 +225,36 @@ pub fn plan_cut(samples: &[f32], from: usize, cfg: ChunkCfg) -> Option<usize> {
         return None;
     }
     Some(start + best * FRAME + FRAME / 2)
+}
+
+/// Shortest silence that counts as a pause between phrases (300 ms).
+pub const PAUSE_FRAMES: usize = 15;
+
+/// Where to cut `samples[from..]` at a real pause: the middle of the latest
+/// silence of at least `PAUSE_FRAMES` past `cfg.min`. With no such pause,
+/// wait — unless the window reached `cfg.max`, where `plan_cut` forces one.
+pub fn plan_pause_cut(samples: &[f32], from: usize, cfg: ChunkCfg) -> Option<usize> {
+    let len = samples.len();
+    if from >= len || len - from < cfg.min {
+        return None;
+    }
+    let rms = frame_rms(&samples[from..], FRAME);
+    let thr = speech_threshold(&rms);
+    let first = cfg.min / FRAME;
+    let mut best = None;
+    let mut run = 0usize;
+    for (i, &r) in rms.iter().enumerate() {
+        run = if r <= thr { run + 1 } else { 0 };
+        let middle = i + 1 - run / 2;
+        if run >= PAUSE_FRAMES && middle >= first {
+            best = Some(middle);
+        }
+    }
+    match best {
+        Some(f) => Some(from + f * FRAME),
+        None if len - from >= cfg.max => plan_cut(samples, from, cfg),
+        None => None,
+    }
 }
 
 /// Split a whole buffer into ranges following `cfg`.
@@ -454,6 +491,59 @@ mod tests {
         max: 8 * RATE as usize,
         search: 2 * RATE as usize,
     };
+
+    fn speech_then(parts: &[(bool, f32)]) -> Vec<f32> {
+        let mut x = Vec::new();
+        for &(talk, secs) in parts {
+            x.extend(if talk { tone(secs, 0.1, 200.0, RATE) } else { silence(secs, RATE) });
+        }
+        x
+    }
+
+    fn secs(n: usize) -> f32 {
+        n as f32 / RATE as f32
+    }
+
+    #[test]
+    fn pause_cut_is_in_the_middle_of_a_real_pause() {
+        let x = speech_then(&[(true, 2.5), (false, 0.5), (true, 1.0)]);
+        let at = secs(plan_pause_cut(&x, 0, ChunkCfg::LOCAL_STREAM).expect("cut"));
+        assert!(at > 2.65 && at < 2.85, "cut at {at}s");
+    }
+
+    #[test]
+    fn pause_cut_ignores_a_short_dip_inside_speech() {
+        let x = speech_then(&[(true, 2.5), (false, 0.15), (true, 1.0)]);
+        assert_eq!(plan_pause_cut(&x, 0, ChunkCfg::LOCAL_STREAM), None);
+    }
+
+    #[test]
+    fn pause_cut_never_cuts_before_the_minimum() {
+        let x = speech_then(&[(true, 1.0), (false, 0.5), (true, 0.4)]);
+        assert_eq!(plan_pause_cut(&x, 0, ChunkCfg::LOCAL_STREAM), None);
+    }
+
+    #[test]
+    fn pause_cut_takes_the_latest_pause() {
+        let x = speech_then(&[(true, 2.5), (false, 0.5), (true, 1.0), (false, 0.5), (true, 0.5)]);
+        let at = secs(plan_pause_cut(&x, 0, ChunkCfg::LOCAL_STREAM).expect("cut"));
+        assert!(at > 4.15 && at < 4.35, "cut at {at}s");
+    }
+
+    #[test]
+    fn pause_cut_counts_from_the_last_cut() {
+        let x = speech_then(&[(true, 2.5), (false, 0.5), (true, 2.5), (false, 0.5), (true, 0.5)]);
+        let from = (2.75 * RATE as f32) as usize;
+        let at = secs(plan_pause_cut(&x, from, ChunkCfg::LOCAL_STREAM).expect("cut"));
+        assert!(at > 5.65 && at < 5.85, "cut at {at}s");
+    }
+
+    #[test]
+    fn pause_cut_is_forced_at_the_maximum() {
+        let x = tone(13.0, 0.1, 200.0, RATE);
+        let cut = plan_pause_cut(&x, 0, ChunkCfg::LOCAL_STREAM).expect("forced");
+        assert!(cut <= ChunkCfg::LOCAL_STREAM.max, "{}", secs(cut));
+    }
 
     #[test]
     fn plan_cut_waits_for_min_length() {

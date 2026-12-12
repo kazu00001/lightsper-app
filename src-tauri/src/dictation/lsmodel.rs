@@ -460,6 +460,33 @@ async fn run(app: &AppHandle, samples16k: &[f32], words: &[String]) -> AppResult
     Ok(heard)
 }
 
+/// Pieces of one dictation, cut at pauses, joined into one text. The model
+/// starts every piece with a capital; after a piece that did not end a
+/// sentence, a common word goes on in lowercase (names keep theirs).
+pub fn join(pieces: &[String], is_common: &dyn Fn(&str) -> bool) -> String {
+    let mut out = String::new();
+    for p in pieces.iter().map(|p| p.trim()).filter(|p| !p.is_empty()) {
+        if out.is_empty() {
+            out.push_str(p);
+            continue;
+        }
+        let ended = out.ends_with(['.', '?', '!', '…']);
+        let first = p.split_whitespace().next().unwrap_or("");
+        let word: String = first.chars().filter(|c| c.is_alphanumeric()).collect();
+        out.push(' ');
+        if !ended && is_common(&word.to_lowercase()) {
+            let mut cs = p.chars();
+            if let Some(c) = cs.next() {
+                out.extend(c.to_lowercase());
+                out.push_str(cs.as_str());
+            }
+        } else {
+            out.push_str(p);
+        }
+    }
+    out
+}
+
 /// Text for 16 kHz audio, with the dictionary words pushed and fixed.
 pub async fn transcribe(app: &AppHandle, samples16k: &[f32], words: &[String]) -> AppResult<String> {
     let heard = run(app, samples16k, words).await?;
@@ -694,6 +721,86 @@ mod tests {
         let fixed = crate::dictation::soundfix::correct(&text, &words, &crate::dictation::learn::is_common);
         eprintln!("d07: {text} -> {fixed}");
         assert!(fixed.contains("Groq"), "{fixed}");
+    }
+
+
+    /// A dictation at speaking speed through the real model: pieces are cut
+    /// at pauses every 300 ms and transcribed while "you speak"; prints the
+    /// time from stop to text. `LIGHTSPER_SPEECH_WAV` is 16 kHz 16-bit mono.
+    #[test]
+    #[ignore = "needs the model on disk (about 680 MB)"]
+    fn the_real_model_keeps_up_while_you_speak() {
+        use crate::dictation::dsp::{self, ChunkCfg};
+        use std::sync::{mpsc, Arc};
+        use std::time::Duration;
+        let root = PathBuf::from(std::env::var("LIGHTSPER_MODEL_ROOT").unwrap());
+        let b = std::fs::read(std::env::var("LIGHTSPER_SPEECH_WAV").unwrap()).unwrap();
+        let s: Vec<f32> = b[44..].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();
+        let l = Arc::new(open_at(&root).unwrap());
+        let (tx, rx) = mpsc::channel::<Option<Vec<f32>>>();
+        let worker = {
+            let l = l.clone();
+            std::thread::spawn(move || {
+                let mut texts = Vec::new();
+                while let Ok(Some(piece)) = rx.recv() {
+                    let (t, _, _) = l.rec.decode(&piece, "");
+                    texts.push(t);
+                }
+                join(&texts, &crate::dictation::learn::is_common)
+            })
+        };
+        let t0 = Instant::now();
+        let (mut cut, mut fed, mut pieces) = (0usize, 0usize, 0);
+        while fed < s.len() {
+            fed = (fed + RATE as usize * 3 / 10).min(s.len());
+            let due = Duration::from_secs_f32(fed as f32 / RATE as f32);
+            if let Some(wait) = due.checked_sub(t0.elapsed()) {
+                std::thread::sleep(wait);
+            }
+            if let Some(c) = dsp::plan_pause_cut(&s[..fed], cut, ChunkCfg::LOCAL_STREAM) {
+                tx.send(Some(s[cut..c].to_vec())).unwrap();
+                cut = c;
+                pieces += 1;
+            }
+        }
+        let stop = Instant::now();
+        tx.send(Some(s[cut..].to_vec())).unwrap();
+        tx.send(None).unwrap();
+        let text = worker.join().unwrap();
+        let ms = stop.elapsed().as_millis();
+        eprintln!("{:.1}s spoken, {} pieces + tail of {:.1}s; stop->text {ms} ms\n{text}", s.len() as f32 / RATE as f32, pieces, (s.len() - cut) as f32 / RATE as f32);
+        assert!(!text.is_empty());
+    }
+
+    fn common(w: &str) -> bool {
+        ["me", "y", "que", "de"].contains(&w)
+    }
+
+    fn joined(pieces: &[&str]) -> String {
+        join(&pieces.iter().map(|s| s.to_string()).collect::<Vec<_>>(), &common)
+    }
+
+    #[test]
+    fn a_piece_after_a_comma_goes_on_in_lowercase() {
+        assert_eq!(joined(&["Si alguien tiene dudas,", "Me escribe."]), "Si alguien tiene dudas, me escribe.");
+        assert_eq!(joined(&["Revisamos el contrato", "Y los precios."]), "Revisamos el contrato y los precios.");
+    }
+
+    #[test]
+    fn a_piece_after_a_sentence_keeps_its_capital() {
+        assert_eq!(joined(&["Buenos días.", "Me escribe."]), "Buenos días. Me escribe.");
+        assert_eq!(joined(&["¿Vamos?", "Que sí."]), "¿Vamos? Que sí.");
+    }
+
+    #[test]
+    fn names_keep_their_capital_after_a_comma() {
+        assert_eq!(joined(&["Configuramos el respaldo,", "Groq en la nube."]), "Configuramos el respaldo, Groq en la nube.");
+    }
+
+    #[test]
+    fn empty_pieces_are_skipped_when_joining() {
+        assert_eq!(joined(&["", "Hola,", "  ", "Me escribe."]), "Hola, me escribe.");
+        assert_eq!(joined(&[]), "");
     }
 
     #[test]

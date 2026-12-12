@@ -373,7 +373,8 @@ enum Up {
 }
 
 impl Uploader {
-    fn spawn(app: AppHandle, cfg: Transcription) -> Self {
+    /// `pieces`: Lightsper Model's short pieces, joined with `lsmodel::join`.
+    fn spawn(app: AppHandle, cfg: Transcription, pieces: bool) -> Self {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Up>();
         let handle = tauri::async_runtime::spawn(async move {
             let vocab = vocab(&app);
@@ -395,6 +396,7 @@ impl Uploader {
                 if let Some(r) = reply {
                     let _ = r.send(match err.take() {
                         Some(e) => Err(e),
+                        None if pieces => Ok(super::lsmodel::join(&texts, &super::learn::is_common)),
                         None => Ok(texts.join(" ")),
                     });
                     return;
@@ -533,7 +535,16 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
     let mut rs = Resampler::new(rate, RATE);
     let mut pcm: Vec<f32> = Vec::with_capacity(RATE as usize * 60);
     let mut cut = 0usize;
-    let mut uploader = cfg.stream_chunks.then(|| Uploader::spawn(app.clone(), cfg.clone()));
+    // Lightsper Model cuts at every pause (see ChunkCfg::LOCAL_STREAM), so
+    // stopping leaves only the last phrase to transcribe; Groq keeps 20–45 s.
+    let pieces = cfg.engine == "local" && super::lsmodel::is_usable(&app);
+    let (plan_every, plan) = if pieces {
+        (Duration::from_millis(300), dsp::plan_pause_cut as fn(&[f32], usize, ChunkCfg) -> Option<usize>)
+    } else {
+        (Duration::from_secs(1), dsp::plan_cut as fn(&[f32], usize, ChunkCfg) -> Option<usize>)
+    };
+    let chunk_cfg = if pieces { ChunkCfg::LOCAL_STREAM } else { ChunkCfg::STREAM };
+    let mut uploader = cfg.stream_chunks.then(|| Uploader::spawn(app.clone(), cfg.clone(), pieces));
     let mut logged = false;
     let mut logged_signal = false;
     let mut auto_stopped = false;
@@ -642,9 +653,9 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
             }
         }
         if let Some(up) = &uploader {
-            if last_plan.elapsed() >= Duration::from_secs(1) {
+            if last_plan.elapsed() >= plan_every {
                 last_plan = Instant::now();
-                if let Some(c) = dsp::plan_cut(&pcm, cut, ChunkCfg::STREAM) {
+                if let Some(c) = plan(&pcm, cut, chunk_cfg) {
                     up.push(pcm[cut..c].to_vec());
                     cut = c;
                 }
