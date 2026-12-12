@@ -4,7 +4,7 @@
 //! On startup, the new copy removes the old one directly: its autostart entry,
 //! its folder, its shortcuts and its uninstall entry. The old uninstaller is
 //! never run (it has this app's exe name and could kill the running process).
-//! Settings and history are shared (same app identifier) and are not touched.
+//! Settings and history are not touched here (dir_rename moves their folders).
 
 use std::path::Path;
 
@@ -46,10 +46,10 @@ fn reg_delete(key: &str, value: Option<&str>) {
 }
 
 /// Remove the old CaptionTool install directly. Only the old folder, its
-/// shortcuts and its HKCU entries are touched; user data lives under the app
-/// identifier folders and is shared with this app.
+/// shortcuts and its HKCU entries are touched. `data_dir` keeps the count of
+/// attempts.
 #[cfg(windows)]
-pub fn remove_old_install() {
+pub fn remove_old_install(data_dir: &Path) {
     let Some(local) = std::env::var_os("LOCALAPPDATA") else { return };
     let old_dir = Path::new(&local).join("CaptionTool");
     let uninstaller = old_dir.join("uninstall.exe");
@@ -62,8 +62,7 @@ pub fn remove_old_install() {
         log::warn!("legacy: {old_dir:?} is not a plain folder, skipping");
         return;
     }
-    let appdata = std::env::var_os("APPDATA");
-    let counter = appdata.as_ref().map(|a| Path::new(a).join("com.captiontool.app").join("legacy-removal-attempts"));
+    let counter = Some(data_dir.join("legacy-removal-attempts"));
     if let Some(counter) = &counter {
         let stored = std::fs::read_to_string(counter).unwrap_or_default();
         let Some(n) = next_attempt(&stored) else {
@@ -79,6 +78,7 @@ pub fn remove_old_install() {
 
     // Shortcuts created by the old NSIS installer (Start menu, desktop).
     let mut links = Vec::new();
+    let appdata = std::env::var_os("APPDATA");
     let programs = appdata.as_ref().map(|a| Path::new(a).join(r"Microsoft\Windows\Start Menu\Programs"));
     if let Some(p) = &programs {
         links.push(p.join("CaptionTool.lnk"));
@@ -107,7 +107,7 @@ pub fn remove_old_install() {
 }
 
 #[cfg(not(windows))]
-pub fn remove_old_install() {}
+pub fn remove_old_install(_data_dir: &Path) {}
 
 #[cfg(test)]
 mod tests {

@@ -2,21 +2,36 @@
 //! version upgrade never loses data (S10 "Configuración guardada").
 
 use std::path::PathBuf;
-use tauri::{AppHandle, Manager};
+use std::sync::OnceLock;
+use tauri::AppHandle;
+
+static ROOTS: OnceLock<crate::dir_rename::Roots> = OnceLock::new();
+
+/// First thing on startup: move the old CaptionTool folders to their
+/// Lightsper names (see dir_rename) and settle the folders to use.
+pub fn init(app: &AppHandle) {
+    if ROOTS.set(crate::dir_rename::run(app)).is_err() {
+        log::warn!("folders: settled before the move ran; using them until the next start");
+    }
+}
+
+fn roots(app: &AppHandle) -> &'static crate::dir_rename::Roots {
+    ROOTS.get_or_init(|| crate::dir_rename::resolve(app))
+}
 
 fn ensure(p: PathBuf) -> PathBuf {
     let _ = std::fs::create_dir_all(&p);
     p
 }
 
-/// `%APPDATA%/com.captiontool.app` — settings, database, logs.
+/// `%APPDATA%/com.lightsper.app` — settings, database, logs.
 pub fn data_dir(app: &AppHandle) -> PathBuf {
-    ensure(app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("CaptionTool")))
+    ensure(roots(app).data.clone().unwrap_or_else(|| std::env::temp_dir().join("Lightsper")))
 }
 
-/// `%LOCALAPPDATA%/com.captiontool.app` — caches and downloaded tools.
+/// `%LOCALAPPDATA%/com.lightsper.app` — caches and downloaded tools.
 pub fn local_dir(app: &AppHandle) -> PathBuf {
-    ensure(app.path().app_local_data_dir().unwrap_or_else(|_| data_dir(app)))
+    ensure(roots(app).local.clone().unwrap_or_else(|| data_dir(app)))
 }
 
 pub fn settings_file(app: &AppHandle) -> PathBuf {
@@ -71,24 +86,14 @@ pub fn temp_dir(app: &AppHandle) -> PathBuf {
     ensure(local_dir(app).join("tmp"))
 }
 
-/// `Videos/CaptionTool` — finished recordings.
+/// `Videos/Lightsper` — finished recordings.
 pub fn videos_dir(app: &AppHandle) -> PathBuf {
-    ensure(
-        app.path()
-            .video_dir()
-            .unwrap_or_else(|_| data_dir(app))
-            .join("CaptionTool"),
-    )
+    ensure(roots(app).videos.clone().unwrap_or_else(|| data_dir(app).join("Videos")))
 }
 
-/// `Pictures/CaptionTool` — default folder for saved captures.
+/// `Pictures/Lightsper` — default folder for saved captures.
 pub fn pictures_dir(app: &AppHandle) -> PathBuf {
-    ensure(
-        app.path()
-            .picture_dir()
-            .unwrap_or_else(|_| data_dir(app))
-            .join("CaptionTool"),
-    )
+    ensure(roots(app).pictures.clone().unwrap_or_else(|| data_dir(app).join("Pictures")))
 }
 
 /// Timestamp used in file names: `2026-11-26 16.05.33`.

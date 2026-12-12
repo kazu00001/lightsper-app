@@ -8,6 +8,7 @@
 pub mod autostart;
 pub mod busy;
 pub mod db;
+pub mod dir_rename;
 pub mod error;
 pub mod hotkeys;
 pub mod legacy;
@@ -84,6 +85,8 @@ pub fn apply_autostart(app: &AppHandle, enabled: bool) -> error::AppResult<()> {
 fn setup(app: &AppHandle) {
     let t0 = std::time::Instant::now();
     winmgr::mark_main_thread();
+    // Before anything opens a file: the folders may still have their old name.
+    paths::init(app);
     logbuf::attach_file(&paths::logs_dir(app));
     log::info!("Lightsper {} starting", app.package_info().version);
 
@@ -148,9 +151,10 @@ fn setup(app: &AppHandle) {
     whatsnew::on_startup(app, updater::take_update_marker(app));
     // After an update from the CaptionTool-named build, drop the old copy.
     // Delayed so the installer that just updated us has fully exited.
-    std::thread::spawn(|| {
+    let data = paths::data_dir(app);
+    std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(5));
-        legacy::remove_old_install();
+        legacy::remove_old_install(&data);
     });
 
     // The tray and toasts are ready before setup returns. The other hidden
