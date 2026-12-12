@@ -58,31 +58,26 @@ function useHotkeysPaused(): boolean {
   return paused;
 }
 
-/** How to change a hotkey, read before the list: three steps in a sunken
- *  strip, like the recording bar's track, and one quiet line of rules. */
+/** How to change a hotkey, read before the list: the steps along a thin
+ *  rail of light, like the sidebar's, and one plain rule under them. */
 function HowToChange() {
   return (
     <div className="hk-guide">
       <ol className="hk-guide__steps">
         <li className="hk-guide__step">
-          <svg viewBox="0 0 16 16" aria-hidden>
-            <path d="M4 2.5l8 4.6-3.6 1 2.2 3.9-1.6.9-2.2-3.9L4 11.5z" />
-          </svg>
+          <span className="hk-guide__num">1</span>
           Hacé clic en un atajo
         </li>
         <li className="hk-guide__step">
-          <svg viewBox="0 0 16 16" aria-hidden>
-            <rect x="1.5" y="4" width="13" height="8.5" rx="2" />
-            <path d="M4.5 7h1M7.5 7h1M10.5 7h1M5 9.8h6" />
-          </svg>
-          Presioná la combinación nueva
+          <span className="hk-guide__num">2</span>
+          Presioná la tecla o combinación
         </li>
         <li className="hk-guide__step">
           <kbd className="hk-guide__esc">Esc</kbd>
           Cancela
         </li>
       </ol>
-      <p className="hk-guide__note">Cada atajo tiene que ser distinto. Mientras editás, Lightsper suelta los suyos para que puedas escribirlos.</p>
+      <p className="hk-guide__note">Cada acción tiene su propio atajo: si elegís uno ocupado, te avisa.</p>
     </div>
   );
 }
@@ -114,9 +109,9 @@ export function HotkeysSection() {
       <Group title="Tus atajos">
         <div className="kbmap-wrap">
           <KeyboardMap shortcuts={map} active={active} />
-          <p className="kbmap-hint">Pasá el mouse por un atajo para verlo en el teclado. Las teclas con el borde encendido ya están en uso.</p>
         </div>
         <HowToChange />
+        <p className="hk-list-hint">Pasá el mouse por un atajo y se enciende en el teclado.</p>
         {HOTKEY_ROWS.map((r) => (
           <div key={r.action} className="hk-row" {...pick(r.action)}>
           <Field label={r.label} hint={r.action === "dictation" && sv.settings.transcription.holdToTalk ? HOLD_HINT : r.hint}>
