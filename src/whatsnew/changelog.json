@@ -1,6 +1,17 @@
 {
   "releases": [
     {
+      "version": "0.5.11",
+      "date": "2026-12-12",
+      "items": [
+        { "title":"Atajos de una sola tecla", "body":"Cualquier atajo puede ser una tecla sola, también Ctrl, Alt o Shift. Izquierda y derecha cuentan por separado, y con Mantener para hablar dictás mientras la tenés apretada.", "art":"settings" },
+        { "title":"Transcribir un archivo", "body":"En Tu espacio, soltá un audio o un video y Lightsper lo pasa a texto.", "art":"mic" },
+        { "title":"Lightsper Model", "body":"Para dictar sin internet hay un solo modelo, Lightsper Model. Queda listo entre un dictado y otro, así responde rápido.", "art":"speed" },
+        { "title":"El diccionario te sugiere reglas", "body":"Mira lo que corregís en tus transcripciones y las palabras que más decís, y te propone agregarlas. No suma nada sin que lo aceptes.", "art":"dictation" },
+        { "title":"Novedades más ordenadas", "body":"Ves las tres versiones más nuevas de entrada, y las anteriores cuando las pedís.", "art":"whatsnew" }
+      ]
+    },
+    {
       "version": "0.5.9",
       "date": "2026-12-11",
       "items": [
