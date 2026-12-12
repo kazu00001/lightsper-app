@@ -1,0 +1,27 @@
+# Common words that often open a sentence, so Whisper writes them with a
+# capital. They are never offered as "your words". Lowercase, one per line.
+# Spanish
+que de no la el en y a los se del las un por con una para es su lo como más pero sus le ya o fue este ha sí porque esta son entre cuando muy sin sobre también me hasta hay donde quien desde todo nos durante todos uno les ni contra otros ese eso ante ellos e esto mí antes algunos qué unos yo otro otras otra él tanto esa estos mucho quienes nada muchos cual poco ella estar estas algunas algo nosotros mi mis tú te ti tu tus ellas nosotras vosotros vosotras os mío mía míos mías tuyo tuya tuyos tuyas suyo suya suyos suyas nuestro nuestra nuestros nuestras vuestro vuestra vuestros vuestras esos esas estoy estás está estamos estáis están esté estés estemos estén estaba estabas estábamos estaban estuve estuvo estuvimos estuvieron
+hoy ayer mañana ahora antes después luego siempre nunca jamás todavía aún ya tarde temprano pronto entonces mientras aquí allí ahí allá acá cerca lejos arriba abajo adelante atrás dentro fuera afuera adentro
+bueno buena buenos buenas bien mal mejor peor malo mala gracias hola chau adiós perdón disculpá disculpa dale listo claro obvio exacto genial perfecto bárbaro igual tal vez quizás capaz ojalá okey ok sí
+también tampoco además incluso solo sólo apenas casi bastante demasiado poco mucho muy tan tanto todo nada algo alguien nadie cada cualquier varios varias ambos
+uno dos tres cuatro cinco seis siete ocho nueve diez cien mil primero primera segundo segunda tercero último última
+lunes martes miércoles jueves viernes sábado domingo enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre
+che vos sos tenés querés podés sabés mirá fijate decime pasame acordate
+ser soy eres es somos son era eras éramos eran fui fuiste fue fuimos fueron sea sean sido siendo
+haber he has ha hemos han había habían hubo habrá haya hay
+tener tengo tiene tenemos tienen tenía tuve tuvo tenga
+hacer hago hace hacemos hacen hizo hice haga hecho
+poder puedo puede podemos pueden podía pudo pueda
+decir digo dice decimos dicen dijo dije diga dicho
+ir voy va vamos van iba fue vaya
+ver veo ve vemos ven vio vi vea visto
+dar doy da damos dan dio di dé
+saber sé sabe sabemos saben sabía supo sepa
+querer quiero quiere queremos quieren quería quiso quiera
+llegar llego llega pasar paso pasa deber debo debe poner pongo pone parecer parece quedar queda creer creo cree hablar hablo habla llevar llevo lleva dejar dejo deja seguir sigo sigue encontrar llamar venir vengo viene pensar pienso piensa salir salgo sale volver vuelvo vuelve tomar tomo toma conocer conozco conoce vivir vivo vive sentir siento siente tratar trato trata mirar miro mira contar cuento cuenta empezar empiezo empieza esperar espero espera buscar busco busca existir entrar entro entra trabajar trabajo trabaja escribir escribo escribe perder producir ocurrir entender entiendo entiende pedir pido pide recibir recordar recuerdo terminar termino termina permitir aparecer conseguir comenzar servir sacar necesitar necesito necesita mantener resultar leer caer cambiar presentar crear abrir abro abre considerar oír acabar convertir ganar formar traer partir morir aceptar realizar suponer comprender lograr explicar
+señor señora don doña gente persona personas cosa cosas casa vez veces día días año años tiempo vida mundo parte forma caso hombre mujer momento manera trabajo lugar país gobierno grupo problema punto mano hecho tipo semana mes hora minuto noche tarde mañana nombre ciudad empresa equipo proyecto idea tema pregunta respuesta
+# English
+the be to of and a in that have i it for not on with he as you do at this but his by from they we say her she or an will my one all would there their what so up out if about who get which go me when make can like time no just him know take people into year your good some could them see other than then now look only come its over think also back after use two how our work first well way even new want because any these give day most us is are was were been has had did does said
+yes yeah hey hi hello thanks thank please sorry okay ok sure right great nice maybe actually really basically anyway so well
+monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december

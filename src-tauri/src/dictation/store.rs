@@ -54,7 +54,8 @@ pub fn create_tables(c: &Connection) -> rusqlite::Result<()> {
             enabled INTEGER NOT NULL DEFAULT 1,
             created_at INTEGER NOT NULL
          );",
-    )
+    )?;
+    super::learn::create_table(c)
 }
 
 // --------------------------------------------------------------- pure ----
@@ -120,8 +121,20 @@ pub fn history_list(c: &Connection, query: &str, offset: i64, limit: i64) -> rus
     Ok((items, total))
 }
 
+/// Save an edited transcript. Words fixed in it are counted, so the same fix
+/// made twice is offered as a dictionary rule (see `learn`).
 pub fn history_update(c: &Connection, id: &str, text: &str) -> rusqlite::Result<bool> {
-    Ok(c.execute("UPDATE dictation_history SET text = ?2 WHERE id = ?1", params![id, text])? > 0)
+    let before: Option<String> = c
+        .query_row("SELECT text FROM dictation_history WHERE id = ?1", [id], |r| r.get(0))
+        .optional()?;
+    let changed = c.execute("UPDATE dictation_history SET text = ?2 WHERE id = ?1", params![id, text])? > 0;
+    if let (true, Some(before)) = (changed, before) {
+        let swaps = super::learn::word_swaps(&before, text);
+        if let Err(e) = super::learn::record(c, &swaps, db::now_ms()) {
+            log::warn!("dictionary learning: {e}");
+        }
+    }
+    Ok(changed)
 }
 
 pub fn history_delete(c: &Connection, id: &str) -> rusqlite::Result<bool> {
@@ -331,6 +344,18 @@ mod tests {
         let c = Connection::open_in_memory().unwrap();
         create_tables(&c).unwrap();
         c
+    }
+
+    #[test]
+    fn fixing_the_same_words_in_two_transcripts_suggests_a_rule() {
+        let c = mem();
+        history_add(&c, "a", "probé light super hoy", 0, "local", None).unwrap();
+        history_add(&c, "b", "light super anda bien", 0, "local", None).unwrap();
+        history_update(&c, "a", "probé Lightsper hoy").unwrap();
+        assert!(super::super::learn::suggestions(&c).unwrap().is_empty());
+        history_update(&c, "b", "Lightsper anda bien").unwrap();
+        let got = super::super::learn::suggestions(&c).unwrap();
+        assert_eq!((got[0].from.as_str(), got[0].to.as_str()), ("light super", "Lightsper"));
     }
 
     const H: i64 = 3600 * 1000;

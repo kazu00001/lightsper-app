@@ -1,7 +1,7 @@
-import { ArrowRight, BookA, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowRight, BookA, Pencil, Plus, Search, Sparkles, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { dictation } from "../../shared/api";
-import type { DictRule } from "../../shared/types";
+import type { DictRule, LearnSuggestions } from "../../shared/types";
 import { Button, Group, IconButton, TextField, Toggle } from "../../shared/ui";
 import { ConfirmIconButton, EmptyState, LoadingRow, Notice, SectionHeader } from "../parts";
 import { findDuplicate } from "../dictRules";
@@ -40,6 +40,34 @@ export function DictionarySection() {
       .catch((e) => setLoadError(errorText(e, "No se pudo leer el diccionario.")));
   }, []);
   useEffect(load, [load]);
+
+  // What Lightsper learned from your transcripts. Quiet when it fails: the
+  // suggestions are a bonus, the rules below still work.
+  const [learned, setLearned] = useState<LearnSuggestions | null>(null);
+  useEffect(() => {
+    dictation
+      .learnSuggestions()
+      .then(setLearned)
+      .catch(() => setLearned(null));
+  }, []);
+  const forget = (from: string, to: string) =>
+    setLearned((l) =>
+      l && {
+        corrections: l.corrections.filter((c) => !(c.from === from && c.to === to)),
+        words: l.words.filter((w) => !(to === "" && w.word === from) && w.word.toLowerCase() !== to.toLowerCase()),
+      },
+    );
+  const accept = async (from: string, to: string) => {
+    const rule = await sv.track(dictation.dictAdd(from, to));
+    if (!rule) return;
+    setRules((rs) => [rule, ...(rs ?? [])]);
+    forget(from, to);
+  };
+  const ignore = async (from: string, to = "") => {
+    forget(from, to);
+    await sv.track(dictation.learnDismiss(from, to));
+  };
+  const suggested = learned ? learned.corrections.length + learned.words.length : 0;
 
   // Client-side filter: instant while typing.
   const shown = useMemo(() => {
@@ -113,6 +141,44 @@ export function DictionarySection() {
         {addError && <p className="field-error group-pad-b">{addError}</p>}
       </Group>
 
+      {learned && suggested > 0 && (
+        <Group title="Sugerencias">
+          <p className="dict-learn__intro">Salen de tus transcripciones. No se agrega nada sin que lo aceptes.</p>
+          <div className="list">
+            {learned.corrections.map((c) => (
+              <div key={`c:${c.from}:${c.to}`} className="list-row dict-row dict-learn">
+                <Sparkles size={15} className="dict-learn__mark" aria-hidden />
+                <span className="dict-row__from">{c.from}</span>
+                <ArrowRight size={14} className="dict-arrow" aria-hidden />
+                <span className="dict-row__to">{c.to}</span>
+                <small className="dict-learn__why">La corregiste {c.seen} veces</small>
+                <span className="grow" />
+                <Button size="s" aria-label={`Agregar «${c.from} → ${c.to}»`} onClick={() => void accept(c.from, c.to)}>
+                  Agregar
+                </Button>
+                <IconButton size="s" label={`Ignorar «${c.from} → ${c.to}»`} onClick={() => void ignore(c.from, c.to)}>
+                  <X size={16} />
+                </IconButton>
+              </div>
+            ))}
+            {learned.words.map((w) => (
+              <div key={`w:${w.word}`} className="list-row dict-row dict-learn">
+                <Sparkles size={15} className="dict-learn__mark" aria-hidden />
+                <span className="dict-row__to">{w.word}</span>
+                <small className="dict-learn__why">La dijiste {w.seen} veces</small>
+                <span className="grow" />
+                <Button size="s" aria-label={`Agregar «${w.word}»`} onClick={() => void accept(w.word, w.word)}>
+                  Agregar
+                </Button>
+                <IconButton size="s" label={`Ignorar «${w.word}»`} onClick={() => void ignore(w.word)}>
+                  <X size={16} />
+                </IconButton>
+              </div>
+            ))}
+          </div>
+        </Group>
+      )}
+
       <Group
         title={rules ? `Tus reglas (${rules.length})` : "Tus reglas"}
         aside={
@@ -151,9 +217,15 @@ export function DictionarySection() {
               ) : (
                 <div key={r.id} className={`list-row dict-row ${r.enabled ? "" : "is-off"}`}>
                   <Toggle label={r.enabled ? "Desactivar regla" : "Activar regla"} checked={r.enabled} onChange={(enabled) => void updateRule({ ...r, enabled })} />
-                  <span className="dict-row__from">{r.from}</span>
-                  <ArrowRight size={14} className="dict-arrow" aria-hidden />
-                  <span className="dict-row__to">{r.to}</span>
+                  {r.from === r.to ? (
+                    <span className="dict-row__to dict-row__to--alone">{r.to}</span>
+                  ) : (
+                    <>
+                      <span className="dict-row__from">{r.from}</span>
+                      <ArrowRight size={14} className="dict-arrow" aria-hidden />
+                      <span className="dict-row__to">{r.to}</span>
+                    </>
+                  )}
                   <span className="grow" />
                   <IconButton size="s" label="Editar regla" data-edit={r.id} onClick={() => setEditing(r.id)}>
                     <Pencil size={16} />

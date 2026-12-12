@@ -233,6 +233,12 @@ export interface TranscriptItem {
   sessionId: string | null;
 }
 
+/** What the dictionary learned: fixes you repeat and words you keep saying. */
+export interface LearnSuggestions {
+  corrections: { from: string; to: string; seen: number }[];
+  words: { word: string; seen: number }[];
+}
+
 export interface DictRule {
   id: string;
   from: string;

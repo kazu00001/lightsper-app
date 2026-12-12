@@ -25,6 +25,7 @@ mod groq;
 mod local;
 mod paste;
 mod polish;
+mod learn;
 mod resident;
 mod session;
 mod state;
@@ -376,6 +377,11 @@ pub async fn rpc(app: &AppHandle, _window: &WebviewWindow, method: &str, a: Valu
             let changed = store::dict_delete(&crate::db::conn(&app), &args::<A>(a)?.id)?;
             session::dict_changed();
             ok(changed)
+        }
+        "learnSuggestions" => ok(learn::all(&crate::db::conn(&app))?),
+        "learnDismiss" => {
+            let a: A = args(a)?;
+            ok(learn::dismiss(&crate::db::conn(&app), &a.from, &a.to).map(|_| true)?)
         }
         "localModelStatus" => {
             let m = args::<A>(a)?.model;
