@@ -205,7 +205,11 @@
    island's light, which follows the voice. */
 
 .ctf--edge .ctf__back,
-.ctf--edge .ctf__tab {
+.ctf--edge .ctf__tab,
+.ctf--bellows .ctf__back,
+.ctf--bellows .ctf__tab,
+.ctf--grille .ctf__back,
+.ctf--grille .ctf__tab {
   background: linear-gradient(180deg, #2b2c32, #18191c);
   box-shadow: inset 0 calc(1 * var(--u)) 0 rgba(255, 255, 255, 0.08);
 }
@@ -401,6 +405,244 @@
 }
 .ctf--line[data-state="done"] .ctf-line__lines {
   opacity: 0;
+}
+
+/* ------------------------------------------- studio folders ---- */
+/* Fuelle and Rejilla: the matte back of the light folders with a hardware
+   front. Their light carries the state on the folder itself (no lamp dot):
+   the folder color while listening, blue while transcribing, green when
+   done. The voice reaches them smoothed (App.tsx), so nothing flickers. */
+
+/* Fuelle: a filing folder with a bellows. Four pleats behind the front open
+   with the voice (scaleY from the bottom), go out one by one in blue while
+   transcribing and fold shut in green when done. The front has a light
+   slot that glows in the state color. */
+.ctf-bellows__pleats {
+  position: absolute;
+  left: calc(8 * var(--u));
+  right: calc(8 * var(--u));
+  top: calc(15 * var(--u));
+  height: calc(24 * var(--u));
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transform-origin: 50% 100%;
+  transform: scaleY(0.6);
+  transition:
+    transform 120ms linear,
+    opacity 300ms var(--ease-out);
+}
+/* At rest and paused the pleats stay dim: the light is what says "on". */
+.ctf--bellows[data-state="idle"] .ctf-bellows__pleats,
+.ctf--bellows[data-state="paused"] .ctf-bellows__pleats {
+  opacity: 0.4;
+}
+.ctf--bellows[data-state="listening"] .ctf-bellows__pleats {
+  transform: scaleY(calc(0.32 + var(--lvl) * 0.68));
+}
+.ctf--bellows[data-state="done"] .ctf-bellows__pleats {
+  transform: scaleY(0.22);
+  transition: transform 360ms var(--ease-out);
+}
+.ctf-bellows__pleat {
+  --pc: var(--fc);
+  display: block;
+  height: calc(2 * var(--u));
+  border-radius: 999px;
+  background: var(--pc);
+  box-shadow: 0 0 calc(5 * var(--u)) color-mix(in oklab, var(--pc) 70%, transparent);
+  transition: opacity 300ms var(--ease-out);
+}
+.ctf-bellows__pleat:nth-child(2) {
+  opacity: 0.8;
+}
+.ctf-bellows__pleat:nth-child(3) {
+  opacity: 0.6;
+}
+.ctf-bellows__pleat:nth-child(4) {
+  opacity: 0.4;
+}
+/* Transcribing: the pleats go out and come back one by one, in blue. They
+   hold the first frame during their delay, so all of them dim at once. */
+.ctf--bellows[data-state="transcribing"] .ctf-bellows__pleat {
+  --pc: var(--st-transcribing);
+  animation: ctf-pleat 1.2s ease-in-out infinite backwards;
+}
+.ctf--bellows[data-state="transcribing"] .ctf-bellows__pleat:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.ctf--bellows[data-state="transcribing"] .ctf-bellows__pleat:nth-child(3) {
+  animation-delay: 0.3s;
+}
+.ctf--bellows[data-state="transcribing"] .ctf-bellows__pleat:nth-child(4) {
+  animation-delay: 0.45s;
+}
+.ctf--bellows[data-state="done"] .ctf-bellows__pleat {
+  --pc: var(--st-ready);
+}
+.ctf--bellows[data-state="error"] .ctf-bellows__pleat {
+  --pc: var(--st-recording);
+}
+.ctf-bellows__front {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: calc(48 * var(--u));
+  border-radius: calc(8 * var(--u)) calc(8 * var(--u)) calc(10 * var(--u)) calc(10 * var(--u));
+  background: linear-gradient(180deg, #1c1c1f 0%, #141416 50%, #0e0e10 100%);
+  box-shadow:
+    inset 0 calc(1 * var(--u)) 0 rgba(255, 255, 255, 0.15),
+    0 calc(8 * var(--u)) calc(16 * var(--u)) rgba(0, 0, 0, 0.55);
+}
+.ctf-bellows__slot {
+  position: absolute;
+  left: calc(9 * var(--u));
+  right: calc(9 * var(--u));
+  bottom: calc(9 * var(--u));
+  height: calc(2.5 * var(--u));
+  border-radius: 999px;
+  background: #070708;
+  box-shadow: 0 calc(1 * var(--u)) 0 rgba(255, 255, 255, 0.06);
+}
+/* The light in the slot: grows from the middle when the folder wakes and
+   takes the state color. */
+.ctf-bellows__slot::after {
+  --sc: var(--fc);
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--sc);
+  box-shadow: 0 0 calc(5 * var(--u)) color-mix(in oklab, var(--sc) 80%, transparent);
+  opacity: 0;
+  transform: scaleX(0.3);
+  transition:
+    opacity 300ms var(--ease-out),
+    transform 420ms var(--ease-out);
+}
+.ctf--bellows:not([data-state="idle"]) .ctf-bellows__slot::after {
+  opacity: 0.85;
+  transform: none;
+}
+.ctf--bellows[data-state="listening"] .ctf-bellows__slot::after {
+  opacity: calc(0.55 + var(--lvl) * 0.4);
+}
+.ctf--bellows[data-state="paused"] .ctf-bellows__slot::after {
+  opacity: 0.35;
+}
+.ctf--bellows[data-state="transcribing"] .ctf-bellows__slot::after {
+  --sc: var(--st-transcribing);
+}
+.ctf--bellows[data-state="done"] .ctf-bellows__slot::after {
+  --sc: var(--st-ready);
+  opacity: 1;
+}
+.ctf--bellows[data-state="error"] .ctf-bellows__slot::after {
+  --sc: var(--st-recording);
+}
+@keyframes ctf-pleat {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Rejilla: the front is a studio microphone grille. Behind the holes a
+   light rises with the voice like a hidden meter, a blue band sweeps the
+   holes while transcribing, and the grille stays lit in green when done.
+   The mesh is a fixed gradient; only the light moves. */
+.ctf-grille__front {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: calc(62 * var(--u));
+  border-radius: calc(8 * var(--u)) calc(8 * var(--u)) calc(10 * var(--u)) calc(10 * var(--u));
+  overflow: hidden;
+  background: #0a0a0b;
+  box-shadow:
+    inset 0 calc(1 * var(--u)) 0 rgba(255, 255, 255, 0.16),
+    0 calc(8 * var(--u)) calc(16 * var(--u)) rgba(0, 0, 0, 0.55);
+  isolation: isolate;
+}
+.ctf-grille__light {
+  --gc: var(--fc);
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, var(--gc), color-mix(in oklab, var(--gc) 35%, transparent) 55%, transparent);
+  transform: translateY(72%);
+  transition:
+    transform 120ms linear,
+    opacity 300ms var(--ease-out);
+}
+.ctf--grille[data-state="idle"] .ctf-grille__light {
+  opacity: 0.55;
+}
+.ctf--grille[data-state="paused"] .ctf-grille__light {
+  opacity: 0.45;
+}
+.ctf--grille[data-state="listening"] .ctf-grille__light {
+  transform: translateY(calc(70% - var(--lvl) * 54%));
+}
+.ctf--grille[data-state="transcribing"] .ctf-grille__light {
+  opacity: 0;
+}
+.ctf--grille[data-state="done"] .ctf-grille__light {
+  --gc: var(--st-ready);
+  transform: translateY(8%);
+  transition: transform 420ms var(--ease-out);
+}
+.ctf--grille[data-state="error"] .ctf-grille__light {
+  --gc: var(--st-recording);
+  transform: translateY(40%);
+}
+.ctf-grille__sweep {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, var(--st-transcribing), transparent);
+  opacity: 0;
+  transform: translateX(-130%);
+}
+/* The band rests in the middle, so with the loops cut (less motion, the
+   power levels) the grille still reads as working. */
+.ctf--grille[data-state="transcribing"] .ctf-grille__sweep {
+  opacity: 1;
+  transform: translateX(75%);
+  animation: ctf-sweep 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+/* The plate: holes on a centred 5-unit grid, framed so no hole is cut at
+   the edges (the frame is the plate itself, as on a real grille). */
+.ctf-grille__mesh {
+  position: absolute;
+  inset: 0;
+  border: solid #161619;
+  border-width: calc(3.5 * var(--u)) calc(5.5 * var(--u));
+  border-radius: inherit;
+  background: radial-gradient(circle at center, transparent calc(1.15 * var(--u)), #161619 calc(1.45 * var(--u))) center / calc(5 * var(--u)) calc(5 * var(--u));
+}
+.ctf-grille__front::after {
+  content: "";
+  position: absolute;
+  left: calc(5 * var(--u));
+  right: calc(5 * var(--u));
+  top: 0;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.12);
+}
+@keyframes ctf-sweep {
+  from {
+    transform: translateX(-130%);
+  }
+  to {
+    transform: translateX(330%);
+  }
 }
 
 /* ------------------------------------------------------- animations ---- */
@@ -742,5 +984,16 @@
   }
   .ctf--line[data-state="listening"] .ctf-line__row {
     transform: none;
+  }
+  /* The studio folders hold a mid pose: half-open pleats, the light at the
+     middle of the grille. */
+  .ctf--bellows[data-state="listening"] .ctf-bellows__pleats {
+    transform: scaleY(0.7);
+  }
+  .ctf--bellows[data-state="listening"] .ctf-bellows__slot::after {
+    opacity: 0.8;
+  }
+  .ctf--grille[data-state="listening"] .ctf-grille__light {
+    transform: translateY(40%);
   }
 }

@@ -17,7 +17,11 @@ const MODELS: { id: FolderModel; name: string; short: string; hint: string; orig
   { id: "edge", name: "Filo de luz", short: "Negra con borde de luz", hint: "Negra mate. El borde de arriba se prende con tu voz.", original: "#54e0d0" },
   { id: "glass", name: "Vidrio", short: "Con la onda de tu voz", hint: "Una carpeta translúcida. En el papel se dibuja la onda de tu voz.", original: "#54e0d0" },
   { id: "line", name: "Trazo de luz", short: "Solo una línea de luz", hint: "La carpeta dibujada con una línea de luz. La que menos tapa.", original: "#54e0d0" },
+  { id: "bellows", name: "Fuelle", short: "Se abre con tu voz", hint: "Una carpeta de archivo con fuelle. Cuando hablás, los pliegues se abren con tu voz.", original: "#54e0d0" },
+  { id: "grille", name: "Rejilla", short: "Luz detrás de la rejilla", hint: "El frente es la rejilla de un micrófono. Detrás de los agujeritos sube la luz según cuánto hablás.", original: "#54e0d0" },
 ];
+
+const NO_PAPERS: FolderModel[] = ["line", "bellows", "grille"];
 
 const PALETTE = ["#8e55f0", "#e0457b", "#ff7a45", "#f0b429", "#5bbf72", "#1fa2a8", "#3b82f6", "#9aa3b5", "#2a2a2e"];
 
@@ -55,8 +59,9 @@ export function AppearanceSection() {
 
   const model = MODELS.find((m) => m.id === a.folderModel) ?? MODELS[0];
   const island = a.folderModel === "island";
-  // The light stroke has no papers, so it has no papers motion.
-  const papers = a.folderModel !== "line";
+  // The light stroke, the bellows and the grille have no papers, so they
+  // have no papers motion.
+  const papers = !NO_PAPERS.includes(a.folderModel);
 
   const pickBackground = async () => {
     setBgError(null);

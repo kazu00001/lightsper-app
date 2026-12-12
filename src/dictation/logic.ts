@@ -13,6 +13,8 @@ export const MODEL_COLORS: Record<FolderModel, string> = {
   edge: "#54e0d0",
   glass: "#54e0d0",
   line: "#54e0d0",
+  bellows: "#54e0d0",
+  grille: "#54e0d0",
 };
 
 export function folderColor(model: FolderModel, color: string | null): string {

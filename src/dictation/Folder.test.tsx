@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { FolderModel } from "../shared/types";
 import { Folder, type FolderVisualState } from "./Folder";
 
-const MODELS: FolderModel[] = ["animated", "metallic", "realistic", "pill", "edge", "glass", "line"];
+const MODELS: FolderModel[] = ["animated", "metallic", "realistic", "pill", "edge", "glass", "line", "bellows", "grille"];
 const STATES: FolderVisualState[] = ["idle", "listening", "paused", "transcribing", "done", "error"];
 
 describe("Folder", () => {
@@ -48,6 +48,23 @@ describe("Folder", () => {
     const html = renderToStaticMarkup(<Folder model="glass" color={null} scale={1} motion="wave" state="listening" level={0.5} />);
     expect(html.match(/ctf__wave-bar/g)?.length).toBe(8);
     expect(html).toContain("--fc:#54e0d0");
+  });
+
+  it("the bellows folder opens four pleats with the voice and has no papers", () => {
+    const html = renderToStaticMarkup(<Folder model="bellows" color={null} scale={1} motion="wave" state="listening" level={0.5} />);
+    expect(html.match(/"ctf-bellows__pleat"/g)?.length).toBe(4);
+    expect(html).toContain("ctf-bellows__slot");
+    expect(html).not.toContain("ctf__paper");
+    expect(html).toContain("--fc:#54e0d0");
+    expect(renderToStaticMarkup(<Folder model="bellows" color={null} scale={1} motion="wave" state="done" />)).toContain("ctf__badge--done");
+  });
+
+  it("the grille folder keeps its light behind a microphone grille", () => {
+    const html = renderToStaticMarkup(<Folder model="grille" color="#112233" scale={1} motion="wave" state="transcribing" />);
+    for (const part of ["ctf-grille__light", "ctf-grille__sweep", "ctf-grille__mesh"]) expect(html).toContain(part);
+    expect(html).not.toContain("ctf__paper");
+    expect(html).toContain("--fc:#112233");
+    expect(renderToStaticMarkup(<Folder model="grille" color={null} scale={1} motion="wave" state="done" />)).toContain("ctf__badge--done");
   });
 
   it("the light stroke is an outline with three writing lines and no papers", () => {

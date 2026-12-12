@@ -496,10 +496,11 @@ impl Settings {
         let a = &mut self.appearance;
         one_of(&mut a.theme, &["plum", "sand", "night", "forest", "graphite", "slate"], "plum");
         one_of(&mut a.mode, &["dark", "light", "system"], "dark");
-        // The island, the realistic folder and the three light folders (edge,
-        // glass, line) are offered; the retired
-        // models (animated, metallic, pill) open as the island.
-        one_of(&mut a.folder_model, &["island", "realistic", "edge", "glass", "line"], "island");
+        // The island, the realistic folder, the three light folders (edge,
+        // glass, line) and the two studio folders (bellows, grille) are
+        // offered; the retired models (animated, metallic, pill) open as the
+        // island.
+        one_of(&mut a.folder_model, &["island", "realistic", "edge", "glass", "line", "bellows", "grille"], "island");
         one_of(&mut a.controls_position, &["right", "left", "top", "bottom"], "right");
         one_of(&mut a.papers_motion, &["wave", "stairs"], "wave");
         hex_or_none(&mut a.folder_color);
@@ -1018,7 +1019,7 @@ mod tests {
 
     #[test]
     fn the_light_folders_are_kept() {
-        for model in ["edge", "glass", "line"] {
+        for model in ["edge", "glass", "line", "bellows", "grille"] {
             let s = parse(&format!(r#"{{"version":3,"appearance":{{"folderModel":"{model}"}}}}"#)).unwrap();
             assert_eq!(s.appearance.folder_model, model, "{model}");
         }
