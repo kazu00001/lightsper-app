@@ -215,7 +215,17 @@ function RowImpl({ item, index, selected, armed, fullText, now, onHover, onActio
             </IconButton>
           )}
           {armed ? (
-            <button type="button" className="cb-confirm" onClick={() => onAction("delete", item)}>
+            // The confirm takes the trash key's slot, so the second click of a
+            // double-click on the trash lands here. Only a fresh click (detail 1)
+            // or Enter/Space (detail 0) confirms the delete.
+            <button
+              type="button"
+              className="cb-confirm"
+              onClick={(e) => {
+                if (e.detail > 1) return;
+                onAction("delete", item);
+              }}
+            >
               ¿Eliminar?
             </button>
           ) : (

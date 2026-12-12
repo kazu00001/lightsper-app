@@ -1,9 +1,9 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { IconImage, IconVideo } from "./icons";
-import { Row } from "./Row";
+import { Row, type RowAction } from "./Row";
 import type { ClipRow } from "./types";
 
 function row(p: Partial<ClipRow>): ClipRow {
@@ -140,5 +140,62 @@ describe("Row thumbnail", () => {
     act(() => void v.tile().querySelector("img")!.dispatchEvent(new Event("error")));
     expect(v.tile().innerHTML).toBe(renderToStaticMarkup(<IconVideo />));
     v.done();
+  });
+});
+
+describe("Row delete confirm", () => {
+  const TRASH = 'button[aria-label="Eliminar (Supr)"]';
+
+  function mount(item: ClipRow, onAction: (action: RowAction, item: ClipRow) => void) {
+    (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    return {
+      host,
+      // The panel arms the row after the first "delete" and passes armed back in.
+      show: (armed: boolean) =>
+        act(() =>
+          root.render(<Row item={item} index={0} selected armed={armed} fullText={undefined} now={0} onHover={() => {}} onAction={onAction} />),
+        ),
+      // `detail` is the click count: 1 for a single click, 2 for the second
+      // click of a double-click, 0 for Enter or Space on the focused key.
+      click: (selector: string, detail: number) =>
+        act(() => void host.querySelector(selector)!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail }))),
+      done: () => {
+        act(() => root.unmount());
+        host.remove();
+      },
+    };
+  }
+
+  it("does not delete with the second click of a double-click on the trash key", () => {
+    const item = row({});
+    const onAction = vi.fn();
+    const m = mount(item, onAction);
+    m.show(false);
+    m.click(TRASH, 1);
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction).toHaveBeenLastCalledWith("delete", item);
+    // The confirm now sits where the trash key was, under the pointer.
+    m.show(true);
+    expect(m.host.querySelector(TRASH)).toBeNull();
+    m.click(".cb-confirm", 2);
+    expect(onAction).toHaveBeenCalledTimes(1);
+    m.done();
+  });
+
+  it("confirms the delete on a fresh click or a key press", () => {
+    const item = row({});
+    const onAction = vi.fn();
+    const m = mount(item, onAction);
+    m.show(true);
+    m.click(".cb-confirm", 1);
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction).toHaveBeenLastCalledWith("delete", item);
+    m.click(".cb-confirm", 0);
+    expect(onAction).toHaveBeenCalledTimes(2);
+    expect(onAction).toHaveBeenLastCalledWith("delete", item);
+    m.done();
   });
 });
