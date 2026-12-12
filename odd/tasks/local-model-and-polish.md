@@ -27,21 +27,21 @@ Branch: `feat/epic-improvements`. Delivery: `ask-on-risk` (publish only when the
 
 ## Tasks
 
-- [ ] T1 (S2) inline — language bug.
-- [ ] T2 (S1) inline — resident whisper-server, lazy start, idle unload per level, job object, CLI fallback, RAM note. Risk: item 4 and 5.
+- [x] T1 (S2) inline — language bug. Commit b0d8c56.
+- [x] T2 (S1) inline — resident whisper-server, lazy start, idle unload per level, job object, CLI fallback, RAM note. Risk: item 4 and 5. Commit 40ae849, fd8e77f.
 - [ ] T3 (S3) inline — single "Lightsper Model" (ideas to owner first).
-- [ ] T4 (S5) inline — no white focus box in the sidebar.
-- [ ] T5 (S6) inline — sidebar collapse motion.
-- [ ] T6 (S7) inline — "Transcribir un archivo" section.
-- [ ] T7 (S15) inline — Novedades: three, then expandable.
-- [ ] T8 (S17) inline — hotkeys help.
-- [ ] T9 (S16) inline — sound buttons.
-- [ ] T10 (S13) inline — colour picker.
-- [ ] T11 (S14) inline — update download motion.
+- [x] T4 (S5) inline — no white focus box in the sidebar. Commit 98e31b4.
+- [x] T5 (S6) inline — sidebar collapse motion. Commit 98e31b4.
+- [x] T6 (S7) inline — "Transcribir un archivo" section. Commit 6ad85a0.
+- [x] T7 (S15) inline — Novedades: three, then expandable. Commit 36014bf.
+- [x] T8 (S17) inline — hotkeys help. Commit 207dc53.
+- [x] T9 (S16) inline — sound buttons. Commit 04d56cd.
+- [ ] T10 (S13) inline — colour picker. Wheel built (9aa8d0d) and reverted at the owner's request (680a5d5); the original picker stays.
+- [x] T11 (S14) inline — update download motion. Commit 3aebb57.
 - [ ] T12 (S8) inline — feature card art.
-- [ ] T13 (S9) inline — history paging.
+- [x] T13 (S9) inline — history paging. Commit 9cfb112.
 - [ ] T14 (S10) inline — dictionary (ideas first).
-- [ ] T15 (S11) inline — new sounds.
+- [x] T15 (S11) inline — new sounds. Commit 8bbf85b.
 - [ ] T16 (S12) inline — folder names. Risk: item 1 (data location).
 - [ ] T17 (S4) inline — power levels audit.
 - [ ] T18 (S18, S19) — optimization pass and proposals.
@@ -50,3 +50,6 @@ Branch: `feat/epic-improvements`. Delivery: `ask-on-risk` (publish only when the
 
 - L1 (2026-12-11, owner): long request with 10 screenshots, quoted in S1-S19 (sidebar focus box, collapse button, Captura/Video/Hacia atrás cards, sound lab, Carpetas with CaptionTool paths, border colour picker, Novedades list, sound buttons, hotkeys help strip).
 - L2: file transcription already exists in the recorder window (`src/recorder/App.tsx:279`, `dictation.transcribeFile`).
+- L3 (2026-12-11, owner, about the wheel picker): "eso de los colores y su selector no me gusta, deja el q ya estaba". Reverted.
+- L4: whisper-server.exe ships in the engine package (b5907). Resident engine verified by tests only, not on a real PC. Model hint said 1,6 GB; the real download is 575 MB (fixed).
+- Next: T3 Lightsper Model (ideas to owner), T12 card art, T14 dictionary ideas, T16 folder rename (data migration, needs owner OK), T17 power audit, T18 optimization pass.
