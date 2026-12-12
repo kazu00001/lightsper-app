@@ -905,6 +905,10 @@
   color: var(--text-2);
   letter-spacing: 0.02em;
 }
+/* The slot's light (Group): drawn only where a surface styles it (Settings). */
+.ct-group__light {
+  display: none;
+}
 .ct-group__body {
   padding: 0 18px;
   border-radius: var(--r-l);

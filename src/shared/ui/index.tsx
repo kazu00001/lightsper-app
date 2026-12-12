@@ -316,16 +316,88 @@ export function SaveIndicator({ state }: { state: SaveState }) {
 }
 
 /** Group of rows with a heading. */
+/** The light in a group's slot covers its row inset by this much. */
+const LIGHT_INSET = 12;
+/** The light's drawn height; each row scales it to fit. */
+const LIGHT_BASE = 100;
+
+/** A group of rows. Beside the rows runs a slot of light: the light slides to
+ *  the row under the pointer or holding focus, and the group carries
+ *  `data-lit` while you are anywhere in it, so its title lights up too.
+ *  Only transform and opacity move (see ui.css). */
 export function Group({ title, children, aside }: { title?: ReactNode; children: ReactNode; aside?: ReactNode }) {
+  const groupRef = useRef<HTMLElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const lightRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const group = groupRef.current;
+    const body = bodyRef.current;
+    const light = lightRef.current;
+    if (!group || !body || !light) return;
+    const rowOf = (t: EventTarget | null) => {
+      const row = t instanceof Element ? t.closest(".ct-row") : null;
+      return row && row.closest(".ct-group__body") === body ? row : null;
+    };
+    const place = (row: Element) => {
+      const b = body.getBoundingClientRect();
+      const r = row.getBoundingClientRect();
+      const top = Math.round(r.top - b.top - body.clientTop + LIGHT_INSET);
+      const height = Math.max(LIGHT_INSET, r.height - 2 * LIGHT_INSET);
+      const transform = `translateY(${top}px) scaleY(${Math.round((height / LIGHT_BASE) * 1000) / 1000})`;
+      // Coming from off, the light appears in place; between rows it slides.
+      if (!group.hasAttribute("data-lit")) {
+        light.style.transition = "none";
+        light.style.transform = transform;
+        void light.offsetWidth;
+        light.style.transition = "";
+      } else {
+        light.style.transform = transform;
+      }
+    };
+    // Measured on every arrival (pointerover fires per element, not per
+    // move), so a resize or a row that grew never leaves the light behind.
+    const reach = (e: Event) => {
+      const row = rowOf(e.target);
+      if (!row) return;
+      place(row);
+      group.setAttribute("data-lit", "");
+    };
+    const off = () => group.removeAttribute("data-lit");
+    const pointerOut = (e: PointerEvent) => {
+      const to = e.relatedTarget as Node | null;
+      if (to && body.contains(to)) return;
+      if (body.contains(document.activeElement)) return;
+      off();
+    };
+    const focusOut = (e: FocusEvent) => {
+      const to = e.relatedTarget as Node | null;
+      if (to && body.contains(to)) return;
+      if (body.matches(":hover")) return;
+      off();
+    };
+    body.addEventListener("pointerover", reach);
+    body.addEventListener("focusin", reach);
+    body.addEventListener("pointerout", pointerOut);
+    body.addEventListener("focusout", focusOut);
+    return () => {
+      body.removeEventListener("pointerover", reach);
+      body.removeEventListener("focusin", reach);
+      body.removeEventListener("pointerout", pointerOut);
+      body.removeEventListener("focusout", focusOut);
+    };
+  }, []);
   return (
-    <section className="ct-group">
+    <section className="ct-group" ref={groupRef}>
       {(title || aside) && (
         <header className="ct-group__head">
           {title && <h3>{title}</h3>}
           {aside}
         </header>
       )}
-      <div className="ct-group__body">{children}</div>
+      <div className="ct-group__body" ref={bodyRef}>
+        <i className="ct-group__light" ref={lightRef} aria-hidden="true" />
+        {children}
+      </div>
     </section>
   );
 }

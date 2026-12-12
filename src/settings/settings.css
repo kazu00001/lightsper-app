@@ -901,6 +901,80 @@ body {
   font-size: var(--fs-s);
   color: var(--text-2);
 }
+/* ------------------------------------------- light slot beside the rows -- */
+/* Every group of rows has a slot along its left edge. Its light slides to
+   the row under the pointer or holding focus (Group in the kit places it),
+   and the group's title lights up while you are anywhere in the group, so
+   in long sections you know where you are without reading. Transform and
+   opacity only; groups without rows (lists, pickers) have no slot. */
+.settings .ct-group__body {
+  position: relative;
+}
+.settings .ct-group__body:has(> .ct-row, > * > .ct-row)::before {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 12px;
+  bottom: 12px;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--well);
+  box-shadow: var(--well-shadow);
+  pointer-events: none;
+}
+.settings .ct-group__body:has(> .ct-row, > * > .ct-row) > .ct-group__light {
+  display: block;
+  position: absolute;
+  left: 7px;
+  top: 0;
+  /* LIGHT_BASE in the kit: each row scales the light to its own height. */
+  width: 4px;
+  height: 100px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent-glow);
+  transform-origin: 50% 0;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 220ms var(--ease-out),
+    opacity 180ms var(--ease-out);
+}
+.settings .ct-group[data-lit] > .ct-group__body > .ct-group__light {
+  opacity: 1;
+}
+/* The title's own little slot, lit with the group. */
+.settings .ct-group:has(> .ct-group__body > .ct-row, > .ct-group__body > * > .ct-row) > .ct-group__head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: color 200ms var(--ease-out);
+}
+.settings .ct-group:has(> .ct-group__body > .ct-row, > .ct-group__body > * > .ct-row) > .ct-group__head h3::before {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  transition:
+    background-color 200ms var(--ease-out),
+    box-shadow 200ms var(--ease-out);
+}
+.settings .ct-group[data-lit] > .ct-group__head h3 {
+  color: var(--accent-text);
+}
+.settings .ct-group[data-lit] > .ct-group__head h3::before {
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+}
+/* Less motion: the light jumps between rows and only fades. */
+@media (prefers-reduced-motion: reduce) {
+  .settings .ct-group__body:has(> .ct-row, > * > .ct-row) > .ct-group__light {
+    transition: opacity 180ms var(--ease-out);
+  }
+}
+
 .ct-group__body > .notice {
   margin: 12px 0;
 }
