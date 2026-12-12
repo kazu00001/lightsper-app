@@ -10,7 +10,7 @@ import { on } from "../shared/rpc";
 import { useBackgroundAccess } from "./background";
 import { SECTIONS, resolveSection, type SectionId } from "./sections";
 import { readKeyState, settingsKeyAction } from "./keys";
-import { markerToggleFrames } from "./marker";
+import { glideFrom, markerToggleFrames } from "./marker";
 import { onGoToSection } from "./nav";
 import { SectionBoundary } from "./SectionBoundary";
 import { Sidebar } from "./Sidebar";
@@ -128,7 +128,7 @@ export function SettingsApp() {
       bg: bgRef.current?.getBoundingClientRect().width ?? 0,
       main: left(mainRef.current),
       content: left(content),
-      icons: icons.map(left),
+      icons: icons.map((el) => el.getBoundingClientRect()),
     };
     const next = !collapsed;
     flushSync(() => setCollapsed(next));
@@ -141,18 +141,23 @@ export function SettingsApp() {
         if (el && Math.abs(dx) > 0.5) glides.current.push(el.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], glide));
       };
       // Read every end position before any glide moves things.
-      const now = { main: left(mainRef.current), content: left(content), icons: icons.map(left) };
+      const now = { main: left(mainRef.current), content: left(content), icons: icons.map((el) => el.getBoundingClientRect()) };
       const mainShift = was.main - now.main;
       if (bgRef.current) glides.current.push(bgRef.current.animate([{ transform: `scaleX(${was.bg / width})` }, { transform: "scaleX(1)" }], glide));
       from(mainRef.current, mainShift);
       // The content re-centres in the wider page: start it where it was.
       from(content, was.content - now.content - mainShift);
-      icons.forEach((el, i) => from(el, was.icons[i] - now.icons[i]));
+      // Icons move on both axes: the group titles shrink when the rail
+      // folds, so each icon also rises; gliding only sideways made them jump.
+      icons.forEach((el, i) => {
+        const start = glideFrom(was.icons[i], now.icons[i]);
+        if (start) glides.current.push(el.animate([{ transform: start }, { transform: "none" }], glide));
+      });
       side?.querySelector(".sidebar__marker")?.animate(markerToggleFrames(), { duration: COLLAPSE_MS });
       // Expanding: the names follow the rail open, top to bottom. Not on
       // window open, so the sidebar is already labelled when Settings appears.
       if (!next) {
-        side?.querySelectorAll<HTMLElement>(".nav-item__label, .nav-group__title, .sidebar__search").forEach((el, i) =>
+        side?.querySelectorAll<HTMLElement>(".sidebar__search, .nav-group__title, .nav-item__label, .update-notice").forEach((el, i) =>
           el.animate([{ opacity: 0, transform: "translateX(-6px)" }, { opacity: 1, transform: "none" }], {
             duration: 240,
             delay: 70 + Math.min(i, 12) * 14,

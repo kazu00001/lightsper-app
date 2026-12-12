@@ -643,7 +643,7 @@
   color: var(--text);
 }
 .wn-more__btn:active {
-  transform: scale(0.97);
+  transform: scale(var(--press));
 }
 .wn-more__btn svg {
   transition: rotate 260ms var(--ease-out);

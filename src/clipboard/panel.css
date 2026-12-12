@@ -108,8 +108,9 @@
   transition: none;
 }
 .cb-panel.is-leaving > :is(.cb-head, .cb-filters, .cb-banner, .cb-list, .cb-foot) {
+  /* Leaving starts moving at once (ease-out): Esc must feel instant. */
   transition-duration: var(--dur-exit);
-  transition-timing-function: var(--ease-in);
+  transition-timing-function: var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
   .cb-panel:is(.is-closed, .is-leaving) > :is(.cb-head, .cb-filters, .cb-banner, .cb-list, .cb-foot) {

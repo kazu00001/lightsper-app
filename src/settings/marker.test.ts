@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { markerMove, markerToggleFrames } from "./marker";
+import { glideFrom, markerMove, markerSlideFrames, markerToggleFrames } from "./marker";
 
 const ROW = 36;
 
@@ -31,5 +31,48 @@ describe("markerToggleFrames", () => {
     expect(held?.opacity).toBe(0);
     expect(held?.offset).toBeGreaterThanOrEqual(0.5);
     expect(frames[frames.length - 1].opacity).toBe(1);
+  });
+});
+
+describe("markerSlideFrames", () => {
+  const scaleY = (f: Keyframe) => Number(/scaleY\(([\d.]+)\)/.exec(String(f.transform))?.[1] ?? 1);
+  const y = (f: Keyframe) => Number(/translateY\((-?[\d.]+)px\)/.exec(String(f.transform))?.[1]);
+
+  // The light stretches along the rail while it travels, like a streak, and
+  // is its own size again when it lands.
+  it("stretches the light mid-way and lands at its own size on the new item", () => {
+    const frames = markerSlideFrames(0, ROW * 2, ROW);
+    expect(y(frames[0])).toBe(0);
+    expect(scaleY(frames[0])).toBe(1);
+    const peak = Math.max(...frames.map(scaleY));
+    expect(peak).toBeGreaterThan(1.1);
+    expect(y(frames[frames.length - 1])).toBe(ROW * 2);
+    expect(scaleY(frames[frames.length - 1])).toBe(1);
+  });
+  it("stretches more for a longer hop, up to a limit", () => {
+    const peak = (to: number) => Math.max(...markerSlideFrames(0, to, ROW).map(scaleY));
+    expect(peak(ROW * 2)).toBeGreaterThan(peak(ROW));
+    expect(peak(ROW * 30)).toBeLessThanOrEqual(1.5);
+  });
+  it("moves through the middle on the way, in either direction", () => {
+    const up = markerSlideFrames(ROW * 3, 0, ROW);
+    const mid = up.slice(1, -1).map(y);
+    expect(mid.every((v) => v < ROW * 3 && v > 0)).toBe(true);
+  });
+});
+
+describe("glideFrom", () => {
+  const box = (x: number, y: number, w = 16, h = 16) => ({ left: x, top: y, width: w, height: h });
+
+  // Collapsing the rail moves each icon sideways and up (the group titles
+  // shrink), so the glide must start from both offsets, not just the side.
+  it("starts the glide from the old place on both axes", () => {
+    expect(glideFrom(box(38, 148), box(35, 130))).toBe("translate(3px, 18px)");
+  });
+  it("skips an icon that was not on screen before (hidden by the search)", () => {
+    expect(glideFrom(box(0, 0, 0, 0), box(35, 130))).toBeNull();
+  });
+  it("skips moves too small to see", () => {
+    expect(glideFrom(box(35.2, 130.3), box(35, 130))).toBeNull();
   });
 });
