@@ -86,15 +86,6 @@ fn usable_model_in(models: &Path, own_size: u64) -> Option<(PathBuf, bool)> {
         .map(|p| (p, true))
 }
 
-/// Delete the older models; what is already gone is fine.
-fn remove_legacy_in(models: &Path) {
-    for f in LEGACY_FILES {
-        if let Err(e) = remove_model_in(models, f) {
-            log::warn!("could not delete the older model {f}: {e}");
-        }
-    }
-}
-
 #[cfg(windows)]
 const CLI: &str = "whisper-cli.exe";
 #[cfg(not(windows))]
@@ -371,14 +362,6 @@ pub fn on_start(app: &AppHandle) {
             log::info!("Lightsper Model: updating to {}", super::lsmodel::VERSION);
             let _ = install(&app, MODEL_ID).await;
         });
-    }
-}
-
-/// Delete one model file; the engine and the other models stay.
-fn remove_model_in(models: &std::path::Path, file: &str) -> std::io::Result<()> {
-    match std::fs::remove_file(models.join(file)) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        r => r,
     }
 }
 
@@ -765,38 +748,6 @@ mod tests {
         std::fs::write(&own, b"abc").unwrap();
         assert_eq!(usable_model_in(&models, 3), Some((own, false)));
         std::fs::remove_dir_all(&models).unwrap();
-    }
-
-    #[test]
-    fn older_models_go_once_lightsper_model_is_in() {
-        let models = scratch_models("cleanup");
-        std::fs::write(models.join("ggml-base.bin"), b"b").unwrap();
-        std::fs::write(models.join("ggml-small.bin"), b"s").unwrap();
-        std::fs::write(models.join(MODELS[0].file), b"abc").unwrap();
-        remove_legacy_in(&models);
-        assert!(!models.join("ggml-base.bin").exists());
-        assert!(!models.join("ggml-small.bin").exists());
-        assert!(models.join(MODELS[0].file).exists());
-        remove_legacy_in(&models); // nothing left to remove is fine
-        std::fs::remove_dir_all(&models).unwrap();
-    }
-
-    #[test]
-    fn removing_a_model_keeps_the_engine_and_other_models() {
-        let dir = std::env::temp_dir().join(format!("ct-local-rm-{}", std::process::id()));
-        let models = dir.join("models");
-        std::fs::create_dir_all(&models).unwrap();
-        std::fs::create_dir_all(dir.join("bin")).unwrap();
-        std::fs::write(dir.join("bin").join("cli.exe"), b"x").unwrap();
-        std::fs::write(models.join("a.bin"), b"a").unwrap();
-        std::fs::write(models.join("b.bin"), b"b").unwrap();
-        remove_model_in(&models, "a.bin").unwrap();
-        assert!(!models.join("a.bin").exists());
-        assert!(models.join("b.bin").exists());
-        assert!(dir.join("bin").join("cli.exe").exists());
-        // Removing what is already gone is fine.
-        remove_model_in(&models, "a.bin").unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
