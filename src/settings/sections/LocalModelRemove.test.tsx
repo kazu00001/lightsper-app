@@ -74,6 +74,16 @@ async function confirmRemove() {
   await act(async () => button("¿Quitar el modelo?")!.click());
 }
 
+describe("Modelo local: tamaño y memoria", () => {
+  it("says the real download size and the memory it keeps while in use", async () => {
+    await show();
+    expect(host.textContent).toContain("Se descarga una sola vez (unos 575 MB)");
+    expect(host.textContent).toContain("Mientras dictás queda cargado y usa unos 1 GB de memoria");
+    expect(host.textContent).toContain("se libera solo al rato de no usarlo");
+    expect(host.textContent).not.toContain("1,6 GB");
+  });
+});
+
 describe("Modelo local: quitar", () => {
   it("shows the model being removed, then that it is gone and what it freed", async () => {
     api.dictation.localModelRemove.mockResolvedValue(true);
