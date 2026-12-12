@@ -1,0 +1,32 @@
+# Lightsper Model v1 on Parakeet
+
+Objective: replace the local engine (whisper.cpp + Large v3 Turbo) with Parakeet TDT 0.6B v3 as "Lightsper Model v1", keeping every app option and the dictionary, with versioned model updates that download only what changed.
+Branch: feat/lightsper-model-parakeet. Delivery: ask-on-risk. Tests: vitest (frontend), cargo test --lib (src-tauri).
+
+## Specs
+
+- S1 Switch the local model to Parakeet and improve it: "yo lo que quiero es cambiar al modelo para kit Mejorar el modelo para kit"
+- S2 Everything else stays the same: "Y que todo el resto de opciones que tengo en la app queden igual"
+- S3 The dictionary keeps working: "Que no se pierda de diccionario"
+- S4 Local only, not the cloud API: "No te hablo de lo de API sino de los modelos locales claramente, ¿no? Porque no tiene API parakeet"
+- S5 Named Lightsper Model with versions: "quiero que le pongas likes per model y nada ponele b1 si querés y vamos sacando mejoras como v2 o v3 y que se vayas actualizando el modelo"
+- S6 Updates apply without reinstalling the whole model: "que no se tenga que instalar el modelo de todo de nuevo cuando se saque una utilización del modelo sino que ya se aplique al modelo"
+- S7 Standing rule: nothing may add perceptible wait ("no quiero resignar segundos").
+- Assumption (owner told): a retrained encoder can only ship as a full download of that piece; config, hotwords, correction data and decoder/joiner ship small.
+
+## Tasks
+
+| ID | Specs | Route | Status | Evidence |
+|---|---|---|---|---|
+| T1 Side-by-side test: Parakeet (sherpa-onnx int8) vs current on the same Spanish audio: errors, latency, RAM, hotwords | S1 S3 S7 | inline | open | |
+| T2 Engine: resident Parakeet runtime, install flow, current model kept as fallback until v1 is installed | S1 S2 S4 S7 | inline | open | |
+| T3 Dictionary: hotword boosting + phonetic correction after transcription; rules unchanged | S3 | inline | open | |
+| T4 Parity: languages es/en/pt/auto, file transcription with timestamps | S2 | inline | open | |
+| T5 Versioned model manifest; per-part download of only changed pieces | S5 S6 | inline | open | |
+| T6 Checks, Novedades card, release, measurement | S1-S7 | inline | open | |
+
+## Log
+
+- L1 (2026-12-12) "O sea, yo lo que quiero es cambiar al modelo para kit Mejorar el modelo para kit ¿Entendés? Y que todo el resto de opciones que tengo en la app queden igual, ¿ok? Que no se pierda de diccionario y no es nada de eso ¿Vos podés lograr eso?" then "Ok, pero entonces si lo podés hacer quiero que lo hagas. No te hablo de lo de API sino de los modelos locales claramente, ¿no? Porque no tiene API parakeet"
+- L2 (2026-12-12) "quiero que le pongas likes per model y nada ponele b1 si querés y vamos sacando mejoras como v2 o v3 y que se vayas actualizando el modelo. Tienes que ver también eso que no se tenga que instalar el modelo de todo de nuevo cuando se saque una utilización del modelo sino que ya se aplique al modelo."
+- L3 Current engine: whisper.cpp b5907 CLI + resident whisper-server (dictation/local.rs, resident.rs), model ggml-large-v3-turbo-q5_0; languages es/en/pt/auto; dictionary words go in as a Whisper prompt (frame_prompt). Parakeet v3 covers es/en/pt; hotwords in sherpa-onnx need modified_beam_search and are unconfirmed for Parakeet TDT (T1 checks).
