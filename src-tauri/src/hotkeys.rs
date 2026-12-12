@@ -137,6 +137,19 @@ pub fn canonical(s: &Shortcut) -> String {
 }
 
 pub fn parse(accel: &str) -> Result<Shortcut, Invalid> {
+    // Ctrl, Alt or Shift alone (one side): the plugin does not read these.
+    let lone = match accel {
+        "ControlLeft" => Some(Code::ControlLeft),
+        "ControlRight" => Some(Code::ControlRight),
+        "AltLeft" => Some(Code::AltLeft),
+        "AltRight" => Some(Code::AltRight),
+        "ShiftLeft" => Some(Code::ShiftLeft),
+        "ShiftRight" => Some(Code::ShiftRight),
+        _ => None,
+    };
+    if let Some(code) = lone {
+        return Ok(Shortcut::new(None, code));
+    }
     accel
         .parse::<Shortcut>()
         .map_err(|_| invalid("invalid", "Esa combinación no es válida."))
@@ -474,13 +487,20 @@ fn pressed(app: &AppHandle, action: Action, at: Instant) {
 /// A hotkey went up. Only "Mantener apretado para hablar" listens: releasing
 /// a dictation hotkey after a hold stops and transcribes.
 fn released(app: &AppHandle, shortcut: &Shortcut) {
+    if let Some(action) = registered_action(shortcut) {
+        let app = app.clone();
+        std::thread::spawn(move || released_action(&app, action));
+    }
+}
+
+/// The hotkey of `action` went up (from a worker thread).
+fn released_action(app: &AppHandle, action: Action) {
     #[cfg(feature = "dictation")]
-    if let Some(action) = registered_action(shortcut).filter(|&a| times_hold(crate::dictation::holds_to_talk(), a)) {
-        let (app, at) = (app.clone(), Instant::now());
-        std::thread::spawn(move || crate::dictation::hold_key(&app, false, at, action == Action::DictateSend));
+    if times_hold(crate::dictation::holds_to_talk(), action) {
+        crate::dictation::hold_key(app, false, Instant::now(), action == Action::DictateSend);
     }
     #[cfg(not(feature = "dictation"))]
-    let _ = (app, shortcut);
+    let _ = (app, action);
 }
 
 /// Execute a hotkey action.
@@ -527,12 +547,14 @@ fn register_all_locked(app: &AppHandle) -> Vec<(Action, Invalid)> {
     let mut errors = Vec::new();
     if *SUSPENDED.lock() {
         *REGISTERED.lock() = Some(map);
+        apply_lone(app, Vec::new());
         return errors;
     }
     let s = settings::get(app);
     let hk = &s.hotkeys;
     let paused = is_paused();
-    for (action, accel) in to_register(&Action::active(&s), hk, paused) {
+    let (regular, lone) = split_lone(to_register(&Action::active(&s), hk, paused));
+    for (action, accel) in regular {
         match parse(&accel) {
             Ok(sc) => match gs.register(sc) {
                 Ok(()) => {
@@ -548,7 +570,22 @@ fn register_all_locked(app: &AppHandle) -> Vec<(Action, Invalid)> {
     }
     *REGISTERED.lock() = Some(map);
     apply_print_screen(app, print_screen_wanted(hk, paused));
+    apply_lone(app, lone);
     errors
+}
+
+/// Lone modifiers (Ctrl, Alt or Shift alone) cannot be registered with
+/// Windows: they go to the keyboard observer, the rest register as usual.
+fn split_lone(list: Vec<(Action, String)>) -> (Vec<(Action, String)>, Vec<(u16, Action)>) {
+    let mut regular = Vec::new();
+    let mut lone = Vec::new();
+    for (action, accel) in list {
+        match crate::lone_key::vk_of(&accel) {
+            Some(vk) => lone.push((vk, action)),
+            None => regular.push((action, accel)),
+        }
+    }
+    (regular, lone)
 }
 
 /// The hotkeys a registration takes: none while paused, else every active
@@ -610,6 +647,80 @@ fn apply_print_screen(app: &AppHandle, on: bool) {
     );
 }
 
+/// The state of the lone modifier being watched (see `lone_key`).
+static LONE: parking_lot::Mutex<crate::lone_key::Machine> = parking_lot::Mutex::new(crate::lone_key::Machine::new());
+
+/// Watch the lone-modifier hotkeys through the keyboard observer. The key
+/// is never blocked: Ctrl, Alt and Shift keep working in every app.
+fn apply_lone(app: &AppHandle, lone: Vec<(u16, Action)>) {
+    use crate::lone_key::{Fire, HOLD_AFTER, VK_LCONTROL, VK_LMENU, VK_RMENU};
+    LONE.lock().reset();
+    if lone.is_empty() {
+        platform::kbhook::set_handler("lone-modifier", None);
+        return;
+    }
+    let app = app.clone();
+    let action_of = move |vk: u16| lone.iter().find(|(v, _)| *v == vk).map(|(_, a)| *a);
+    let fire = {
+        let app = app.clone();
+        let action_of = action_of.clone();
+        move |f: Fire| {
+            let (vk, at) = match f {
+                Fire::Tap(vk) | Fire::Press(vk) | Fire::Release(vk) => (vk, Instant::now()),
+            };
+            let Some(action) = action_of(vk) else { return };
+            let app = app.clone();
+            std::thread::spawn(move || match f {
+                Fire::Release(_) => released_action(&app, action),
+                _ => pressed(&app, action, at),
+            });
+        }
+    };
+    platform::kbhook::set_handler(
+        "lone-modifier",
+        Some(Arc::new(move |ev: platform::kbhook::KeyEvent| {
+            let now = Instant::now();
+            if !ev.down {
+                if let Some(f) = LONE.lock().up(ev.vk, now) {
+                    fire(f);
+                }
+                return false;
+            }
+            let action = action_of(ev.vk);
+            let holds = action.is_some_and(|a| times_hold(holds_to_talk(), a));
+            // Another modifier already down makes it a combination. AltGr
+            // arrives as left Ctrl then right Alt: that Ctrl does not count.
+            let others = [0xA0u16, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C]
+                .iter()
+                .filter(|&&vk| vk != ev.vk && !(ev.vk == VK_RMENU && vk == VK_LCONTROL))
+                .any(|&vk| platform::key_down(vk));
+            let watched = action.is_some();
+            if watched && matches!(ev.vk, VK_LMENU | VK_RMENU) {
+                // Alt alone would open the menu of the app in front on release.
+                std::thread::spawn(crate::platform::mask_menu_key);
+            }
+            if let Some(gen) = LONE.lock().down(ev.vk, now, watched, holds, others && watched) {
+                let fire = fire.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(HOLD_AFTER);
+                    let f = LONE.lock().tick(gen);
+                    if let Some(f) = f {
+                        fire(f);
+                    }
+                });
+            }
+            false
+        })),
+    );
+}
+
+fn holds_to_talk() -> bool {
+    #[cfg(feature = "dictation")]
+    return crate::dictation::holds_to_talk();
+    #[cfg(not(feature = "dictation"))]
+    false
+}
+
 /// Try registering a shortcut that is not ours to see whether another app
 /// holds it. Leaves registrations as they were.
 fn in_use_by_other_app(app: &AppHandle, sc: Shortcut) -> bool {
@@ -651,6 +762,10 @@ fn full_check(app: &AppHandle, action: Action, accel: &str) -> Result<String, In
     }
     let s = settings::get(app);
     let sc = check_among(action, accel, &s.hotkeys, &Action::active(&s))?;
+    if crate::lone_key::vk_of(accel).is_some() {
+        // Watched by the keyboard observer: on every keyboard, never taken.
+        return Ok(canonical(&sc));
+    }
     if !platform::key_exists(&format!("{:?}", sc.key)) {
         return Err(invalid("missing_key", "Esa tecla no existe en tu teclado."));
     }
@@ -994,6 +1109,31 @@ mod tests {
         assert!(check(Action::Dictation, "Digit5", &hk).is_ok());
         assert!(check(Action::Dictation, "F9", &hk).is_ok());
         assert!(check(Action::Dictation, "Ctrl+Space", &hk).is_ok());
+    }
+
+    #[test]
+    fn ctrl_alt_or_shift_alone_is_a_valid_hotkey_left_and_right_apart() {
+        let hk = Hotkeys::default();
+        for accel in ["ControlRight", "ControlLeft", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight"] {
+            assert_eq!(canonical(&check(Action::Dictation, accel, &hk).unwrap()), accel);
+        }
+        // A side modifier is a key by itself only: no modifiers with it.
+        for accel in ["Ctrl+ControlRight", "Shift+AltLeft", "Alt+ShiftRight"] {
+            assert_eq!(check(Action::Dictation, accel, &hk).unwrap_err().code, "invalid", "{accel}");
+        }
+        // Left and right are different keys; the same one twice is taken.
+        let mut taken = Hotkeys::default();
+        taken.capture = "ControlRight".into();
+        assert!(check(Action::Dictation, "ControlLeft", &taken).is_ok());
+        assert_eq!(check(Action::Dictation, "ControlRight", &taken).unwrap_err().code, "duplicate");
+    }
+
+    #[test]
+    fn lone_modifiers_go_to_the_keyboard_observer_and_the_rest_register() {
+        let list = vec![(Action::Dictation, "ControlRight".to_string()), (Action::Capture, "Alt+Shift+KeyS".to_string()), (Action::Record, "AltLeft".to_string())];
+        let (regular, lone) = split_lone(list);
+        assert_eq!(regular, vec![(Action::Capture, "Alt+Shift+KeyS".to_string())]);
+        assert_eq!(lone, vec![(crate::lone_key::VK_RCONTROL, Action::Dictation), (crate::lone_key::VK_LMENU, Action::Record)]);
     }
 
     #[test]

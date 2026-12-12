@@ -11,6 +11,7 @@ pub mod db;
 pub mod dir_rename;
 pub mod error;
 pub mod hotkeys;
+pub mod lone_key;
 pub mod legacy;
 pub mod logbuf;
 pub mod media_history;

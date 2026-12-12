@@ -6,7 +6,7 @@
 import { Lock, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { hotkeys } from "../shared/api";
-import { accelFromEvent, accelText, blocksTyping, keyLabel, loadLayout } from "../shared/hotkeyFormat";
+import { accelFromEvent, accelText, blocksTyping, keyLabel, loadLayout, loneCandidate } from "../shared/hotkeyFormat";
 import type { RpcError } from "../shared/rpc";
 import type { HotkeyAction } from "../shared/types";
 import { Button, IconButton, Keycaps, Spinner } from "../shared/ui";
@@ -18,7 +18,7 @@ const STRINGS = {
     blocks: (key: string, single: boolean) => `Mientras sea un atajo, ${single ? `la tecla ${key}` : key} deja de escribirse en todas las apps.`,
     useAnyway: "Usar igual",
     other: "Elegir otra",
-    hint: "Esc para cancelar",
+    hint: "Esc para cancelar. Ctrl, Alt o Shift también sirven solos.",
     locked: "Terminá la grabación para cambiar los atajos.",
     reset: "Volver al atajo predeterminado",
     clear: "Quitar atajo",
@@ -30,7 +30,7 @@ const STRINGS = {
     blocks: (key: string, single: boolean) => `While it is a shortcut, ${single ? `the ${key} key` : key} stops typing in every app.`,
     useAnyway: "Use it anyway",
     other: "Choose another",
-    hint: "Esc to cancel",
+    hint: "Esc to cancel. Ctrl, Alt or Shift work alone too.",
     locked: "Finish the recording to change shortcuts.",
     reset: "Restore the default shortcut",
     clear: "Remove shortcut",
@@ -67,6 +67,9 @@ export function HotkeyField({
   const [pending, setPending] = useState<string | null>(null);
   const editingRef = useRef(false);
   const fieldRef = useRef<HTMLDivElement>(null);
+  // Ctrl, Alt or Shift pressed alone: saved when it is released. A ref, so a
+  // re-render between the press and the release does not forget it.
+  const loneRef = useRef<string | null>(null);
   const [, force] = useState(0);
 
   useEffect(() => {
@@ -133,6 +136,7 @@ export function HotkeyField({
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat || busy) return;
+      loneRef.current = loneCandidate(e);
       if (e.code === "Escape") {
         if (!e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
           setError(null);
@@ -152,6 +156,11 @@ export function HotkeyField({
     };
     const up = (e: KeyboardEvent) => {
       e.preventDefault();
+      if (loneRef.current && e.code === loneRef.current && !busy) {
+        loneRef.current = null;
+        void commit(e.code);
+        return;
+      }
       // Windows delivers PrintScreen as keyup only.
       if (e.code === "PrintScreen" && !busy) {
         const r = accelFromEvent(e);
