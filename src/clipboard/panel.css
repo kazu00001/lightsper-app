@@ -305,6 +305,8 @@
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
+  /* Lifts the name a little off the light slot under it. */
+  padding-bottom: 3px;
   transition:
     background-color var(--dur-fast) var(--ease-out),
     color var(--dur-fast) var(--ease-out),
@@ -325,6 +327,36 @@
 }
 .cb-filters button.is-on:active {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+/* Light slots: every filter has a short slot under its name that lights
+   when the filter is on, so the active one reads at a glance. There is no
+   room for the slot beside the name (six filters fill the strip), so it
+   sits under it. The unlit slot is a groove; the light is a layer over it
+   whose opacity eases, so changing filters never repaints a glow. */
+.cb-filters button::before,
+.cb-filters button::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  width: 14px;
+  height: 2px;
+  margin-left: -7px;
+  border-radius: 1px;
+  pointer-events: none;
+}
+.cb-filters button::before {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--text) 4%, transparent);
+}
+.cb-filters button::after {
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent-glow);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.cb-filters button.is-on::after {
+  opacity: 1;
 }
 
 /* Incognito banner: a recessed strip with an turquoise rim. */
