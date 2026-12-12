@@ -72,6 +72,17 @@ jobs:
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"; version="${tag#v}"
+          # `npm run release` (Flow B) publishes from the dev machine before the tag
+          # is pushed. Then there is nothing left for CI to do here: skip instead of
+          # failing, so a release that went fine doesn't send a "Run failed" email.
+          if curl -fsS -o /dev/null "https://api.github.com/repos/$RELEASES_REPO/releases/tags/$tag"; then
+            echo "::notice::Release $tag already exists in $RELEASES_REPO (published from the dev machine). Nothing to do."
+            exit 0
+          fi
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::warning::Secret RELEASES_REPO_TOKEN is not set, so CI can't create the draft release. Build and tests passed; publish with npm run release, or add the secret (see docs/releasing.md)."
+            exit 0
+          fi
           # Release notes: the annotated tag's message (git tag -a vX.Y.Z -m "...").
           # checkout recreates the tag as a lightweight one, so fetch the real tag first.
           git fetch --force origin "refs/tags/$tag:refs/tags/$tag"
