@@ -52,8 +52,12 @@ export function Bubble({ phase, leaving = false, text, delivery, deliveryReason,
       // The window never takes focus: the bubble is announced instead.
       role={alert ? "alert" : "status"}
       aria-live={alert ? "assertive" : "polite"}
-      onPointerEnter={() => onHold(true)}
-      onPointerLeave={() => onHold(false)}
+      // A fading bubble stops taking the pointer, so the pointer that just
+      // pressed "Reintentar" or "Deshacer" leaves it: letting go then would
+      // close the next result early. Rust drops the hold itself on a retry
+      // and at every new session, so a fading bubble never reports.
+      onPointerEnter={leaving ? undefined : () => onHold(true)}
+      onPointerLeave={leaving ? undefined : () => onHold(false)}
     >
       {phase === "done" ? (
         <>
