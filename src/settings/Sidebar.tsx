@@ -127,6 +127,13 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ 
     setTip((prev) => (sameTip(prev, next) ? prev : next));
   };
 
+  // Expanding or collapsing (Ctrl+B fires no pointer or focus event) moves
+  // everything the bubble was measured against: drop it before paint rather
+  // than leave it over the wrong spot. The next hover or focus places a new one.
+  useLayoutEffect(() => {
+    setTip(null);
+  }, [collapsed]);
+
   // Keep the tooltip inside the window: near an edge it shifts inward.
   const tipRef = useRef<HTMLDivElement>(null);
   const [tipShift, setTipShift] = useState(0);
@@ -173,7 +180,15 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar({ 
               }}
             />
             {query ? (
-              <button type="button" aria-label="Limpiar búsqueda" onClick={() => setQuery("")}>
+              <button
+                type="button"
+                aria-label="Limpiar búsqueda"
+                onClick={(e) => {
+                  setQuery("");
+                  // This button leaves with the text; keep focus in the box so typing goes on.
+                  e.currentTarget.closest(".side-search")?.querySelector("input")?.focus();
+                }}
+              >
                 <X size={13} />
               </button>
             ) : (
