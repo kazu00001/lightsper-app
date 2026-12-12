@@ -772,6 +772,79 @@ mod tests {
         assert!(!text.is_empty());
     }
 
+    /// What `session.rs` does for one dictation, without the clock: a piece
+    /// at every pause (planned every 300 ms of audio), each trimmed like
+    /// `transcribe_chunk` does, then the tail, then `join`. Returns the text.
+    fn dictate(l: &Recognizer, s: &[f32]) -> String {
+        use crate::dictation::dsp::{self, ChunkCfg};
+        let (mut cut, mut fed) = (0usize, 0usize);
+        let mut texts = Vec::new();
+        let mut piece = |audio: &[f32], texts: &mut Vec<String>| {
+            let audio = dsp::trim_silence(audio);
+            if audio.is_empty() {
+                return;
+            }
+            let (t, _, _) = l.decode(&audio, "");
+            let t = crate::dictation::dict::strip_hallucination(&t);
+            if !t.is_empty() {
+                texts.push(t);
+            }
+        };
+        while fed < s.len() {
+            fed = (fed + RATE as usize * 3 / 10).min(s.len());
+            if let Some(c) = dsp::plan_pause_cut(&s[..fed], cut, ChunkCfg::LOCAL_STREAM) {
+                piece(&s[cut..c], &mut texts);
+                cut = c;
+            }
+        }
+        piece(&s[cut..], &mut texts);
+        join(&texts, &crate::dictation::learn::is_common)
+    }
+
+    fn read_wav16(path: &Path) -> Vec<f32> {
+        let b = std::fs::read(path).unwrap();
+        b[44..].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect()
+    }
+
+    /// Dictations that end on a short or soft word after a pause: the last
+    /// word must reach the text. `LIGHTSPER_END_WAVS` holds p1.wav and the
+    /// w_*.wav words (16 kHz mono TTS).
+    #[test]
+    #[ignore = "needs the model on disk (about 680 MB)"]
+    fn the_real_model_keeps_the_last_word() {
+        let root = PathBuf::from(std::env::var("LIGHTSPER_MODEL_ROOT").unwrap());
+        let dir = PathBuf::from(std::env::var("LIGHTSPER_END_WAVS").unwrap());
+        let l = open_at(&root).unwrap();
+        let sil = |ms: usize| vec![0.0f32; RATE as usize * ms / 1000];
+        let trim = |mut v: Vec<f32>| {
+            while v.last().is_some_and(|x| x.abs() < 0.004) {
+                v.pop();
+            }
+            v
+        };
+        let p1 = trim(read_wav16(&dir.join("p1.wav")));
+        let mut fails = Vec::new();
+        for (word, key) in [("w_gracias", "gracias"), ("w_listo", "listo"), ("w_no", "no")] {
+            let w = trim(read_wav16(&dir.join(format!("{word}.wav"))));
+            for (gain, tail_ms) in [(1.0f32, 0usize), (1.0, 400), (0.25, 0), (0.25, 400), (0.1, 0), (0.1, 400)] {
+                if gain < 0.2 && word == "w_no" {
+                    continue; // one short syllable at 10%: below what anyone hears
+                }
+                let mut s = p1.clone();
+                s.extend(sil(600));
+                s.extend(w.iter().map(|x| x * gain));
+                s.extend(sil(tail_ms));
+                let text = dictate(&l.rec, &s).to_lowercase();
+                let ok = text.split(|c: char| !c.is_alphanumeric()).any(|w| w == key);
+                eprintln!("{} {word} gain {gain} tail {tail_ms}ms -> {text}", if ok { "ok  " } else { "LOST" });
+                if !ok {
+                    fails.push(format!("{word} gain {gain} tail {tail_ms}"));
+                }
+            }
+        }
+        assert!(fails.is_empty(), "last word lost: {fails:?}");
+    }
+
     fn common(w: &str) -> bool {
         ["me", "y", "que", "de"].contains(&w)
     }
