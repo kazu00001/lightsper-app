@@ -3,17 +3,11 @@ import { useEffect, useState } from "react";
 import { updates } from "../../shared/api";
 import type { UpdateState } from "../../shared/types";
 import { Button, Field, Group, Spinner, Toggle, formatWhen } from "../../shared/ui";
-import { Notice, ProgressBar, SectionHeader, useEvent } from "../parts";
+import { Notice, SectionHeader, useEvent } from "../parts";
 import { errorText, useSectionSave } from "../useSectionSave";
 import { WhatsNewList } from "../../whatsnew/WhatsNewList";
+import { UpdateRail } from "./UpdateRail";
 
-const STEPS: { phase: UpdateState["phase"]; label: string }[] = [
-  { phase: "checking", label: "Buscando" },
-  { phase: "available", label: "Nueva versión" },
-  { phase: "downloading", label: "Descargando" },
-  { phase: "verifying", label: "Verificando la firma" },
-  { phase: "installing", label: "Instalando" },
-];
 
 export function useUpdateState(): UpdateState | null {
   const [s, setS] = useState<UpdateState | null>(null);
@@ -39,7 +33,6 @@ export function UpdatesSection() {
   };
 
   const phase = st?.phase ?? "idle";
-  const stepIndex = STEPS.findIndex((s) => s.phase === phase);
   const working = phase === "checking" || phase === "downloading" || phase === "verifying" || phase === "installing";
 
   return (
@@ -50,17 +43,7 @@ export function UpdatesSection() {
         <div className="update-card">
           <UpdateBody st={st} />
           {/* Only while installing: a quick check just says it is looking. */}
-          {(phase === "downloading" || phase === "verifying" || phase === "installing") && (
-            <ol className="stepper" aria-label="Pasos de la actualización">
-              {STEPS.map((s, i) => (
-                <li key={s.phase} className={i < stepIndex ? "is-done" : i === stepIndex ? "is-current" : ""}>
-                  <span>{i < stepIndex ? <Check size={11} /> : i + 1}</span>
-                  {s.label}
-                </li>
-              ))}
-            </ol>
-          )}
-          {phase === "downloading" && <ProgressBar value={st?.progress ?? null} label="Descarga de la actualización" />}
+          {st && (phase === "downloading" || phase === "verifying" || phase === "installing") && <UpdateRail st={st} />}
           <div className="update-card__actions">
             {phase === "available" ? (
               <Button variant="primary" icon={<Download size={16} />} onClick={install}>
@@ -148,23 +131,9 @@ function UpdateBody({ st }: { st: UpdateState | null }) {
         </>
       );
     case "downloading":
-      return (
-        <p className="row-gap">
-          <Spinner size={16} /> Descargando v{st.version}… {st.progress !== null ? `${Math.round(st.progress * 100)} %` : ""} — podés seguir usando la app.
-        </p>
-      );
     case "verifying":
-      return (
-        <p className="row-gap">
-          <Spinner size={16} /> Verificando la firma…
-        </p>
-      );
     case "installing":
-      return (
-        <p className="row-gap">
-          <Spinner size={16} /> Instalando… Lightsper se va a reiniciar sola.
-        </p>
-      );
+      return <p className="muted">Actualizando a la v{st.version}. Podés seguir usando la app hasta que se reinicie.</p>;
     case "error":
       return (
         <p className="row-gap danger-text">
