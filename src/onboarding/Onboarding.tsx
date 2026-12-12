@@ -70,7 +70,14 @@ export function Onboarding() {
     setFlow(next);
   };
 
+  // Screen readers pick their voice from the page language (onboarding.html says "es").
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+
   const setLang = (l: "es" | "en") => {
+    // A new try replaces the last failure; it comes back if this one fails too.
+    setError(null);
     const patch: DeepPartial<Settings> = { uiLanguage: l };
     // Help the default: someone reading the guide in English likely speaks English.
     if (l === "en" && settings.transcription.language === "es") patch.transcription = { language: "en" };
@@ -109,6 +116,13 @@ export function Onboarding() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // "Empezar" (or a step's own control) can leave with the screen it was on;
+  // the focus then goes to the footer's primary key, not back to the start.
+  const footRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (step !== null && focusLost()) footRef.current?.querySelector<HTMLButtonElement>(".ct-btn--primary")?.focus();
+  }, [step]);
+
   return (
     <div className="ob">
       <div className="ob-titlebar" data-tauri-drag-region>
@@ -119,14 +133,22 @@ export function Onboarding() {
           <X size={16} />
         </button>
       </div>
-      <div className="ob-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress(flow) * 100)}>
+      <div
+        className="ob-progress"
+        role="progressbar"
+        aria-label={t.progress}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(progress(flow) * 100)}
+        aria-valuetext={step !== null ? t.stepOf(flow.index + 1, flow.steps.length) : undefined}
+      >
         <i style={{ transform: `scaleX(${progress(flow)})` }} />
       </div>
 
       <div className="ob-body">
         <div key={step ?? "welcome"} className={`ob-step ${flow.dir > 0 ? "is-fwd" : "is-back"}${moved ? "" : " is-initial"}`}>
           {step === null ? (
-            <Welcome t={t} lang={lang} onLang={setLang} onStart={() => dispatch({ type: "next" })} ready={platform !== null} />
+            <Welcome t={t} lang={lang} onLang={setLang} onStart={() => dispatch({ type: "next" })} ready={platform !== null} error={error} />
           ) : (
             <StepView
               step={step}
@@ -141,11 +163,12 @@ export function Onboarding() {
       </div>
 
       {step !== null && (
-        <footer className="ob-foot">
+        <footer className="ob-foot" ref={footRef}>
           <Button variant="ghost" icon={<ArrowLeft size={15} />} onClick={() => dispatch({ type: "back" })}>
             {t.back}
           </Button>
-          <span className="ob-foot__count">
+          {/* Polite live region: the step count, why "Siguiente" does nothing, and a failed save. */}
+          <span className="ob-foot__count" role="status">
             {error ? <span className="field-error">{error}</span> : blockedHint && !allowed ? <span className="ob-warn">{step === "hotkey" ? t.hotkeyNeeded : engine === "local" ? t.localNeeded : t.groqNeeded}</span> : t.stepOf(flow.index + 1, flow.steps.length)}
           </span>
           {last ? (
@@ -163,9 +186,36 @@ export function Onboarding() {
   );
 }
 
-function Welcome({ t, lang, onLang, onStart, ready }: { t: Strings; lang: "es" | "en"; onLang: (l: "es" | "en") => void; onStart: () => void; ready: boolean }) {
+/** Nothing has the focus: it sits on the page itself. */
+function focusLost(): boolean {
+  const el = document.activeElement;
+  return !el || el === document.body;
+}
+
+function Welcome({
+  t,
+  lang,
+  onLang,
+  onStart,
+  ready,
+  error,
+}: {
+  t: Strings;
+  lang: "es" | "en";
+  onLang: (l: "es" | "en") => void;
+  onStart: () => void;
+  ready: boolean;
+  error: string | null;
+}) {
+  // autoFocus cannot work here: the key is still off at mount, until the
+  // platform is known. It takes the focus once it can be used, unless the
+  // user already put the focus somewhere.
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (ready && focusLost()) ref.current?.querySelector<HTMLButtonElement>(".ct-btn--primary")?.focus();
+  }, [ready]);
   return (
-    <div className="ob-welcome">
+    <div className="ob-welcome" ref={ref}>
       <Logo size={72} />
       <h1>{t.welcomeTitle}</h1>
       <p>{t.welcomeText}</p>
@@ -181,7 +231,13 @@ function Welcome({ t, lang, onLang, onStart, ready }: { t: Strings; lang: "es" |
           ]}
         />
       </div>
-      <Button variant="primary" size="l" autoFocus disabled={!ready} onClick={onStart}>
+      {/* A span, not a <p>: ".ob-welcome p" would paint it as body text. */}
+      {error && (
+        <span className="field-error" role="alert">
+          {error}
+        </span>
+      )}
+      <Button variant="primary" size="l" disabled={!ready} onClick={onStart}>
         {t.start} <ArrowRight size={16} />
       </Button>
     </div>
@@ -231,12 +287,20 @@ function StepView({
       return (
         <>
           <Head icon={local ? <Cpu size={20} /> : <Cloud size={20} />} title={t.engineTitle} text={t.engineText} />
-          <EngineChoice t={t} engine={settings.transcription.engine} onEngine={(engine) => save({ transcription: { engine } })} />
+          <EngineChoice
+            t={t}
+            engine={settings.transcription.engine}
+            onEngine={(engine) => {
+              // A skip belongs to the engine it was made on: the other engine shows its own setup.
+              if (engine !== settings.transcription.engine) groq.setSkipped(false);
+              save({ transcription: { engine } });
+            }}
+          />
           {groq.skipped ? (
             <div className="ob-note">
               <span>{local ? t.localSkipped : t.skipped}</span>
               <Button size="s" variant="ghost" onClick={() => groq.setSkipped(false)}>
-                {t.undoSkip}
+                {local ? t.localUndoSkip : t.undoSkip}
               </Button>
             </div>
           ) : local ? (
@@ -432,7 +496,11 @@ function AutostartStep({ t, settings }: { t: Strings; settings: Settings }) {
           <Toggle label={t.autostart} checked={on} onChange={(v) => void change(v)} />
         </Field>
       </div>
-      {error && <p className="field-error">{t.autostartError}</p>}
+      {error && (
+        <p className="field-error" role="alert">
+          {t.autostartError}
+        </p>
+      )}
     </>
   );
 }
@@ -468,7 +536,11 @@ function Permissions({ t }: { t: Strings }) {
           </Field>
         ))}
       </div>
-      {error && <p className="field-error">{t.permOpenError}</p>}
+      {error && (
+        <p className="field-error" role="alert">
+          {t.permOpenError}
+        </p>
+      )}
     </>
   );
 }
