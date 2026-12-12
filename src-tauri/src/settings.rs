@@ -80,8 +80,8 @@ pub struct Transcription {
     pub stream_chunks: bool,
     /// Shorten long silences before upload.
     pub trim_silence: bool,
-    /// whisper.cpp model id for the local engine. Only "large-v3-turbo"
-    /// (Lightsper Model); "base" and "small" from older versions map to it.
+    /// The local model id: only "lightsper" (Lightsper Model); the ids of
+    /// the whisper.cpp models of older versions map to it.
     pub local_model: String,
     /// Optional: hold the dictation hotkey to talk, release to transcribe.
     pub hold_to_talk: bool,
@@ -117,7 +117,7 @@ impl Default for Transcription {
             auto_paste: true,
             stream_chunks: true,
             trim_silence: true,
-            local_model: "large-v3-turbo".into(),
+            local_model: "lightsper".into(),
             hold_to_talk: false,
             voice_commands: false,
             dictate_and_send: false,
@@ -483,7 +483,7 @@ impl Settings {
         one_of(&mut t.engine, &["groq", "local"], "groq");
         one_of(&mut t.groq_model, &["whisper-large-v3-turbo", "whisper-large-v3"], "whisper-large-v3-turbo");
         one_of(&mut t.language, &["es", "en", "pt", "auto"], "es");
-        one_of(&mut t.local_model, &["large-v3-turbo"], "large-v3-turbo");
+        one_of(&mut t.local_model, &["lightsper"], "lightsper");
         one_of(&mut t.transcript_retention, &["48h", "7d", "30d", "never"], "48h");
 
         if !AUTO_STOP_CHOICES.contains(&t.auto_stop_secs) {
@@ -876,11 +876,11 @@ mod tests {
 
     #[test]
     fn every_local_model_choice_becomes_lightsper_model() {
-        assert_eq!(Settings::default().transcription.local_model, "large-v3-turbo");
-        for old in ["base", "small", "large-v3-turbo", "nope"] {
+        assert_eq!(Settings::default().transcription.local_model, "lightsper");
+        for old in ["base", "small", "large-v3-turbo", "lightsper", "nope"] {
             let mut s = Settings::default();
             s.transcription.local_model = old.into();
-            assert_eq!(s.normalized().transcription.local_model, "large-v3-turbo", "{old}");
+            assert_eq!(s.normalized().transcription.local_model, "lightsper", "{old}");
         }
     }
 

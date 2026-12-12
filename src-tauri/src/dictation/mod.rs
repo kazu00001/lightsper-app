@@ -23,11 +23,13 @@ mod dsp;
 mod edit;
 mod groq;
 mod local;
+mod lsmodel;
 mod paste;
 mod polish;
 mod learn;
 mod resident;
 mod session;
+mod soundfix;
 mod state;
 mod store;
 mod voice;
@@ -60,6 +62,7 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
         capture::set_keep_ready(t.keep_mic_ready, t.mic_device);
     }
     paste::warm();
+    local::on_start(app);
     let left = local::cleanup_temp(&crate::paths::temp_dir(app));
     if left > 0 {
         log::info!("dictation: removed {left} temp file(s) from an interrupted transcription");
@@ -390,7 +393,7 @@ pub async fn rpc(app: &AppHandle, _window: &WebviewWindow, method: &str, a: Valu
         "localModelInstall" => {
             let model = args::<A>(a)?.model;
             // Long download: run in the background, progress via events.
-            if local::model_spec(&model).is_none() {
+            if !local::known_model(&model) {
                 return Err(AppError::bad_args(format!("modelo desconocido: {model}")));
             }
             let a2 = app.clone();

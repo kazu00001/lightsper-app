@@ -217,11 +217,6 @@ pub async fn stop() {
     }
 }
 
-/// `stop` from sync code (model removed).
-pub fn stop_soon() {
-    tauri::async_runtime::spawn(stop());
-}
-
 /// Transcribe a WAV with the loaded model. None when the server is not
 /// available or failed: the caller runs the CLI instead.
 pub async fn transcribe(

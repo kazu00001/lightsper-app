@@ -22,8 +22,8 @@ export interface Settings {
     autoPaste: boolean;
     streamChunks: boolean;
     trimSilence: boolean;
-    /** Lightsper Model (Large v3 Turbo); the only local model. */
-    localModel: "large-v3-turbo";
+    /** Lightsper Model (Parakeet TDT v3); the only local model. */
+    localModel: "lightsper";
     /** Optional: hold the hotkey to talk, release to transcribe. */
     holdToTalk: boolean;
     /** Optional: spoken formatting commands. */
@@ -259,6 +259,8 @@ export interface LocalModelStatus {
   /** Lightsper Model is not in, but an older model still dictates. */
   legacy: boolean;
   model: string;
+  /** Lightsper Model version on disk ("v1"), or the one an install gets. */
+  version: string;
   sizeBytes: number;
   installing: boolean;
   progress: number | null;

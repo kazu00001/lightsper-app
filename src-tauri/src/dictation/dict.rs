@@ -64,6 +64,21 @@ pub fn apply_rules(text: &str, rules: &[DictRule]) -> String {
     .into_owned()
 }
 
+/// The dictionary's words for Lightsper Model to push and fix by sound:
+/// the corrected spellings, once each. Long phrases (a signature, an
+/// address) are not words anyone says as one name.
+pub fn rules_words(rules: &[DictRule]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    rules
+        .iter()
+        .filter(|r| r.enabled)
+        .map(|r| r.to.trim())
+        .filter(|w| !w.is_empty() && w.split_whitespace().count() <= 3 && w.chars().count() <= 40)
+        .filter(|w| seen.insert(w.to_lowercase()))
+        .map(str::to_string)
+        .collect()
+}
+
 /// Vocabulary hint for Whisper: the corrected spellings, comma-separated.
 pub fn rules_prompt(rules: &[DictRule], max_chars: usize) -> Option<String> {
     let mut out = String::new();
@@ -341,6 +356,22 @@ mod tests {
             to: to.into(),
             enabled: true,
         }
+    }
+
+    #[test]
+    fn the_dictionary_words_are_the_spellings_once_each_without_long_phrases() {
+        let mut off = rule("grok", "Grok");
+        off.enabled = false;
+        let rules = vec![
+            rule("kastubsky", "Kaszubski"),
+            rule("grop", "Groq"),
+            rule("grock", "groq"),
+            off,
+            rule("serpa uns", "sherpa onnx"),
+            rule("mi firma", "Francisco, desarrollador de Lightsper desde Buenos Aires"),
+            rule("arroba", " "),
+        ];
+        assert_eq!(rules_words(&rules), vec!["Kaszubski", "Groq", "sherpa onnx"]);
     }
 
     #[test]

@@ -12,7 +12,7 @@ import { errorText, useSectionSave } from "../useSectionSave";
 type T = Settings["transcription"];
 
 /** The one local model. */
-const LIGHTSPER_MODEL = { name: "Lightsper Model", size: "unos 575 MB", ram: "unos 1 GB" };
+const LIGHTSPER_MODEL = { name: "Lightsper Model", size: "unos 680 MB", ram: "unos 1 GB" };
 
 /** Removing is instant on disk; the emptying bar lasts this long so it is seen. */
 const REMOVE_MS = 900;
@@ -197,8 +197,10 @@ function LocalModel({ selected }: { selected: T["localModel"] }) {
     <>
       <Field label="Modelo local" hint={`Se descarga una sola vez (${info.size}). Mientras dictás queda cargado y usa ${info.ram} de memoria; se libera solo al rato de no usarlo.`}>
         <span className="model-name">
-          <strong>{info.name}</strong>
-          <span className="muted small">Basado en Whisper Large v3 Turbo, con la decodificación de Lightsper: prioriza tu idioma y usa tu diccionario.</span>
+          <strong>
+            {info.name} {st?.version ?? "v1"}
+          </strong>
+          <span className="muted small">Basado en Parakeet TDT v3 de NVIDIA (CC BY 4.0), con la decodificación de Lightsper: empuja y corrige por sonido las palabras de tu diccionario.</span>
         </span>
       </Field>
       <Field label="Estado del modelo" stacked={!!st?.installing || removing !== null}>
