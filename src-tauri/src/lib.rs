@@ -297,7 +297,7 @@ pub fn run() {
                 winmgr::forget_ready(window.label());
                 // A capture overlay closed after use is built again, tiny.
                 if window.label().starts_with("capture-") {
-                    capture::refresh_monitors_soon(window.app_handle());
+                    capture::rebuild_overlays_now(window.app_handle());
                 }
             }
             // Windows switched between light and dark: "Como Windows" follows.
