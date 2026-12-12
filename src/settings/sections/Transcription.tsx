@@ -11,10 +11,10 @@ import { errorText, useSectionSave } from "../useSectionSave";
 
 type T = Settings["transcription"];
 
-const LOCAL_MODELS: { value: T["localModel"]; name: string; label: string; size: string }[] = [
-  { value: "base", name: "Base", label: "Base — el más rápido", size: "unos 150 MB" },
-  { value: "small", name: "Small", label: "Small — equilibrado", size: "unos 490 MB" },
-  { value: "large-v3-turbo", name: "Large v3 Turbo", label: "Large v3 Turbo — el más preciso", size: "unos 1,6 GB" },
+const LOCAL_MODELS: { value: T["localModel"]; name: string; label: string; size: string; ram: string }[] = [
+  { value: "base", name: "Base", label: "Base — el más rápido", size: "unos 150 MB", ram: "unos 400 MB" },
+  { value: "small", name: "Small", label: "Small — equilibrado", size: "unos 490 MB", ram: "unos 850 MB" },
+  { value: "large-v3-turbo", name: "Large v3 Turbo", label: "Large v3 Turbo — el más preciso", size: "unos 575 MB", ram: "unos 1 GB" },
 ];
 
 /** Removing is instant on disk; the emptying bar lasts this long so it is seen. */
@@ -201,7 +201,7 @@ function LocalModel({ selected, onSelect }: { selected: T["localModel"]; onSelec
 
   return (
     <>
-      <Field label="Modelo local" hint={`Se descarga una sola vez (${info.size}).`}>
+      <Field label="Modelo local" hint={`Se descarga una sola vez (${info.size}). Mientras dictás queda cargado y usa ${info.ram} de memoria; se libera solo al rato de no usarlo.`}>
         <Select label="Modelo local" value={selected} width={280} onChange={onSelect} options={LOCAL_MODELS} />
       </Field>
       <Field label="Estado del modelo" stacked={!!st?.installing || removing !== null}>

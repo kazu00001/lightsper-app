@@ -182,6 +182,11 @@ pub fn cli_path(app: &AppHandle) -> PathBuf {
     bin_dir(app).join(CLI)
 }
 
+/// The resident engine (super::resident), shipped in the same package.
+pub fn server_path(app: &AppHandle) -> PathBuf {
+    bin_dir(app).join(if cfg!(windows) { "whisper-server.exe" } else { "whisper-server" })
+}
+
 pub fn model_path(app: &AppHandle, id: &str) -> Option<PathBuf> {
     model_spec(id).map(|m| models_dir(app).join(m.file))
 }
@@ -386,6 +391,7 @@ pub fn remove(app: &AppHandle) -> AppResult<bool> {
         remove_model_in(&models_dir(app), spec.file)?;
     }
     *LAST.lock() = (None, None, None);
+    super::resident::stop_soon();
     emit(app);
     Ok(true)
 }
@@ -477,6 +483,8 @@ pub fn model_needs_warm(last: Option<Instant>, now: Instant) -> bool {
 /// cache instead of the disk. The user's speech hides the cost. Cheaper
 /// stand-in for a resident whisper process (audit D9).
 pub fn prewarm_model(app: &AppHandle) {
+    // The model starts loading in the resident engine while you speak.
+    super::resident::warm(app);
     {
         let mut last = MODEL_WARMED.lock();
         let now = Instant::now();
@@ -614,15 +622,32 @@ pub fn wrong_language(language: &str, text: &str) -> bool {
 
 pub async fn transcribe(app: &AppHandle, samples16k: &[f32], language: &str, prompt: Option<&str>) -> AppResult<String> {
     let framed = prompt.map(|p| frame_prompt(language, p));
-    let txt = run_cli(app, samples16k, |m, w, o, t| cli_args(m, w, o, language, framed.as_deref(), t), "txt").await?;
-    let text = parse_output(&txt);
+    let text = run_text(app, samples16k, language, framed.as_deref()).await?;
     if prompt.is_some() && wrong_language(language, &text) {
         // Still translated: once more without the context that pulled it.
         log::warn!("whisper.cpp: answer came back in another language; retrying without context");
-        let txt = run_cli(app, samples16k, |m, w, o, t| cli_args(m, w, o, language, None, t), "txt").await?;
-        return Ok(parse_output(&txt));
+        return run_text(app, samples16k, language, None).await;
     }
     Ok(text)
+}
+
+/// Plain text for `samples16k`: the resident engine when it is available,
+/// else a one-shot CLI run.
+async fn run_text(app: &AppHandle, samples16k: &[f32], language: &str, prompt: Option<&str>) -> AppResult<String> {
+    let secs = samples16k.len() as f32 / super::dsp::RATE as f32;
+    let t0 = Instant::now();
+    let wav = super::dsp::wav_bytes(samples16k);
+    if let Some(r) = super::resident::transcribe(app, wav, language, prompt, audio_ctx(secs), secs).await {
+        match r {
+            Ok(txt) => {
+                log::info!("whisper-server: {:.1}s audio in {} ms", secs, t0.elapsed().as_millis());
+                return Ok(parse_output(&txt));
+            }
+            Err(e) => log::warn!("whisper-server: {}; using the CLI", e.message),
+        }
+    }
+    let txt = run_cli(app, samples16k, |m, w, o, t| cli_args(m, w, o, language, prompt, t), "txt").await?;
+    Ok(parse_output(&txt))
 }
 
 /// Like `transcribe`, with the start time of each sentence (ms).

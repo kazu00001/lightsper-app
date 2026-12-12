@@ -25,6 +25,7 @@ mod groq;
 mod local;
 mod paste;
 mod polish;
+mod resident;
 mod session;
 mod state;
 mod store;
