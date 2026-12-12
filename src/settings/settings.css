@@ -1816,6 +1816,36 @@ body {
 .dict-row__to {
   font-weight: 600;
 }
+/* Suggestions the dictionary learned: a quiet turquoise mark, the reason
+   beside the words, and the two answers at the end. */
+.dict-learn__intro {
+  margin: 0;
+  padding: 10px 14px 2px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+.dict-row.dict-learn {
+  display: flex;
+  align-items: center;
+}
+.dict-row.dict-learn > .grow {
+  display: block;
+  flex: 1;
+}
+/* A word kept as itself fills the from, arrow and to columns. */
+.dict-row__to--alone {
+  grid-column: span 3;
+}
+.dict-learn__mark {
+  flex: none;
+  color: #54e0d0;
+}
+.dict-learn__why {
+  margin-left: 6px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
 .dict-row.is-off .dict-row__from,
 .dict-row.is-off .dict-row__to {
   opacity: 0.5;

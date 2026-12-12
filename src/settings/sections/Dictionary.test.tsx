@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DictRule } from "../../shared/types";
 
 const api = vi.hoisted(() => ({
-  dictation: { dictList: vi.fn(), dictAdd: vi.fn(), dictUpdate: vi.fn(), dictDelete: vi.fn() },
+  dictation: { dictList: vi.fn(), dictAdd: vi.fn(), dictUpdate: vi.fn(), dictDelete: vi.fn(), learnSuggestions: vi.fn(), learnDismiss: vi.fn() },
 }));
 vi.mock("../../shared/api", () => api);
 vi.mock("../useSectionSave", () => ({
@@ -41,6 +41,7 @@ beforeEach(() => {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   for (const f of Object.values(api.dictation)) f.mockReset();
   api.dictation.dictList.mockResolvedValue([rule]);
+  api.dictation.learnSuggestions.mockResolvedValue({ corrections: [], words: [] });
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -49,6 +50,56 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+});
+
+const byLabel = (label: string) => host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`);
+
+describe("DictionarySection suggestions", () => {
+  beforeEach(() => {
+    api.dictation.learnSuggestions.mockResolvedValue({
+      corrections: [{ from: "light super", to: "Lightsper", seen: 2 }],
+      words: [{ word: "Kubernetes", seen: 4 }],
+    });
+  });
+
+  it("offers fixes you repeat and words you keep saying", async () => {
+    await render();
+    expect(host.textContent).toContain("Sugerencias");
+    expect(host.textContent).toContain("light super");
+    expect(host.textContent).toContain("La corregiste 2 veces");
+    expect(host.textContent).toContain("Kubernetes");
+    expect(host.textContent).toContain("La dijiste 4 veces");
+  });
+
+  it("adds an accepted fix as a rule and stops offering it", async () => {
+    api.dictation.dictAdd.mockResolvedValue({ id: "r2", from: "light super", to: "Lightsper", enabled: true });
+    await render();
+    await act(async () => byLabel("Agregar «light super → Lightsper»")!.click());
+    expect(api.dictation.dictAdd).toHaveBeenCalledWith("light super", "Lightsper");
+    expect(byLabel("Agregar «light super → Lightsper»")).toBeNull();
+    expect(host.textContent).toContain("Tus reglas (2)");
+  });
+
+  it("adds an accepted word as itself, so the model spells it right", async () => {
+    api.dictation.dictAdd.mockResolvedValue({ id: "r3", from: "Kubernetes", to: "Kubernetes", enabled: true });
+    await render();
+    await act(async () => byLabel("Agregar «Kubernetes»")!.click());
+    expect(api.dictation.dictAdd).toHaveBeenCalledWith("Kubernetes", "Kubernetes");
+  });
+
+  it("ignores a suggestion for good", async () => {
+    api.dictation.learnDismiss.mockResolvedValue(true);
+    await render();
+    await act(async () => byLabel("Ignorar «Kubernetes»")!.click());
+    expect(api.dictation.learnDismiss).toHaveBeenCalledWith("Kubernetes", "");
+    expect(host.textContent).not.toContain("Kubernetes");
+  });
+
+  it("shows nothing when there is nothing to suggest", async () => {
+    api.dictation.learnSuggestions.mockResolvedValue({ corrections: [], words: [] });
+    await render();
+    expect(host.textContent).not.toContain("Sugerencias");
+  });
 });
 
 describe("DictionarySection", () => {
