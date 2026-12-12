@@ -85,6 +85,17 @@ function viewportSize(): Size {
   return { w: window.innerWidth, h: window.innerHeight };
 }
 
+/** The viewport a session lays out in. A hidden overlay waits as a tiny
+ *  window and grows to its monitor as it shows, so the session can arrive
+ *  before the page sees its new size: then the monitor's size is used. */
+function sessionViewport(b: Begin): Size {
+  const vp = viewportSize();
+  const m = b.monitors.find((x) => x.index === b.monitor);
+  if (!m || b.scale <= 0) return vp;
+  const full = { w: Math.round(m.width / b.scale), h: Math.round(m.height / b.scale) };
+  return vp.w < full.w / 2 || vp.h < full.h / 2 ? full : vp;
+}
+
 /** Where the frozen image is drawn, its px per CSS px, and the selection bounds. */
 function computeLayout(s: Begin | null, vp: Size): { frame: Rect; scale: number; bounds: Rect } {
   const full = { x: 0, y: 0, w: vp.w, h: vp.h };
@@ -211,7 +222,7 @@ export function CaptureApp() {
       setReading(false);
       setImgReady(false);
       setVideoHover(b.focused);
-      const vp = viewportSize();
+      const vp = sessionViewport(b);
       setViewport(vp);
       setSession(b);
       if (b.mode === "editor") {

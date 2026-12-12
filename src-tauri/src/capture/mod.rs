@@ -162,7 +162,7 @@ fn store_monitors(app: &AppHandle, fresh: Vec<MonitorInfo>) {
 
 /// After a session: refresh names/DPI in the background and prewarm
 /// overlays for monitors that appeared.
-fn refresh_monitors_soon(app: &AppHandle) {
+pub(crate) fn refresh_monitors_soon(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(400));
@@ -435,12 +435,14 @@ fn open_session(
         let t = Instant::now();
         let Some(w) = overlay::ensure(app, &m) else { continue };
         t_ensure += ms(t);
-        let t = Instant::now();
-        let _ = app.emit_to(overlay::label(m.index).as_str(), EV_BEGIN, payload);
-        t_emit += ms(t);
+        // Grown to its monitor before the session is sent: the page lays out
+        // for the monitor either way (see sessionViewport in CaptureApp).
         let t = Instant::now();
         overlay::place(&w, m.rect);
         t_place += ms(t);
+        let t = Instant::now();
+        let _ = app.emit_to(overlay::label(m.index).as_str(), EV_BEGIN, payload);
+        t_emit += ms(t);
         let t = Instant::now();
         platform::show_no_activate(&w);
         t_show += ms(t);

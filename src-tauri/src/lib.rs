@@ -293,7 +293,13 @@ pub fn run() {
                     winmgr::remember_position(window);
                 }
             }
-            WindowEvent::Destroyed => winmgr::forget_ready(window.label()),
+            WindowEvent::Destroyed => {
+                winmgr::forget_ready(window.label());
+                // A capture overlay closed after use is built again, tiny.
+                if window.label().starts_with("capture-") {
+                    capture::refresh_monitors_soon(window.app_handle());
+                }
+            }
             // Windows switched between light and dark: "Como Windows" follows.
             WindowEvent::ThemeChanged(_) => winmgr::repaint_ground(window.app_handle()),
             _ => {}

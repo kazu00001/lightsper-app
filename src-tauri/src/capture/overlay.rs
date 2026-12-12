@@ -18,7 +18,10 @@ pub fn label(index: usize) -> String {
 fn opts(index: usize) -> WinOpts {
     let mut o = WinOpts::overlay(&label(index), &format!("capture.html?m={index}"));
     o.title = "Lightsper".into();
-    o.size = (640.0, 400.0);
+    // Built tiny: the graphics memory of a window follows the largest size it
+    // ever had, so a full-screen overlay would hold a monitor's worth while
+    // it waits. It grows to its monitor as it shows (see `waiting_rect`).
+    o.size = (WAITING_SIZE as f64, WAITING_SIZE as f64);
     o.exclude_from_capture = true;
     o
 }
@@ -27,15 +30,24 @@ pub fn get(app: &AppHandle, index: usize) -> Option<WebviewWindow> {
     app.get_webview_window(&label(index))
 }
 
-/// The overlay of monitor `m`, created hidden and parked on that monitor on
-/// first use (so its DPI already matches when it is shown).
+/// Side of a hidden overlay waiting for a capture, in physical px.
+pub const WAITING_SIZE: i32 = 16;
+
+/// Where a hidden overlay waits: tiny, in the corner of its monitor, so its
+/// DPI already matches when it grows and shows.
+pub fn waiting_rect(monitor: Rect) -> Rect {
+    Rect::new(monitor.x, monitor.y, WAITING_SIZE, WAITING_SIZE)
+}
+
+/// The overlay of monitor `m`, created hidden and waiting tiny on that
+/// monitor (so its DPI already matches when it grows and shows).
 pub fn ensure(app: &AppHandle, m: &MonitorInfo) -> Option<WebviewWindow> {
     if let Some(w) = get(app, m.index) {
         return Some(w);
     }
     match winmgr::build(app, &opts(m.index)) {
         Ok(w) => {
-            place(&w, m.rect);
+            place(&w, waiting_rect(m.rect));
             Some(w)
         }
         Err(e) => {
@@ -89,6 +101,14 @@ fn current_rect(w: &WebviewWindow) -> Option<Rect> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hidden_overlay_waits_tiny_in_the_corner_of_its_monitor() {
+        // On its monitor, so its DPI already matches when it grows and shows.
+        let m = Rect::new(1920, -200, 3440, 1440);
+        assert_eq!(waiting_rect(m), Rect::new(1920, -200, WAITING_SIZE, WAITING_SIZE));
+        assert!(crate::power::recycles_when_hidden("capture-0", m.w) && !crate::power::recycles_when_hidden("capture-0", WAITING_SIZE));
+    }
 
     #[test]
     fn skips_placement_only_when_already_exact() {
