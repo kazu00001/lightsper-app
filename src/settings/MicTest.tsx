@@ -102,7 +102,7 @@ export function MicTest({ lang = "es" }: { lang?: "es" | "en" }) {
 
   return (
     <div className="mic-test">
-      <Button size="s" variant={running ? "danger" : "secondary"} icon={running ? <Square size={13} /> : <Mic size={14} />} onClick={() => void (running ? finish() : begin())}>
+      <Button size="s" variant={running ? "danger" : "leak"} icon={running ? <Square size={13} /> : <Mic size={14} />} onClick={() => void (running ? finish() : begin())}>
         {running ? t.stop : t.start}
       </Button>
       <div className="meter" role="meter" aria-label={t.level} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level * 100)}>

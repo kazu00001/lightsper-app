@@ -145,6 +145,43 @@
   transform: translateY(-1px);
   box-shadow: var(--key-shadow-hover);
 }
+/* Leak: a neutral key with a little turquoise light escaping from under
+   it. Hover lifts it and the light grows; pressing seats it, its rim and
+   label take the light and the glow flares, as if closing a circuit. For the
+   important action that must not shout (save, try). */
+.ct-btn--leak {
+  --wash: var(--key-wash);
+  background: var(--key);
+  border-color: var(--key-border);
+  color: var(--text);
+  box-shadow: var(--key-shadow);
+}
+.ct-btn--leak::after {
+  content: "";
+  position: absolute;
+  z-index: -2;
+  left: 14px;
+  right: 14px;
+  bottom: -9px;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--accent-glow), transparent);
+  opacity: 0.5;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+.ct-btn--leak:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: var(--key-shadow-hover);
+}
+.ct-btn--leak:hover:not(:disabled)::after {
+  opacity: 0.8;
+}
+.ct-btn--leak:disabled::after {
+  opacity: 0;
+}
 /* Ghost: no surface at rest; a quiet fill and hairline appear on hover. */
 .ct-btn--ghost {
   background: transparent;
@@ -203,6 +240,15 @@
 .ct-btn--ghost:active:not(:disabled) {
   transform: scale(var(--press));
   box-shadow: none;
+}
+.ct-btn--leak:active:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent-text);
+}
+.ct-btn--leak:active:not(:disabled)::after {
+  opacity: 1;
+  transform: scale(1.15, 1.4);
+  transition-duration: var(--dur-press);
 }
 /* The ring clears the 2px drop. */
 .ct-btn:focus-visible {

@@ -50,7 +50,7 @@ export function UpdatesSection() {
                 Instalar la versión {st?.version}
               </Button>
             ) : (
-              <Button icon={<RefreshCw size={16} />} loading={phase === "checking"} disabled={working || phase === "unconfigured"} onClick={check}>
+              <Button variant="leak" icon={<RefreshCw size={16} />} loading={phase === "checking"} disabled={working || phase === "unconfigured"} onClick={check}>
                 Buscar actualizaciones
               </Button>
             )}

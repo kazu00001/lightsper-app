@@ -6,7 +6,10 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAtt
 import { accelKeys } from "../hotkeyFormat";
 import type { StatusLabel } from "../types";
 
-type Variant = "primary" | "secondary" | "ghost" | "danger";
+/** primary: the lit key, one per view. secondary: a neutral key. leak: a
+ *  neutral key leaking a little light from under it, for the important
+ *  action that must not shout (save, try). ghost: flat. danger: tinted. */
+type Variant = "primary" | "secondary" | "leak" | "ghost" | "danger";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;
