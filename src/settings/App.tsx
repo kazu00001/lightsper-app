@@ -49,8 +49,10 @@ const VIEWS: Record<SectionId, ComponentType> = {
 const LAST_KEY = "ct.settings.section";
 // The collapse settles like a mechanical detent (theme.css --ease-detent):
 // a sub-pixel overshoot, never a bounce.
-const DETENT = "cubic-bezier(0.3, 1.18, 0.5, 1)";
-const COLLAPSE_MS = 340;
+// A drawer settling: fast out of the gate, no overshoot (an overshoot
+// slid the page past its place and back).
+const DRAWER = "cubic-bezier(0.32, 0.72, 0, 1)";
+const COLLAPSE_MS = 320;
 
 function initialSection(): SectionId {
   const params = new URLSearchParams(location.search);
@@ -113,24 +115,47 @@ export function SettingsApp() {
     }
   }, [section]);
 
-  // Liquid collapse: layout switches once, then FLIP into a detent.
+  // Collapse: layout switches once, then everything glides from where it
+  // is on screen (FLIP): the rail, the page, its content and each icon. A
+  // toggle mid-glide starts from the current frame, never from the end.
+  const glides = useRef<Animation[]>([]);
   const toggle = useCallback(() => {
-    const before = sidebarRef.current?.getBoundingClientRect().width ?? 0;
+    const side = sidebarRef.current;
+    const content = scrollRef.current?.firstElementChild as HTMLElement | null | undefined;
+    const icons = [...(side?.querySelectorAll<HTMLElement>(".nav-item__icon, .collapse-btn") ?? [])];
+    const left = (el: Element | null | undefined) => el?.getBoundingClientRect().left ?? 0;
+    const was = {
+      bg: bgRef.current?.getBoundingClientRect().width ?? 0,
+      main: left(mainRef.current),
+      content: left(content),
+      icons: icons.map(left),
+    };
     const next = !collapsed;
     flushSync(() => setCollapsed(next));
-    const after = sidebarRef.current?.getBoundingClientRect().width ?? 0;
-    if (!reducedMotion() && before && after) {
-      bgRef.current?.animate([{ transform: `scaleX(${before / after})` }, { transform: "scaleX(1)" }], { duration: COLLAPSE_MS, easing: DETENT });
-      mainRef.current?.animate([{ transform: `translateX(${before - after}px)` }, { transform: "none" }], { duration: COLLAPSE_MS, easing: DETENT });
-      sidebarRef.current?.animate([{ opacity: 0.92 }, { opacity: 1 }], { duration: 220 });
-      sidebarRef.current?.querySelector(".sidebar__marker")?.animate(markerToggleFrames(), { duration: COLLAPSE_MS });
-      // Expanding: the names slide in after the rail opens. Not on window
-      // open, so the sidebar is already labelled when Settings appears.
+    glides.current.forEach((g) => g.cancel());
+    glides.current = [];
+    const width = side?.getBoundingClientRect().width ?? 0;
+    if (!reducedMotion() && was.bg && width) {
+      const glide = { duration: COLLAPSE_MS, easing: DRAWER };
+      const from = (el: Element | null | undefined, dx: number) => {
+        if (el && Math.abs(dx) > 0.5) glides.current.push(el.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], glide));
+      };
+      // Read every end position before any glide moves things.
+      const now = { main: left(mainRef.current), content: left(content), icons: icons.map(left) };
+      const mainShift = was.main - now.main;
+      if (bgRef.current) glides.current.push(bgRef.current.animate([{ transform: `scaleX(${was.bg / width})` }, { transform: "scaleX(1)" }], glide));
+      from(mainRef.current, mainShift);
+      // The content re-centres in the wider page: start it where it was.
+      from(content, was.content - now.content - mainShift);
+      icons.forEach((el, i) => from(el, was.icons[i] - now.icons[i]));
+      side?.querySelector(".sidebar__marker")?.animate(markerToggleFrames(), { duration: COLLAPSE_MS });
+      // Expanding: the names follow the rail open, top to bottom. Not on
+      // window open, so the sidebar is already labelled when Settings appears.
       if (!next) {
-        sidebarRef.current?.querySelectorAll<HTMLElement>(".nav-item__label").forEach((el) =>
-          el.animate([{ opacity: 0, transform: "translateX(-4px)" }, { opacity: 1, transform: "none" }], {
-            duration: 260,
-            delay: 90,
+        side?.querySelectorAll<HTMLElement>(".nav-item__label, .nav-group__title, .sidebar__search").forEach((el, i) =>
+          el.animate([{ opacity: 0, transform: "translateX(-6px)" }, { opacity: 1, transform: "none" }], {
+            duration: 240,
+            delay: 70 + Math.min(i, 12) * 14,
             easing: "cubic-bezier(0.22, 1, 0.36, 1)",
             fill: "backwards",
           }),
