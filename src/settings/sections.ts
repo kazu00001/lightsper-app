@@ -42,14 +42,14 @@ export const SECTIONS: SectionDef[] = [
     group: "prefs",
     title: "Transcripción",
     subtitle: "Tu voz, con tus preferencias",
-    keywords: ["groq", "clave", "motor", "local", "whisper", "modelo", "idioma", "micrófono", "pegar", "copiar", "silencios", "tramos", "dictado", "dictar", "voz", "privacidad", "nube", "sin conexión", "offline", "traducir", "puntuación"],
+    keywords: ["groq", "clave", "motor", "local", "whisper", "modelo", "idioma", "micrófono", "pegar", "copiar", "silencios", "tramos", "dictado", "dictar", "voz", "privacidad", "nube", "sin conexión", "offline", "traducir", "puntuación", "idioma del audio", "reducir los silencios", "micrófono siempre listo"],
   },
   {
     id: "appearance",
     group: "prefs",
     title: "Apariencia",
     subtitle: "Tus indicadores, a tu manera",
-    keywords: ["tema", "temas", "fondo", "carpeta", "color", "tamaño", "papeles", "ola", "escalera", "ciruela", "indicador"],
+    keywords: ["tema", "temas", "fondo", "carpeta", "color", "tamaño", "papeles", "ola", "escalera", "ciruela", "indicador", "modo de color", "oscuro", "claro", "tamaño de la isla", "posición de los controles"],
   },
   {
     id: "hotkeys",
@@ -77,14 +77,14 @@ export const SECTIONS: SectionDef[] = [
     group: "prefs",
     title: "Funciones opcionales",
     subtitle: "Extras que prendés si los querés",
-    keywords: ["opcional", "opcionales", "extras", "números", "espera", "temporizador", "pegado rápido", "pausar atajos", "jugar"],
+    keywords: ["opcional", "opcionales", "extras", "números", "espera", "temporizador", "pegado rápido", "pausar atajos", "jugar", "cortar solo al dejar de hablar", "mantener apretado para hablar", "dictar y enviar", "pulido con ia", "editar con la voz", "captura con espera", "resaltar los clics"],
   },
   {
     id: "dictionary",
     group: "space",
     title: "Diccionario personal",
     subtitle: "Palabra detectada → corrección",
-    keywords: ["reglas", "corrección", "palabras", "reemplazo"],
+    keywords: ["reglas", "corrección", "palabras", "reemplazo", "nueva regla", "sugerencias", "corregir", "reemplazar"],
   },
   {
     id: "history",
@@ -98,7 +98,7 @@ export const SECTIONS: SectionDef[] = [
     group: "space",
     title: "Portapapeles",
     subtitle: "Lo que copiás, guardado en tu PC",
-    keywords: ["incógnito", "borrado", "capacidad", "estante", "panel", "fijado", "historial del portapapeles", "privacidad", "contraseñas", "borrar", "copiar"],
+    keywords: ["incógnito", "borrado", "capacidad", "estante", "panel", "fijado", "historial del portapapeles", "privacidad", "contraseñas", "borrar", "copiar", "modo incógnito", "borrado automático", "vaciar el historial", "apps excluidas"],
   },
   {
     id: "transcribe-file",
@@ -112,7 +112,7 @@ export const SECTIONS: SectionDef[] = [
     group: "app",
     title: "Aplicación",
     subtitle: "Arranque y guía de inicio",
-    keywords: ["iniciar", "inicio", "arranque", "computadora", "guía", "bienvenida", "privacidad", "bandeja", "segundo plano", "windows"],
+    keywords: ["iniciar", "inicio", "arranque", "computadora", "guía", "bienvenida", "privacidad", "bandeja", "segundo plano", "windows", "exportar configuración", "importar configuración", "restablecer configuración"],
   },
   {
     id: "power",
@@ -172,11 +172,17 @@ export function fold(s: string): string {
     .trim();
 }
 
+/** Spanish function words that join the words of a label ("Idioma del audio"). */
+const FUNCTION_WORDS = new Set(["de", "del", "la", "las", "el", "los", "y", "con", "en", "al", "a", "un", "una", "para", "por"]);
+
 /** Section ids matching the query, best first (title > subtitle > keyword). */
 export function searchSections(query: string): SectionId[] {
   const q = fold(query);
   if (!q) return SECTIONS.map((s) => s.id);
-  const terms = q.split(/\s+/);
+  const words = q.split(/\s+/);
+  // Function words need not match; a query made only of them still filters by them.
+  const content = words.filter((w) => !FUNCTION_WORDS.has(w));
+  const terms = content.length ? content : words;
   const scored: { id: SectionId; score: number; order: number }[] = [];
   SECTIONS.forEach((s, order) => {
     const title = fold(s.title);
