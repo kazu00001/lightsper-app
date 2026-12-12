@@ -1,7 +1,7 @@
 // Floating dictation window: folder + liquid controls + timer + bubbles.
 // The window is prewarmed hidden; Rust only shows it. Everything here is
-// event-driven (state events, ≤20 Hz level, a 4 Hz timer while recording):
-// no per-frame JavaScript.
+// event-driven (state events, a ≤20 Hz level and its easing, a 4 Hz timer
+// while recording): no per-frame JavaScript.
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Mic, MicOff, Pause, Play, Square } from "lucide-react";
@@ -27,6 +27,14 @@ const IDLE: DictationState = { phase: "idle", elapsedMs: 0, muted: false, text: 
  *  out in 140 ms; the folder holds its last pose until the stage has faded. */
 const BUBBLE_EXIT_MS = 140;
 const STAGE_EXIT_MS = 200;
+
+/** Rust sends the voice level on a 50 ms tick, and only when it changes: in a
+ *  pause or with the mic muted, one 0 and then nothing. With no level for a
+ *  tick (plus slack for a late one) the folders keep easing toward the last
+ *  level on their own, at the same 20 Hz, until they are this close to it. */
+const LEVEL_TICK_MS = 50;
+const LEVEL_QUIET_MS = 80;
+const LEVEL_SETTLED = 0.005;
 
 /** What a bubble showed, kept so it can fade out with the same content after
  *  the state moved on (a retry clears the error, a new recording the text). */
@@ -101,6 +109,9 @@ export function App() {
   // so their light and papers never flicker; the island smooths its own.
   const [folderLevel, setFolderLevel] = useState(0);
   const folderEnv = useRef<{ env: Envelope; at: number } | null>(null);
+  const folderTimer = useRef(0);
+  // The island draws the raw level itself: only the folders ease it.
+  const easesFolder = useRef(true);
   const [delivery, setDelivery] = useState<DeliveryOutcome | null>(null);
   const [deliveryReason, setDeliveryReason] = useState<DeliveryReason | null>(null);
   const [details, setDetails] = useState(false);
@@ -123,6 +134,22 @@ export function App() {
     // the text face now so the first bubble doesn't paint in a fallback font,
     // then swap, rewrap and resize the window again.
     void document.fonts?.load('600 14px "Schibsted Grotesk Variable"').catch(() => {});
+    // Steps the folders' level toward `target`; with no new level within
+    // `wait` it steps again, every tick, until it gets there.
+    const easeFolder = (target: number, wait: number) => {
+      window.clearTimeout(folderTimer.current);
+      if (!easesFolder.current) {
+        folderEnv.current = null;
+        setFolderLevel(0);
+        return;
+      }
+      const now = performance.now();
+      const f = folderEnv.current ?? (folderEnv.current = { env: new Envelope(), at: now });
+      const v = f.env.step(target, now - f.at);
+      f.at = now;
+      setFolderLevel(v);
+      if (Math.abs(v - target) > LEVEL_SETTLED) folderTimer.current = window.setTimeout(() => easeFolder(target, LEVEL_TICK_MS), wait);
+    };
     const apply = (s: DictationState) => {
       const sound = soundFor(prev.current, s.phase);
       const snd = soundsRef.current;
@@ -136,6 +163,7 @@ export function App() {
       if (s.phase !== "recording") {
         setLevel(0);
         setFolderLevel(0);
+        window.clearTimeout(folderTimer.current);
         folderEnv.current = null;
       }
       if (keepsBubble(s.phase, s.error?.code)) {
@@ -162,10 +190,7 @@ export function App() {
       on<DictationState>(EV.state, apply),
       on<number>(EV.level, (v) => {
         setLevel(v);
-        const now = performance.now();
-        const f = folderEnv.current ?? (folderEnv.current = { env: new Envelope(), at: now });
-        setFolderLevel(f.env.step(v, now - f.at));
-        f.at = now;
+        easeFolder(v, LEVEL_QUIET_MS);
       }),
       on<DeliveryEvent>(EV.delivery, (e) => {
         setDelivery(e.outcome);
@@ -176,6 +201,7 @@ export function App() {
       offs.forEach((f) => f());
       window.clearTimeout(leaveTimer.current);
       window.clearTimeout(exitTimer.current);
+      window.clearTimeout(folderTimer.current);
     };
   }, []);
 
@@ -225,6 +251,7 @@ export function App() {
   if (capturing || phase === "transcribing") lastVisible.current = phase;
   const fallback = useLongTaskFallback(phase === "recording", ap.folderModel);
   const model: FolderModel = fallback ? "pill" : ap.folderModel;
+  easesFolder.current = model !== "island";
   const now = useNow(phase === "recording");
   const elapsed = elapsedNow(st, receivedAt, now);
   const showBubble = (phase === "done" && showDoneBubble(delivery)) || (phase === "error" && showErrorBubble(st.error?.code));
