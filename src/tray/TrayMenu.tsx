@@ -27,7 +27,7 @@ import { CinemaCamera, Keycaps, Logo, Spinner, statusText } from "../shared/ui";
 import { popupClass, usePopupMotion } from "../shared/ui/popupMotion";
 import { useBackgroundAccess } from "../settings/background";
 import { EVENT_HOTKEYS_PAUSED, trayExtras } from "./extrasApi";
-import { CURRENT_REST, stepCurrent, type CurrentMode } from "./current";
+import { CURRENT_REST, CURRENT_TARGET, stepCurrent, type CurrentMode } from "./current";
 import { keyToNav, moveFocus } from "./menuNav";
 
 const IDLE: AppStatus = { dictation: "idle", video: false, replay: false, label: "ready" };
@@ -230,6 +230,10 @@ export function TrayMenu() {
   // The light the menu's top edge carries: the voice while dictating or
   // transcribing, coral while a video records, none at rest.
   const tone = dictating || transcribing ? "voice" : status.video ? "video" : "off";
+  // The highlighted entry, if any. Turning an optional entry off shortens the
+  // list while the tray is hidden, so `active` can point past its end until
+  // the next open resets it.
+  const current: Item | undefined = items[active];
 
   return (
     <div
@@ -240,7 +244,7 @@ export function TrayMenu() {
       aria-label="Menú de Lightsper"
       tabIndex={-1}
       data-tone={tone}
-      aria-activedescendant={active >= 0 ? `tray-${items[active].id}` : undefined}
+      aria-activedescendant={current ? `tray-${current.id}` : undefined}
       onKeyDown={onKeyDown}
       onPointerLeave={() => setActive(-1)}
     >
@@ -357,7 +361,8 @@ function BigButton({
   );
 }
 
-/** The light on the dictation key; animates only while it is lit or fading. */
+/** The light on the dictation key; animates only while it is lit or fading.
+ *  Drawn still, it stops as soon as it reaches the mode's look. */
 function CurrentLight({ mode }: { mode: CurrentMode }) {
   const ref = useRef<HTMLSpanElement>(null);
   const state = useRef(CURRENT_REST);
@@ -370,12 +375,19 @@ function CurrentLight({ mode }: { mode: CurrentMode }) {
     let raf = 0;
     let last = performance.now();
     const frame = (now: number) => {
-      const s = (state.current = stepCurrent(state.current, modeRef.current, Math.min(64, now - last)));
+      let s = stepCurrent(state.current, modeRef.current, Math.min(64, now - last));
       last = now;
+      // Drawn still, only the brightness eases. Once it is a hair from the
+      // mode's look, rest exactly on it and ask for no more frames: low power
+      // and reduce motion exist to drop frame loops (shared/motion.ts).
+      const target = CURRENT_TARGET[modeRef.current].alpha;
+      const settled = still && Math.abs(s.alpha - target) < 0.005;
+      if (settled) s = { ...s, alpha: target };
+      state.current = s;
       el.style.setProperty("--a", `${still ? 0 : s.angle.toFixed(1)}deg`);
       el.style.setProperty("--al", s.alpha.toFixed(3));
       el.style.setProperty("--tl", `${(still ? 1 : s.tail) * 100}%`);
-      if (modeRef.current !== "off" || s.alpha > 0.01) raf = requestAnimationFrame(frame);
+      if (!settled && (modeRef.current !== "off" || s.alpha > 0.01)) raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);

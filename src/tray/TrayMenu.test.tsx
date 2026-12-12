@@ -237,6 +237,34 @@ describe("optional tray entries (S0)", () => {
     expect(listeners.has("hotkeys:paused")).toBe(false);
     expect(itemIds()).toEqual(BASE_ITEMS);
   });
+
+  it.each([
+    { entry: "delayedCapture", turn: (v: boolean) => void (settings.capture.delayedCapture = v) },
+    { entry: "pauseHotkeys", turn: (v: boolean) => void (settings.app.pauseHotkeysMenu = v) },
+  ])("turning the $entry entry off while the menu hid on its last row keeps every entry working", async ({ entry, turn }) => {
+    turn(true);
+    await rerender();
+    expect(itemIds()).toContain(entry);
+    // The highlight is on «Salir de Lightsper» when the menu hides.
+    key("ArrowUp");
+    expect(activeId()).toBe("tray-quit");
+    key("Escape");
+    // Settings turns the entry off while the tray is hidden.
+    turn(false);
+    await rerender();
+    expect(itemIds()).toEqual(BASE_ITEMS);
+    expect(host.textContent).toContain("Salir de Lightsper");
+    // The highlight never names a row that is gone.
+    const id = activeId();
+    expect(id === null || host.querySelector(`#${id}`) !== null).toBe(true);
+    // The next open starts clean, and «Salir» still works from the keyboard.
+    await act(async () => listeners.get("popup:opened")!(null));
+    key("ArrowUp");
+    expect(activeId()).toBe("tray-quit");
+    calls.length = 0;
+    key("Enter");
+    expect(calls).toEqual(["app.quit"]);
+  });
 });
 
 describe("tray menu: the light style", () => {
@@ -280,5 +308,78 @@ describe("tray menu: the light style", () => {
     expect(host.querySelector("#tray-update")!.textContent).toContain("Descargando actualización… 62 %");
     const fill = host.querySelector<HTMLElement>(".tray-progress > i")!;
     expect(fill.style.transform).toBe("scaleX(0.62)");
+  });
+
+  describe("the dictation light's frames", () => {
+    /** Frames the page asked for and has not been given yet. */
+    const pending = new Map<number, FrameRequestCallback>();
+    let lastId = 0;
+
+    beforeEach(() => {
+      pending.clear();
+      vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+        pending.set(++lastId, cb);
+        return lastId;
+      });
+      vi.stubGlobal("cancelAnimationFrame", (id: number) => void pending.delete(id));
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    /** Gives the page up to `n` frames, 16 ms apart, for as long as it keeps asking. */
+    const runFrames = (n: number) => {
+      let t = performance.now();
+      for (let k = 0; k < n && pending.size > 0; k++) {
+        t += 16;
+        const due = [...pending.values()];
+        pending.clear();
+        for (const cb of due) cb(t);
+      }
+    };
+    const look = () => {
+      const css = host.querySelector<HTMLElement>("#tray-dictation .tray-big__light")!.style;
+      return { angle: css.getPropertyValue("--a"), alpha: css.getPropertyValue("--al"), tail: css.getPropertyValue("--tl") };
+    };
+
+    it("under less motion, draws the light still and stops asking for frames once it reaches each look", async () => {
+      const alpha = () => Number(look().alpha);
+      await status({ dictation: "recording", label: "recording" });
+      expect(pending.size).toBe(1);
+      // It eases in instead of jumping to the look.
+      runFrames(1);
+      expect(alpha()).toBeGreaterThan(0);
+      expect(alpha()).toBeLessThan(0.7);
+      runFrames(60);
+      expect(pending.size).toBe(0);
+      expect(look()).toEqual({ angle: "0deg", alpha: "0.700", tail: "100%" });
+
+      // A new mode still eases to its look, then rests again.
+      await status({ dictation: "transcribing", label: "transcribing" });
+      expect(pending.size).toBe(1);
+      runFrames(1);
+      expect(alpha()).toBeGreaterThan(0.7);
+      expect(alpha()).toBeLessThan(0.95);
+      runFrames(60);
+      expect(pending.size).toBe(0);
+      expect(look()).toEqual({ angle: "0deg", alpha: "0.950", tail: "100%" });
+
+      // Back at rest it fades out and stops, as before.
+      await status({ dictation: "idle", label: "ready" });
+      runFrames(300);
+      expect(pending.size).toBe(0);
+      expect(alpha()).toBeLessThanOrEqual(0.01);
+    });
+
+    it("with full motion, keeps the light circling for as long as the dictation lasts", async () => {
+      window.matchMedia = (() => ({ matches: false })) as unknown as typeof window.matchMedia;
+      await status({ dictation: "recording", label: "recording" });
+      runFrames(60);
+      const before = look();
+      expect(pending.size).toBe(1);
+      expect(before.angle).not.toBe("0deg");
+      expect(before.tail).not.toBe("100%");
+      runFrames(10);
+      expect(look().angle).not.toBe(before.angle);
+      expect(pending.size).toBe(1);
+    });
   });
 });
