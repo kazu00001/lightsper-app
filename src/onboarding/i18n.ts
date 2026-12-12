@@ -12,6 +12,7 @@ const es = {
   finishing: "Terminando…",
   finishError: "No se pudo terminar la guía. Probá de nuevo.",
   stepOf: (n: number, m: number) => `Paso ${n} de ${m}`,
+  progress: "Progreso de la guía",
 
   permissionsTitle: "Permisos de macOS",
   permissionsText: "macOS pide tu permiso para que Lightsper pueda escucharte, capturar la pantalla y pegar el texto.",
@@ -38,6 +39,7 @@ const es = {
   skip: "Configurar después",
   skipped: "Sin clave no se puede transcribir con Groq. Podés agregarla o usar el motor local desde Configuración.",
   undoSkip: "Mejor la pongo ahora",
+  localUndoSkip: "Mejor lo descargo ahora",
   groqReady: "Listo: Groq quedó conectado.",
   groqNeeded: "Validá tu clave o elegí «Configurar después» para seguir.",
 
@@ -121,6 +123,7 @@ const en: Strings = {
   finishing: "Finishing…",
   finishError: "Couldn't finish the guide. Try again.",
   stepOf: (n, m) => `Step ${n} of ${m}`,
+  progress: "Guide progress",
 
   permissionsTitle: "macOS permissions",
   permissionsText: "macOS asks for your permission so Lightsper can hear you, capture the screen and paste text.",
@@ -147,6 +150,7 @@ const en: Strings = {
   skip: "Set up later",
   skipped: "Without a key, Groq can't transcribe. You can add it or use the local engine from Settings.",
   undoSkip: "I'll add it now",
+  localUndoSkip: "I'll download it now",
   groqReady: "Done: Groq is connected.",
   groqNeeded: "Validate your key or choose “Set up later” to continue.",
 
