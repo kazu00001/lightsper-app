@@ -514,6 +514,16 @@ fn install_escape_guard(app: &AppHandle, gen: u64, overlays: Vec<isize>) {
     );
 }
 
+/// A selection started on `monitor`: from now on its overlay is the one that
+/// takes the keyboard (`refocus`, `restore` after a cancelled Save). Returns
+/// the other monitors, which drop their selection.
+fn claim(s: &mut Session, monitor: usize) -> Vec<usize> {
+    if s.views.iter().any(|v| v.monitor.index == monitor) {
+        s.focus = monitor;
+    }
+    s.views.iter().map(|v| v.monitor.index).filter(|i| *i != monitor).collect()
+}
+
 fn refocus(app: &AppHandle) {
     if DISMISSED.load(Ordering::SeqCst) {
         return; // a save dialog owns the focus
@@ -749,9 +759,7 @@ pub async fn rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
         }
         "claim" => {
             let a: GenArg = args(a)?;
-            let others = with_session(a.gen, |s| {
-                Ok(s.views.iter().map(|v| v.monitor.index).filter(|i| *i != a.monitor).collect::<Vec<_>>())
-            })?;
+            let others = with_session(a.gen, |s| Ok(claim(s, a.monitor)))?;
             for i in others {
                 let _ =
                     app.emit_to(overlay::label(i).as_str(), EV_CLAIM, json!({ "gen": a.gen, "monitor": a.monitor }));
@@ -1011,5 +1019,22 @@ mod tests {
         assert_eq!((owned.w, owned.h), (2, 2));
         assert_eq!(owned.bgra, copied.bgra);
         assert_eq!(&owned.bgra[..4], &[30, 20, 10, 40]);
+    }
+
+    // Hotkey with the cursor on screen 1, selection on screen 2, Save
+    // cancelled: the keyboard went back to screen 1's empty overlay, so
+    // Ctrl+C/S/P did nothing until the user clicked screen 2.
+    #[test]
+    fn claiming_a_monitor_gives_its_overlay_the_keyboard() {
+        let mut s = session(Vec::new());
+        assert_eq!(claim(&mut s, 1), vec![0]);
+        assert_eq!(s.focus, 1);
+    }
+
+    #[test]
+    fn a_claim_for_a_monitor_the_session_lacks_tells_every_view_and_keeps_the_focus() {
+        let mut s = session(Vec::new());
+        assert_eq!(claim(&mut s, 5), vec![0, 1]);
+        assert_eq!(s.focus, 0);
     }
 }

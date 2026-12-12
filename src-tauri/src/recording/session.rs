@@ -517,6 +517,16 @@ pub fn state() -> State {
     })
 }
 
+/// The toast after a snapshot: "Foto copiada" only when the photo reached
+/// the clipboard (another app may hold it open); the PNG is saved either way.
+fn snapshot_toast(copied: bool) -> (crate::toast::Kind, &'static str) {
+    if copied {
+        (crate::toast::Kind::Success, "Foto copiada")
+    } else {
+        (crate::toast::Kind::Error, "No se pudo copiar la foto. Probá de nuevo.")
+    }
+}
+
 /// "Sacar una foto del área grabada": PNG to clipboard + history.
 pub fn snapshot(app: &AppHandle) {
     let Some(rect) = REC.lock().as_ref().map(|s| s.rect) else {
@@ -533,10 +543,15 @@ pub fn snapshot(app: &AppHandle) {
                 return;
             }
         };
-        if let Err(e) = platform::clipboard_set_image(&bmp, false) {
-            log::warn!("snapshot clipboard: {e:#}");
-        }
-        crate::toast::success(&app, "Foto copiada");
+        let copied = match platform::clipboard_set_image(&bmp, false) {
+            Ok(_) => true,
+            Err(e) => {
+                log::warn!("snapshot clipboard: {e:#}");
+                false
+            }
+        };
+        let (kind, text) = snapshot_toast(copied);
+        crate::toast::show(&app, text, kind);
         log::info!(
             "latency: snapshot → clipboard {} ms",
             t0.elapsed().as_millis()
@@ -769,5 +784,26 @@ pub fn remove_dir(dir: &Path) {
     log::info!("discarding pending recording {}", dir.display());
     if let Err(e) = std::fs::remove_dir_all(dir) {
         log::warn!("discard {}: {e}", dir.display());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Another app holding the clipboard still got "Foto copiada", and the
+    // next paste brought back the old contents.
+    #[test]
+    fn a_snapshot_the_clipboard_refused_says_it_was_not_copied() {
+        let (kind, text) = snapshot_toast(false);
+        assert!(matches!(kind, crate::toast::Kind::Error));
+        assert_eq!(text, "No se pudo copiar la foto. Probá de nuevo.");
+    }
+
+    #[test]
+    fn a_snapshot_on_the_clipboard_says_it_was_copied() {
+        let (kind, text) = snapshot_toast(true);
+        assert!(matches!(kind, crate::toast::Kind::Success));
+        assert_eq!(text, "Foto copiada");
     }
 }
