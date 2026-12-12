@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const hook = vi.hoisted(() => ({ useSectionSave: vi.fn(), save: vi.fn() }));
-const sounds = vi.hoisted(() => ({ playSound: vi.fn(), warmUpSounds: vi.fn() }));
+const sounds = vi.hoisted(() => ({ playSound: vi.fn(), warmUpSounds: vi.fn(), resolvePair: (id: string) => id }));
 vi.mock("../useSectionSave", () => ({ useSectionSave: hook.useSectionSave }));
 vi.mock("../parts", () => ({ SectionHeader: () => null }));
 vi.mock("../../shared/sounds", () => ({

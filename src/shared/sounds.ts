@@ -9,16 +9,22 @@ export interface SoundPair {
 
 export const SOUND_PAIRS: SoundPair[] = [
   { id: "original", name: "Lightsper Original", description: "Dos notas suaves que suben al empezar y bajan al terminar." },
-  { id: "crystal", name: "Cristal", description: "Un toque de copa, claro y corto." },
-  { id: "wood", name: "Madera", description: "Golpe seco de bloque de madera." },
-  { id: "marimba", name: "Marimba", description: "Nota cálida con un rebote breve." },
-  { id: "key", name: "Tecla", description: "Clic mecánico, discreto." },
-  { id: "pulse", name: "Pulso", description: "Latido grave que no distrae." },
-  { id: "spark", name: "Destello", description: "Brillo agudo y veloz." },
-  { id: "orbit", name: "Órbita", description: "Barrido que gira y se apaga." },
-  { id: "bubble", name: "Burbuja", description: "Gota redonda que sube." },
-  { id: "bell", name: "Campana", description: "Campanita lejana con eco corto." },
+  { id: "breeze", name: "Brisa", description: "Las mismas dos notas, una octava más arriba y más livianas." },
+  { id: "velvet", name: "Terciopelo", description: "Grave y cálido, entra despacio." },
+  { id: "aurora", name: "Aurora", description: "Un intervalo dulce con un brillo que queda flotando." },
+  { id: "lumen", name: "Lumen", description: "Tres notas que se encienden una tras otra." },
+  { id: "echo", name: "Eco", description: "El original, con un eco lejano." },
+  { id: "dew", name: "Rocío", description: "Un paso corto y delicado." },
+  { id: "cloud", name: "Nube", description: "Dos notas con un leve brillo de coro." },
+  { id: "serene", name: "Sereno", description: "Un salto de cuarta, con colas largas." },
+  { id: "halo", name: "Halo", description: "Un salto de octava que se abre." },
 ];
+
+/** The pair to play and show: one saved before the current set (an id that
+ *  no longer exists) is the original. */
+export function resolvePair(id: string): string {
+  return SOUND_PAIRS.some((p) => p.id === id) ? id : "original";
+}
 
 let ctx: AudioContext | null = null;
 
@@ -72,7 +78,7 @@ export function keepSoundsAwake(on: boolean): void {
   else scheduleSleep();
 }
 
-interface Tone {
+export interface Tone {
   type: OscillatorType;
   freq: number;
   /** Frequency at the end of the tone (glide). */
@@ -83,7 +89,7 @@ interface Tone {
   attack?: number;
 }
 
-function play(tones: Tone[], volume: number, noise?: { at: number; dur: number; gain: number; hp: number }) {
+function play(tones: Tone[], volume: number, noise?: Noise) {
   const ac = audio();
   const t0 = ac.currentTime + 0.005;
   const master = ac.createGain();
@@ -120,7 +126,30 @@ function play(tones: Tone[], volume: number, noise?: { at: number; dur: number; 
   }
 }
 
-type Recipe = (start: boolean) => [Tone[], { at: number; dur: number; gain: number; hp: number }?];
+type Noise = { at: number; dur: number; gain: number; hp: number };
+type Recipe = (start: boolean) => [Tone[], Noise?];
+
+/** Every pair is a variation of the original: soft notes that rise to start
+ *  and fall to end. `notes` go low to high; the end plays them reversed. */
+function notes(
+  freqs: number[],
+  { gap = 0.07, dur = 0.14, gain = 0.32, attack = 0.008, type = "sine" as OscillatorType, overtone = 0, detune = 0, echo = 0 } = {},
+): Recipe {
+  return (start) => {
+    const seq = start ? freqs : [...freqs].reverse();
+    const tones: Tone[] = [];
+    seq.forEach((f, i) => {
+      const at = i * gap;
+      const d = dur + (i === seq.length - 1 ? 0.04 : 0);
+      const g = gain * (i === 0 ? 1 : 0.9);
+      tones.push({ type, freq: f, at, dur: d, gain: g, attack });
+      if (overtone) tones.push({ type: "sine", freq: f * 2, at, dur: d * 0.7, gain: g * overtone, attack });
+      if (detune) tones.push({ type: "sine", freq: f + detune, at, dur: d, gain: g * 0.45, attack });
+      if (echo) tones.push({ type: "sine", freq: f, at: at + echo, dur: d, gain: g * 0.22, attack });
+    });
+    return [tones];
+  };
+}
 
 const RECIPES: Record<string, Recipe> = {
   original: (s) => [
@@ -134,42 +163,26 @@ const RECIPES: Record<string, Recipe> = {
           { type: "sine", freq: 660, at: 0.07, dur: 0.18, gain: 0.32 },
         ],
   ],
-  crystal: (s) => [
-    [
-      { type: "sine", freq: s ? 2093 : 1568, at: 0, dur: 0.35, gain: 0.22, attack: 0.002 },
-      { type: "sine", freq: s ? 3136 : 2349, at: 0, dur: 0.22, gain: 0.08, attack: 0.002 },
-    ],
-  ],
-  wood: (s) => [[{ type: "triangle", freq: s ? 520 : 380, to: s ? 480 : 340, at: 0, dur: 0.07, gain: 0.5, attack: 0.001 }]],
-  marimba: (s) => [
-    [
-      { type: "sine", freq: s ? 523 : 392, at: 0, dur: 0.28, gain: 0.4, attack: 0.002 },
-      { type: "sine", freq: (s ? 523 : 392) * 4, at: 0, dur: 0.06, gain: 0.1, attack: 0.001 },
-    ],
-  ],
-  key: () => [[{ type: "square", freq: 1800, at: 0, dur: 0.018, gain: 0.08, attack: 0.001 }], { at: 0, dur: 0.03, gain: 0.25, hp: 2500 }],
-  pulse: (s) => [[{ type: "sine", freq: s ? 140 : 110, to: s ? 180 : 80, at: 0, dur: 0.16, gain: 0.6 }]],
-  spark: (s) => [
-    [
-      { type: "triangle", freq: s ? 2400 : 3200, to: s ? 3600 : 2000, at: 0, dur: 0.1, gain: 0.16, attack: 0.002 },
-    ],
-  ],
-  orbit: (s) => [[{ type: "sine", freq: s ? 300 : 900, to: s ? 900 : 300, at: 0, dur: 0.24, gain: 0.25, attack: 0.02 }]],
-  bubble: (s) => [[{ type: "sine", freq: s ? 420 : 900, to: s ? 1100 : 380, at: 0, dur: 0.12, gain: 0.32, attack: 0.004 }]],
-  bell: (s) => [
-    [
-      { type: "sine", freq: s ? 1318 : 988, at: 0, dur: 0.6, gain: 0.2, attack: 0.002 },
-      { type: "sine", freq: (s ? 1318 : 988) * 2.76, at: 0, dur: 0.25, gain: 0.05, attack: 0.002 },
-      { type: "sine", freq: s ? 1318 : 988, at: 0.18, dur: 0.4, gain: 0.06, attack: 0.002 },
-    ],
-  ],
+  breeze: notes([1320, 1980], { gain: 0.22, dur: 0.12, type: "triangle" }),
+  velvet: notes([330, 495], { gain: 0.34, dur: 0.2, attack: 0.02, gap: 0.09 }),
+  aurora: notes([660, 831], { gain: 0.3, dur: 0.22, overtone: 0.18, gap: 0.08 }),
+  lumen: notes([660, 831, 990], { gain: 0.28, dur: 0.11, gap: 0.06 }),
+  echo: notes([660, 990], { gain: 0.32, dur: 0.12, echo: 0.2 }),
+  dew: notes([784, 880], { gain: 0.26, dur: 0.1, gap: 0.055, type: "triangle" }),
+  cloud: notes([587, 880], { gain: 0.28, dur: 0.18, detune: 3, attack: 0.012 }),
+  serene: notes([523, 698], { gain: 0.3, dur: 0.3, gap: 0.1, attack: 0.014 }),
+  halo: notes([523, 1046], { gain: 0.28, dur: 0.18, overtone: 0.12, gap: 0.08 }),
 };
+
+/** The tones of one sound (exported for tests). */
+export function recipeOf(pairId: string, start: boolean): [Tone[], Noise?] {
+  return (RECIPES[resolvePair(pairId)] ?? RECIPES.original)(start);
+}
 
 /** Play the start (true) or end (false) sound of a pair. */
 export function playSound(pairId: string, start: boolean, volume: number): void {
   try {
-    const recipe = RECIPES[pairId] ?? RECIPES.original;
-    const [tones, noise] = recipe(start);
+    const [tones, noise] = recipeOf(pairId, start);
     play(tones, volume, noise);
   } catch {
     /* audio unavailable: silently skip */

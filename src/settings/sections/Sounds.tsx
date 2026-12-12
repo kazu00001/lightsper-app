@@ -1,6 +1,6 @@
 import { Play, Square } from "lucide-react";
 import { useEffect, useState } from "react";
-import { SOUND_PAIRS, playSound, warmUpSounds } from "../../shared/sounds";
+import { SOUND_PAIRS, playSound, resolvePair, warmUpSounds } from "../../shared/sounds";
 import { Field, Group, IconButton, Toggle } from "../../shared/ui";
 import { SectionHeader } from "../parts";
 import { ListenPair, VolumeMeter } from "./SoundControls";
@@ -8,7 +8,8 @@ import { useSectionSave } from "../useSectionSave";
 
 export function SoundsSection() {
   const sv = useSectionSave();
-  const s = sv.settings.sounds;
+  const saved = sv.settings.sounds;
+  const s = { ...saved, pair: resolvePair(saved.pair) };
   const [volume, setVolume] = useState(Math.round(s.volume * 100));
   useEffect(() => setVolume(Math.round(s.volume * 100)), [s.volume]);
   useEffect(() => warmUpSounds(), []);
