@@ -76,4 +76,37 @@ describe("readKeyState", () => {
     const [text, search] = Array.from(document.querySelectorAll("input"));
     expect(readKeyState(document, text, search).editing).toBe(true);
   });
+
+  it("closes on Esc when the search holds text but the key landed elsewhere", () => {
+    dom('<input type="search" value="atajo"><nav><button data-section="hotkeys">Atajos</button></nav>');
+    const search = document.querySelector("input")!;
+    const button = document.querySelector("button")!;
+    expect(settingsKeyAction(key("Escape"), readKeyState(document, button, search))).toBe("close");
+  });
+
+  it("in the search box, Esc leaves the text to the box and closes once it is empty", () => {
+    dom('<input type="search" value="atajo">');
+    const search = document.querySelector("input")!;
+    expect(settingsKeyAction(key("Escape"), readKeyState(document, search, search))).toBeNull();
+    search.value = "";
+    expect(settingsKeyAction(key("Escape"), readKeyState(document, search, search))).toBe("close");
+  });
+
+  it.each([
+    { editor: "a transcript editor", html: '<div class="transcript-editor"><div class="transcript-editor__actions"><button>Copiar</button></div></div>' },
+    { editor: "a dictionary rule editor", html: '<form class="list-row dict-row is-editing"><button>Cancelar</button></form>' },
+  ])("leaves Esc to $editor when the key lands on one of its buttons, and Ctrl+W still closes", ({ html }) => {
+    dom(html);
+    const st = readKeyState(document, document.querySelector("button"), null);
+    expect(st.editing).toBe(true);
+    expect(settingsKeyAction(key("Escape"), st)).toBeNull();
+    expect(settingsKeyAction(key("w", { ctrlKey: true }), st)).toBe("close");
+  });
+
+  it("still closes on Esc from a button outside any open editor", () => {
+    dom('<div class="list-row dict-row"><button>Editar regla</button></div><div class="transcript-editor"></div><button>Atajos</button>');
+    for (const button of document.querySelectorAll("button")) {
+      expect(settingsKeyAction(key("Escape"), readKeyState(document, button, null))).toBe("close");
+    }
+  });
 });

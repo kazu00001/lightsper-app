@@ -6,9 +6,9 @@ export interface KeyState {
   capturing: boolean;
   /** A dialog, menu or list popup is open and owns Esc. */
   overlay: boolean;
-  /** The key landed in a text editor (anything but the sidebar search). */
+  /** The key landed in a text editor or anywhere inside an open inline editor (anything but the sidebar search). */
   editing: boolean;
-  /** Text in the sidebar search; Esc clears it before it closes the window. */
+  /** Text in the sidebar search when the key landed in it; the box clears it on Esc before Esc closes the window. */
   searchText: string;
 }
 
@@ -31,13 +31,19 @@ export function settingsKeyAction(e: KeyLike, st: KeyState): "close" | null {
 
 const OVERLAY = '[role="dialog"], [aria-modal="true"], [role="menu"], [role="listbox"]';
 
+// Inline editors that close themselves on Esc (a transcript, a dictionary rule).
+// Their own handler bubbles after this window listener, so while the key lands
+// anywhere inside one, buttons included, Esc is theirs.
+const INLINE_EDITOR = ".transcript-editor, .dict-row.is-editing";
+
 const isEditable = (el: Element | null) => !!el && (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || el instanceof HTMLInputElement || !!(el as HTMLElement).isContentEditable);
 
 export function readKeyState(root: ParentNode, target: Element | null, search: HTMLInputElement | null): KeyState {
   return {
     capturing: !!root.querySelector(".hotkey__field.is-editing"),
     overlay: !!root.querySelector(OVERLAY),
-    editing: isEditable(target) && target !== search,
-    searchText: search?.value ?? "",
+    editing: !!target && target !== search && (isEditable(target) || !!target.closest(INLINE_EDITOR)),
+    // Only the box clears itself on Esc, so its text holds Esc back only there.
+    searchText: search && target === search ? search.value : "",
   };
 }
