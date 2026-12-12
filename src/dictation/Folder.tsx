@@ -8,9 +8,11 @@
 // at most 20 times per second. "pill" is the minimal model and the fallback.
 // "edge", "glass" and "line" are the light folders: a matte folder with a lit
 // lip, a tinted see-through folder that draws the voice wave on its paper,
-// and a folder drawn only as a line of light.
+// and a folder drawn only as a line of light. "bellows" and "grille" are the
+// studio folders: a filing folder whose pleats open with the voice, and a
+// microphone grille with the light rising behind its holes.
 
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { ControlsPosition, FolderModel, PapersMotion } from "../shared/types";
 import { folderColor } from "./logic";
 import "./folder.css";
@@ -59,6 +61,32 @@ export function Folder({ model, color, scale, motion, state, level = 0, surface 
       </div>
     );
   }
+  if (model === "bellows") {
+    return (
+      <MatteFolder model={model} state={state} surface={surface} style={style} label={label}>
+        <span className="ctf-bellows__pleats" aria-hidden>
+          <i className="ctf-bellows__pleat" />
+          <i className="ctf-bellows__pleat" />
+          <i className="ctf-bellows__pleat" />
+          <i className="ctf-bellows__pleat" />
+        </span>
+        <div className="ctf-bellows__front">
+          <i className="ctf-bellows__slot" />
+        </div>
+      </MatteFolder>
+    );
+  }
+  if (model === "grille") {
+    return (
+      <MatteFolder model={model} state={state} surface={surface} style={style} label={label}>
+        <div className="ctf-grille__front">
+          <i className="ctf-grille__light" />
+          <i className="ctf-grille__sweep" />
+          <i className="ctf-grille__mesh" />
+        </div>
+      </MatteFolder>
+    );
+  }
   if (model === "line") {
     return (
       <div className="ctf ctf--line" data-state={state} data-motion={motion} data-surface={surface} style={style} role="img" aria-label={label}>
@@ -103,6 +131,30 @@ export function Folder({ model, color, scale, motion, state, level = 0, surface 
           {model === "realistic" && <i className="ctf__clasp" />}
           {model === "edge" && <i className="ctf__lip" />}
         </div>
+        <Badge state={state} />
+      </div>
+    </div>
+  );
+}
+
+/** The matte black folder the studio models share: shadow, back and tab,
+ *  a front of their own (children) and the status badge. */
+function MatteFolder({ model, state, surface, style, label, children }: {
+  model: FolderModel;
+  state: FolderVisualState;
+  surface: FolderProps["surface"];
+  style: CSSProperties;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`ctf ctf--${model}`} data-state={state} data-surface={surface} style={style} role="img" aria-label={label}>
+      <i className="ctf__shadow" />
+      <div className="ctf__body">
+        <div className="ctf__back">
+          <i className="ctf__tab" />
+        </div>
+        {children}
         <Badge state={state} />
       </div>
     </div>
