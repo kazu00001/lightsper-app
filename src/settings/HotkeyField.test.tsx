@@ -79,6 +79,54 @@ describe("HotkeyField: a single key", () => {
   });
 });
 
+const release = (code: string, mods: KeyboardEventInit = {}) =>
+  act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keyup", { code, key: code, bubbles: true, cancelable: true, ...mods }));
+  });
+const edit = () => act(async () => host.querySelector<HTMLElement>(".hotkey__field")!.click());
+
+describe("HotkeyField: Ctrl, Alt or Shift alone", () => {
+  it("saves a modifier tapped alone, left and right apart", async () => {
+    await render("Alt+Shift+KeyB");
+    await edit();
+    await press("ControlRight", { ctrlKey: true });
+    expect(api.hotkeys.set).not.toHaveBeenCalled();
+    await release("ControlRight");
+    expect(api.hotkeys.set).toHaveBeenLastCalledWith("replay", "ControlRight");
+    await edit();
+    await press("ShiftLeft", { shiftKey: true });
+    await release("ShiftLeft");
+    expect(api.hotkeys.set).toHaveBeenLastCalledWith("replay", "ShiftLeft");
+  });
+
+  it("does not save a modifier that was part of a combination", async () => {
+    await render("Alt+Shift+KeyB");
+    await edit();
+    await press("ShiftLeft", { shiftKey: true });
+    await press("ControlLeft", { shiftKey: true, ctrlKey: true });
+    await release("ControlLeft", { shiftKey: true });
+    await release("ShiftLeft");
+    expect(api.hotkeys.set).not.toHaveBeenCalled();
+  });
+
+  it("takes AltGr as right Alt alone", async () => {
+    // Windows reports AltGr as left Ctrl, then right Alt.
+    await render("Alt+Shift+KeyB");
+    await edit();
+    await press("ControlLeft", { ctrlKey: true });
+    await press("AltRight", { ctrlKey: true, altKey: true });
+    await release("AltRight", { ctrlKey: true });
+    expect(api.hotkeys.set).toHaveBeenLastCalledWith("replay", "AltRight");
+  });
+
+  it("names the side on the keycap", async () => {
+    const { keyLabel } = await import("../shared/hotkeyFormat");
+    expect(["ControlLeft", "ControlRight", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight"].map(keyLabel)).toEqual([
+      "Ctrl izq.", "Ctrl der.", "Alt izq.", "Alt der.", "Shift izq.", "Shift der.",
+    ]);
+  });
+});
+
 describe("HotkeyField", () => {
   it("clears the hotkey with an empty combination", async () => {
     await render("Alt+Shift+KeyB");

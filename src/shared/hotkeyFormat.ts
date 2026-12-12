@@ -31,6 +31,27 @@ export function accelFromEvent(e: KeyboardEvent): AccelFromEvent {
   return { accel: [...mods, e.code].join("+"), mods };
 }
 
+/** Ctrl, Alt or Shift alone can be a shortcut, left and right apart. */
+const LONE_LABEL: Record<string, string> = {
+  ControlLeft: "Ctrl izq.",
+  ControlRight: "Ctrl der.",
+  AltLeft: "Alt izq.",
+  AltRight: "Alt der.",
+  ShiftLeft: "Shift izq.",
+  ShiftRight: "Shift der.",
+};
+
+/** A modifier going down that may become a shortcut by itself: no other
+ *  modifier is held. AltGr arrives as left Ctrl, then right Alt, so right Alt
+ *  ignores Ctrl. Its release, with nothing pressed in between, saves it. */
+export function loneCandidate(e: KeyboardEvent): string | null {
+  if (!LONE_LABEL[e.code]) return null;
+  const fam = e.code.replace(/(Left|Right)$/, "");
+  const held = { Control: e.ctrlKey, Alt: e.altKey, Shift: e.shiftKey, Meta: e.metaKey };
+  const others = Object.entries(held).some(([k, on]) => on && k !== fam && !(e.code === "AltRight" && k === "Control"));
+  return others ? null : e.code;
+}
+
 let layoutMap: Map<string, string> | null = null;
 
 /** Load the keyboard layout so keys show the user's real labels (ñ, ´, º…). */
@@ -88,6 +109,7 @@ const MOD_LABEL: Record<string, string> = { Ctrl: "Ctrl", Alt: "Alt", Shift: "Sh
 
 export function keyLabel(code: string): string {
   if (MOD_LABEL[code]) return MOD_LABEL[code];
+  if (LONE_LABEL[code]) return LONE_LABEL[code];
   if (NAMED[code]) return NAMED[code];
   if (code.startsWith("Key") && code.length === 4) return code.slice(3);
   if (code.startsWith("Digit")) return code.slice(5);
