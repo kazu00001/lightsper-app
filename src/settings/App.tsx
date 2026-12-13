@@ -67,6 +67,16 @@ function initialSection(): SectionId {
 
 const reducedMotion = () => lessMotion();
 
+/** Focus a page that replaced the one holding focus: its title, or the page
+ *  itself when it shows none. Focus something else already took stays. */
+function focusPage(page: HTMLElement | null | undefined): void {
+  const holder = document.activeElement;
+  if (!page || (holder && holder !== document.body && holder.isConnected)) return;
+  const target = page.querySelector<HTMLElement>("h1") ?? page;
+  if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+  target.focus({ preventScroll: true });
+}
+
 export function SettingsApp() {
   const [settings, update] = useSettings();
   const [section, setSection] = useState<SectionId>(initialSection);
@@ -78,8 +88,12 @@ export function SettingsApp() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   useBackgroundAccess(settings);
+  // The page is keyed by section, so a focused link or control on it leaves
+  // with it: noted before the switch, the new page takes focus over.
+  const focusInPage = useRef(false);
 
   const go = useCallback((id: SectionId) => {
+    focusInPage.current = scrollRef.current?.contains(document.activeElement) ?? false;
     setSection(id);
     try {
       localStorage.setItem(LAST_KEY, id);
@@ -99,6 +113,9 @@ export function SettingsApp() {
   // moved in the list (down the list → the page rises, up → it drops). Not
   // on mount: the window is shown mid-fade, so the page would appear faded.
   // The card and row stagger waits for the first move too (`is-initial`).
+  // Focus that was on the old page goes to the new page's title: left on
+  // <body>, the next Tab restarts at the titlebar and a screen reader hears
+  // nothing. Focus in the sidebar (search, an item) stays there.
   const prevSection = useRef(section);
   const [moved, setMoved] = useState(false);
   useLayoutEffect(() => {
@@ -107,6 +124,8 @@ export function SettingsApp() {
     const dir = Math.sign(order(section) - order(prevSection.current));
     prevSection.current = section;
     if (dir !== 0) setMoved(true);
+    if (dir !== 0 && focusInPage.current) focusPage(scrollRef.current?.firstElementChild as HTMLElement | null | undefined);
+    focusInPage.current = false;
     if (dir !== 0 && !reducedMotion()) {
       scrollRef.current?.firstElementChild?.animate([{ opacity: 0, transform: `translateY(${dir > 0 ? 6 : -6}px)` }, { opacity: 1, transform: "none" }], {
         duration: 200,
