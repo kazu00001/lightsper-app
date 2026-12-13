@@ -25,9 +25,12 @@ export function WhatsNewList() {
   const [open, setOpen] = useState<string | null>(null);
   const [older, setOlder] = useState(false);
   const hidden = RELEASES.length - RECENT;
+  // Field's label is not tied to its control, so every "Ver" names its card
+  // itself, starting with the visible word, or a screen reader hears "Ver"
+  // once per row.
   const row = (r: (typeof RELEASES)[number]) => (
     <Field key={r.version} label={`Versión ${r.version}`} hint={formatReleaseDate(r.date)}>
-      <Button size="s" onClick={() => setOpen(r.version)}>
+      <Button size="s" aria-label={`Ver novedades de la versión ${r.version}`} onClick={() => setOpen(r.version)}>
         Ver
       </Button>
     </Field>
@@ -54,7 +57,7 @@ export function WhatsNewList() {
         </div>
       )}
       <Field label="Bienvenida" hint="La presentación de Lightsper: lo que hace, sección por sección.">
-        <Button size="s" onClick={() => setOpen("welcome")}>
+        <Button size="s" aria-label="Ver la bienvenida" onClick={() => setOpen("welcome")}>
           Ver
         </Button>
       </Field>
