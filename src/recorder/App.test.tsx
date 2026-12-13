@@ -1,5 +1,5 @@
-// Recorder window: the live timer, the file tab copy, retries, and tabs that
-// keep their work while another one shows.
+// Recorder window: the live timer and its tags, the file tab copy, retries, and
+// tabs that keep their work while another one shows.
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -133,6 +133,25 @@ describe("Recorder live timer", () => {
     expect(clock.textContent).toBe("0:05");
     expect(clock.querySelectorAll(".ct-dg")).toHaveLength(3);
     expect(time.querySelectorAll(":scope > .ct-dg")).toHaveLength(0);
+  });
+});
+
+describe("Recorder live tags", () => {
+  const tags = () => [...host.querySelectorAll<HTMLElement>(".rec-live__time .rec-tag")];
+  /** The tags a screen reader reads out: the ones not hidden from it. */
+  const heardTags = () => tags().filter((t) => !t.closest('[aria-hidden="true"]')).map((t) => t.textContent);
+
+  it("reads out the pause and mute tags only while each one is on", async () => {
+    status.state = state({ phase: "recording", elapsedMs: 5_000, sessionId: "s" });
+    await render();
+    expect(tags()).toHaveLength(2);
+    expect(heardTags()).toEqual([]);
+    await emitState(state({ phase: "recording", elapsedMs: 5_000, muted: true, sessionId: "s" }));
+    expect(heardTags()).toEqual(["Silenciado"]);
+    await emitState(state({ phase: "paused", elapsedMs: 5_000, muted: true, sessionId: "s" }));
+    expect(heardTags()).toEqual(["En pausa", "Silenciado"]);
+    await emitState(state({ phase: "paused", elapsedMs: 5_000, sessionId: "s" }));
+    expect(heardTags()).toEqual(["En pausa"]);
   });
 });
 
