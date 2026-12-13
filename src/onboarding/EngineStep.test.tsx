@@ -1,11 +1,14 @@
-// The local-model key shows it is busy from the click until the download
-// reports in, and a second click does not start a second install.
+// The engine cards work as one radio group from the keyboard. The local-model
+// key shows it is busy from the click until the download reports in, and a
+// second click does not start a second install.
 
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { LocalModelStatus } from "../shared/types";
+import type { LocalModelStatus, Settings } from "../shared/types";
 import { STRINGS } from "./i18n";
+
+type Engine = Settings["transcription"]["engine"];
 
 const status: LocalModelStatus = { model: "lightsper", version: "v1", installed: false, legacy: false, installing: false, progress: null, sizeBytes: 0, error: null };
 
@@ -34,6 +37,39 @@ async function render() {
   await act(async () => root.render(<LocalSetup t={STRINGS.es} model="lightsper" onReady={() => {}} />));
 }
 
+const card = (name: string) => Array.from(host.querySelectorAll<HTMLButtonElement>('[role="radio"]')).find((b) => b.textContent?.includes(name))!;
+const groqCard = () => card(STRINGS.es.engineGroq);
+const localCard = () => card(STRINGS.es.engineLocal);
+
+/** The engine cards under a guide that keeps the choice, as the first-run guide does. */
+async function renderChoice(start: Engine) {
+  const { EngineChoice } = await import("./EngineStep");
+  const chosen = vi.fn();
+  function Guide() {
+    const [engine, setEngine] = useState(start);
+    return (
+      <EngineChoice
+        t={STRINGS.es}
+        engine={engine}
+        onEngine={(e) => {
+          chosen(e);
+          setEngine(e);
+        }}
+      />
+    );
+  }
+  await act(async () => root.render(<Guide />));
+  return chosen;
+}
+
+async function press(el: Element | null, key: string) {
+  const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+  await act(async () => {
+    el?.dispatchEvent(ev);
+  });
+  return ev;
+}
+
 beforeEach(() => {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   api.dictation.localModelStatus.mockReset().mockResolvedValue(status);
@@ -47,6 +83,57 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+});
+
+describe("EngineChoice keyboard", () => {
+  it("is one Tab stop, on the chosen card", async () => {
+    await renderChoice("groq");
+    expect(groqCard().tabIndex).toBe(0);
+    expect(localCard().tabIndex).toBe(-1);
+  });
+
+  it("moves the choice and the focus with the arrows, wrapping at both ends", async () => {
+    const chosen = await renderChoice("groq");
+    groqCard().focus();
+    const steps: [string, Engine][] = [
+      ["ArrowRight", "local"],
+      ["ArrowRight", "groq"], // from the last card back to the first
+      ["ArrowLeft", "local"], // from the first card round to the last
+      ["ArrowUp", "groq"],
+      ["ArrowDown", "local"],
+    ];
+    for (const [key, next] of steps) {
+      const ev = await press(document.activeElement, key);
+      expect(chosen).toHaveBeenLastCalledWith(next);
+      expect(ev.defaultPrevented).toBe(true);
+      const [on, off] = next === "groq" ? [groqCard(), localCard()] : [localCard(), groqCard()];
+      expect(document.activeElement).toBe(on);
+      expect(on.getAttribute("aria-checked")).toBe("true");
+      expect(on.tabIndex).toBe(0);
+      expect(off.getAttribute("aria-checked")).toBe("false");
+      expect(off.tabIndex).toBe(-1);
+    }
+    expect(chosen).toHaveBeenCalledTimes(steps.length);
+  });
+
+  it("leaves Enter and Esc to the guide", async () => {
+    const chosen = await renderChoice("groq");
+    const guide: string[] = [];
+    const listen = (e: KeyboardEvent) => {
+      if (!e.defaultPrevented) guide.push(e.key);
+    };
+    window.addEventListener("keydown", listen);
+    try {
+      groqCard().focus();
+      await press(groqCard(), "Enter");
+      await press(groqCard(), "Escape");
+    } finally {
+      window.removeEventListener("keydown", listen);
+    }
+    expect(guide).toEqual(["Enter", "Escape"]);
+    expect(chosen).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(groqCard());
+  });
 });
 
 describe("LocalSetup model", () => {
