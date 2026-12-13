@@ -22,7 +22,7 @@ function errorText(e: unknown): string {
   return e instanceof Error && e.message ? e.message : "Algo salió mal. Probá de nuevo.";
 }
 
-function Item({ item, onError }: { item: ShelfItem; onError: (m: string) => void }) {
+function Item({ item, onError, onOwnDrag }: { item: ShelfItem; onError: (m: string) => void; onOwnDrag: (dragging: boolean) => void }) {
   const down = useRef<{ x: number; y: number } | null>(null);
   // Removing plays a short leave, then removes the item; a failed remove
   // brings it back.
@@ -39,7 +39,17 @@ function Item({ item, onError }: { item: ShelfItem; onError: (m: string) => void
     if (isText || !down.current || e.buttons !== 1) return;
     if (Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) > 6) {
       down.current = null;
-      clipboard.shelfDrag(item.id).catch((err) => onError(errorText(err)));
+      // The OS drag starts over the shelf itself: mark it as its own first.
+      onOwnDrag(true);
+      clipboard.shelfDrag(item.id).then(
+        (started) => {
+          if (!started) onOwnDrag(false);
+        },
+        (err) => {
+          onOwnDrag(false);
+          onError(errorText(err));
+        },
+      );
     }
   };
   const onDragStart = (e: DragEvent) => {
@@ -49,6 +59,7 @@ function Item({ item, onError }: { item: ShelfItem; onError: (m: string) => void
     }
     e.dataTransfer.effectAllowed = "copy";
     e.dataTransfer.setData("text/plain", item.text ?? "");
+    onOwnDrag(true);
   };
 
   return (
@@ -57,6 +68,7 @@ function Item({ item, onError }: { item: ShelfItem; onError: (m: string) => void
       className={`sh-item sh-item--${item.kind}${leaving ? " is-leaving" : ""}`}
       draggable={isText}
       onDragStart={onDragStart}
+      onDragEnd={() => onOwnDrag(false)}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       title={isText ? (item.text ?? "").slice(0, 1200) : (item.path ?? item.name)}
@@ -120,6 +132,12 @@ export function Shelf() {
   const errTimer = useRef(0);
   const listRef = useRef<HTMLUListElement>(null);
   const tops = useRef<Map<string, number>>(new Map());
+  // Set while one of the shelf's own items is dragged out. That drag starts
+  // over the shelf, which must not offer to keep what it already holds.
+  const ownDrag = useRef(false);
+  const setOwnDrag = useCallback((dragging: boolean) => {
+    ownDrag.current = dragging;
+  }, []);
 
   // Items that moved (one left, or new ones arrived on top) slide from
   // their old place. Runs before paint, so nothing jumps first.
@@ -159,20 +177,30 @@ export function Shelf() {
     return on(EV_SHELF_CHANGED, reload);
   }, [reload]);
 
-  // Any drag is welcome: the window has no Tauri drop handler (it refused
-  // everything but files with paths), so the page takes the drop itself.
-  // Files go to the app with their paths; links and text are kept as text.
+  // Any drag but the shelf's own is welcome: the window has no Tauri drop
+  // handler (it refused everything but files with paths), so the page takes
+  // the drop itself. Files go to the app with their paths; links and text
+  // are kept as text.
   const onDragOver = (e: DragEvent) => {
+    if (ownDrag.current) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
     setOver(true);
   };
   const onDragLeave = (e: DragEvent) => {
-    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    // Out of the window. An OS drag of the shelf's own file tells the page
+    // nothing more, so as far as the shelf can tell that drag ends here.
+    ownDrag.current = false;
+    setOver(false);
   };
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setOver(false);
+    const own = ownDrag.current;
+    ownDrag.current = false;
+    // Its own item is already here; keeping it again only moves it to the top.
+    if (own) return;
     const dt = e.dataTransfer;
     const plan = dt ? dropPlan(dt) : null;
     if (!plan) return;
@@ -231,7 +259,7 @@ export function Shelf() {
       ) : (
         <ul className="sh-list" ref={listRef}>
           {items?.map((it) => (
-            <Item key={it.id} item={it} onError={flashError} />
+            <Item key={it.id} item={it} onError={flashError} onOwnDrag={setOwnDrag} />
           ))}
         </ul>
       )}

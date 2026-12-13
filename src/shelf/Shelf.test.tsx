@@ -1,4 +1,4 @@
-// The shelf window: item tiles and the footer error.
+// The shelf window: item tiles, the footer error and drags in and out.
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -18,7 +18,16 @@ vi.mock("../shared/rpc", () => ({
   ctUrl: (path: string) => `ct://localhost/${path}`,
 }));
 
-const state = vi.hoisted(() => ({ items: [] as unknown[], listError: null as Error | null, removed: [] as string[], removeError: null as Error | null, added: [] as string[] }));
+const state = vi.hoisted(() => ({
+  items: [] as unknown[],
+  listError: null as Error | null,
+  removed: [] as string[],
+  removeError: null as Error | null,
+  added: [] as string[],
+  dragged: [] as string[],
+  dragError: null as Error | null,
+  dragStarted: true,
+}));
 
 vi.mock("../shared/api", () => ({
   app: { hideWindow: () => Promise.resolve(true) },
@@ -31,6 +40,10 @@ vi.mock("../shared/api", () => ({
     shelfRemove: (id: string) => {
       state.removed.push(id);
       return state.removeError ? Promise.reject(state.removeError) : Promise.resolve(true);
+    },
+    shelfDrag: (id: string) => {
+      state.dragged.push(id);
+      return state.dragError ? Promise.reject(state.dragError) : Promise.resolve(state.dragStarted);
     },
   },
 }));
@@ -56,6 +69,9 @@ beforeEach(() => {
   state.removed = [];
   state.removeError = null;
   state.added = [];
+  state.dragged = [];
+  state.dragError = null;
+  state.dragStarted = true;
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
 
@@ -172,5 +188,98 @@ describe("Shelf drops from anywhere", () => {
     expect(ev.defaultPrevented).toBe(true);
     expect(ev.dataTransfer.dropEffect).toBe("copy");
     expect(host.querySelector(".sh")!.classList.contains("is-over")).toBe(true);
+  });
+});
+
+describe("Shelf drags of its own items", () => {
+  /** A drag event at `el`. `to` is where a leaving drag goes (null: out of the window). */
+  function drag(el: Element, type: string, opts: { to?: Element | null; text?: string } = {}) {
+    const ev = new MouseEvent(type, { bubbles: true, cancelable: true, relatedTarget: opts.to ?? null }) as MouseEvent & { dataTransfer: unknown };
+    const text = opts.text ?? "";
+    ev.dataTransfer = {
+      dropEffect: "none",
+      effectAllowed: "uninitialized",
+      files: [],
+      types: text ? ["text/plain"] : [],
+      setData: () => {},
+      getData: (t: string) => (t === "text/plain" ? text : ""),
+    };
+    act(() => void el.dispatchEvent(ev));
+    return ev;
+  }
+  const shelf = () => host.querySelector<HTMLElement>(".sh")!;
+  const lit = () => shelf().classList.contains("is-over");
+  /** Press on `el` and move past the drag threshold: the app starts an OS drag. */
+  async function pullOut(el: Element) {
+    await act(async () => {
+      el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 10, button: 0, buttons: 1, pointerId: 1 }));
+      el.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 30, clientY: 10, button: -1, buttons: 1, pointerId: 1 }));
+    });
+  }
+  const note = () => item({ id: "t1", kind: "text", text: "una nota", path: null, name: "una nota" });
+
+  it("is no drop target for its own text while it is dragged out", async () => {
+    state.items = [note()];
+    await mount();
+    const li = host.querySelector(".sh-item")!;
+    drag(li, "dragstart");
+    expect(drag(li, "dragenter").defaultPrevented).toBe(false);
+    expect(drag(li, "dragover").defaultPrevented).toBe(false);
+    expect(lit()).toBe(false);
+    // Once that drag ends, drags from other apps are welcome again.
+    drag(li, "dragend");
+    expect(drag(shelf(), "dragover").defaultPrevented).toBe(true);
+    expect(lit()).toBe(true);
+  });
+
+  it("is no drop target for its own file while the app drags it out", async () => {
+    state.items = [item({ id: "f1" })];
+    await mount();
+    const li = host.querySelector(".sh-item")!;
+    const foot = host.querySelector(".sh-foot")!;
+    await pullOut(li);
+    expect(state.dragged).toEqual(["f1"]);
+    // The OS drag crosses the shelf on its way out, from one part to another.
+    expect(drag(li, "dragenter").defaultPrevented).toBe(false);
+    drag(li, "dragleave", { to: foot });
+    expect(drag(foot, "dragenter").defaultPrevented).toBe(false);
+    expect(drag(foot, "dragover").defaultPrevented).toBe(false);
+    expect(lit()).toBe(false);
+    // Once it leaves the window, the next drag is someone else's.
+    drag(shelf(), "dragleave", { to: null });
+    expect(drag(shelf(), "dragover").defaultPrevented).toBe(true);
+    expect(lit()).toBe(true);
+  });
+
+  it("takes drags again when its own drag fails to start", async () => {
+    const msg = "El archivo ya no existe. Quitalo del estante.";
+    state.items = [item({ id: "f1" })];
+    state.dragError = new Error(msg);
+    await mount();
+    await pullOut(host.querySelector(".sh-item")!);
+    expect(host.querySelector(".sh-error")!.textContent).toBe(msg);
+    expect(drag(shelf(), "dragover").defaultPrevented).toBe(true);
+    expect(lit()).toBe(true);
+  });
+
+  it("takes drags again when the app starts no drag", async () => {
+    state.items = [item({ id: "f1" })];
+    state.dragStarted = false;
+    await mount();
+    await pullOut(host.querySelector(".sh-item")!);
+    expect(state.dragged).toEqual(["f1"]);
+    expect(drag(shelf(), "dragover").defaultPrevented).toBe(true);
+    expect(lit()).toBe(true);
+  });
+
+  it("does not keep its own text again when it lands on the shelf", async () => {
+    state.items = [note()];
+    await mount();
+    drag(host.querySelector(".sh-item")!, "dragstart");
+    drag(shelf(), "drop", { text: "una nota" });
+    expect(state.added).toEqual([]);
+    // That drop ended the drag: a drop from another app is kept.
+    drag(shelf(), "drop", { text: "otra nota" });
+    expect(state.added).toEqual(["otra nota"]);
   });
 });
