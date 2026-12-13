@@ -27,7 +27,6 @@ export function Timer({ phase, face, elapsedMs, muted, onDiscard }: Props) {
   const reserve = phase !== "done" && phase !== "error";
   const clock = (ms: number, paused: boolean, isMuted: boolean) => (
     <>
-      <i className="dw-timer__dot" />
       <span className="dw-timer__time">{formatDuration(ms)}</span>
       <span className="dw-timer__tag" data-on={paused}>
         En pausa
