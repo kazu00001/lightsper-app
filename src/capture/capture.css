@@ -1,6 +1,6 @@
 /* Capture overlay, Estudio look. The scrims and the selection chrome stay
-   neutral on purpose (they sit on top of any screenshot; the scrim only
-   carries a faint tint), and --cap-sel is the user's selection color
+   neutral on purpose (they sit on top of any screenshot; the scrims are
+   the neutral --bg black), and --cap-sel is the user's selection color
    from settings. Toolbars, hints and cards are matte black console panels with
    keys. Latency: no backdrop-filter, no filters, no blurs on full-screen
    layers; only transform/opacity animate and nothing runs while idle.
@@ -9,9 +9,9 @@
    individual `translate`/`scale` properties so the two never fight. */
 
 .cap-root {
-  --cap-scrim: rgba(16, 10, 6, 0.44);
-  --cap-scrim-strong: rgba(16, 10, 6, 0.68);
-  --cap-scrim-light: rgba(16, 10, 6, 0.36);
+  --cap-scrim: rgba(12, 12, 14, 0.44);
+  --cap-scrim-strong: rgba(12, 12, 14, 0.68);
+  --cap-scrim-light: rgba(12, 12, 14, 0.36);
   --cap-ink: rgba(0, 0, 0, 0.45);
   position: fixed;
   inset: 0;
