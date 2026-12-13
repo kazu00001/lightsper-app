@@ -109,6 +109,8 @@ static SHARED: Lazy<Arc<Shared>> = Lazy::new(|| {
 static KEEP_READY: AtomicBool = AtomicBool::new(false);
 /// A ready check is already queued: `keep_alive` adds no more behind it.
 static WARM_PENDING: AtomicBool = AtomicBool::new(false);
+/// Set from `begin` to `end`, paused or not (`capturing` drops on pause).
+static IN_SESSION: AtomicBool = AtomicBool::new(false);
 /// The chosen mic that is missing while the default one is in use.
 static FALLBACK: Mutex<Option<String>> = Mutex::new(None);
 static FALLBACK_NOTIFIED: Mutex<Option<String>> = Mutex::new(None);
@@ -412,6 +414,26 @@ fn open_for(device: &Option<String>, cache: &mut Option<(String, cpal::Device)>)
     Ok(Open { _stream: stream, key: device.clone(), name: d.name().unwrap_or_default(), fallback, opened_at: Instant::now(), rate })
 }
 
+/// What can close or replace the open stream outside `Open`.
+#[derive(Clone, Copy, Debug)]
+enum StreamEvent {
+    Warm,
+    Release,
+    Reset,
+}
+
+/// Whether `event` may close or replace the open stream.
+/// A running session (paused included) keeps the stream it opened: its
+/// resampler was built for that device's rate, so a swap would garble the rest
+/// of the recording, and a close would lose it.
+fn may_drop_stream(event: StreamEvent, keep_ready: bool, in_session: bool) -> bool {
+    match event {
+        StreamEvent::Warm => keep_ready && !in_session,
+        StreamEvent::Release => !keep_ready && !in_session,
+        StreamEvent::Reset => !in_session,
+    }
+}
+
 fn audio_thread(rx: mpsc::Receiver<Msg>) {
     let mut stream: Option<Open> = None;
     let mut cache: Option<(String, cpal::Device)> = None;
@@ -434,7 +456,7 @@ fn audio_thread(rx: mpsc::Receiver<Msg>) {
                     log::info!("mic prewarm in {} ms", t0.elapsed().as_millis());
                 }
                 Msg::Warm(device) => {
-                    if !KEEP_READY.load(Ordering::Relaxed) || backoff.blocked(Instant::now()) {
+                    if !may_drop_stream(StreamEvent::Warm, KEEP_READY.load(Ordering::Relaxed), IN_SESSION.load(Ordering::Acquire)) || backoff.blocked(Instant::now()) {
                         continue;
                     }
                     if stream.as_ref().is_some_and(|o| reusable(o, &device, true)) {
@@ -477,12 +499,16 @@ fn audio_thread(rx: mpsc::Receiver<Msg>) {
                 Msg::Release => {
                     // A new session may already be capturing (its Open is queued
                     // right behind this Release): close only when idle.
-                    if !KEEP_READY.load(Ordering::Relaxed) && !SHARED.capturing.load(Ordering::Acquire) {
+                    if may_drop_stream(StreamEvent::Release, KEEP_READY.load(Ordering::Relaxed), IN_SESSION.load(Ordering::Acquire)) {
                         stream = None;
                     }
                 }
                 Msg::Reset => {
-                    stream = None;
+                    // A session keeps its stream; the next Open sees the new
+                    // mic through `reusable` and reopens.
+                    if may_drop_stream(StreamEvent::Reset, KEEP_READY.load(Ordering::Relaxed), IN_SESSION.load(Ordering::Acquire)) {
+                        stream = None;
+                    }
                     cache = None;
                     backoff.clear();
                     *FALLBACK.lock() = None;
@@ -511,7 +537,7 @@ pub fn set_keep_ready(on: bool, device: Option<String>) {
         send(Msg::Warm(device));
     } else if was {
         // Close the idle stream; a running session keeps its own until it ends.
-        if !SHARED.capturing.load(Ordering::Acquire) {
+        if !IN_SESSION.load(Ordering::Acquire) {
             send(Msg::Release);
         }
     }
@@ -520,7 +546,7 @@ pub fn set_keep_ready(on: bool, device: Option<String>) {
 /// Re-open the ready stream if it died (device change, sleep). Cheap when it
 /// is healthy; called periodically.
 pub fn keep_alive(device: Option<String>) {
-    if KEEP_READY.load(Ordering::Relaxed) && !SHARED.capturing.load(Ordering::Acquire) && !WARM_PENDING.swap(true, Ordering::AcqRel) {
+    if KEEP_READY.load(Ordering::Relaxed) && !IN_SESSION.load(Ordering::Acquire) && !WARM_PENDING.swap(true, Ordering::AcqRel) {
         send(Msg::Warm(device));
     }
 }
@@ -554,6 +580,7 @@ pub fn begin(device: Option<String>) -> mpsc::Receiver<Result<u32, String>> {
             log::info!("mic: started with {} ms of pre-roll", pre.len() as u64 * 1000 / sh.rate.load(Ordering::Relaxed).max(1) as u64);
         }
         audio.buf = pre;
+        IN_SESSION.store(true, Ordering::Release);
         sh.capturing.store(true, Ordering::Release);
     }
     let (tx, rx) = mpsc::channel();
@@ -572,6 +599,7 @@ pub fn set_muted(m: bool) {
 /// Stop capturing; the stream closes unless the microphone is kept ready.
 pub fn end() {
     SHARED.capturing.store(false, Ordering::Release);
+    IN_SESSION.store(false, Ordering::Release);
     send(Msg::Release);
 }
 
@@ -749,5 +777,34 @@ mod tests {
         b.clear();
         assert!(!b.blocked(t0));
         assert!(b.failed("x", t0), "after a reset the failure is news again");
+    }
+}
+
+#[cfg(test)]
+mod session_stream_tests {
+    use super::*;
+
+    /// A running session keeps the device it started with, paused included:
+    /// a mic change, "siempre listo" or the 3 s keep-alive never swap or close
+    /// its stream. The new mic takes effect from the next session.
+    #[test]
+    fn a_session_keeps_its_stream() {
+        for keep_ready in [false, true] {
+            for event in [StreamEvent::Warm, StreamEvent::Release, StreamEvent::Reset] {
+                assert!(!may_drop_stream(event, keep_ready, true), "{event:?} with keep_ready={keep_ready} dropped a session's stream");
+            }
+        }
+    }
+
+    /// Outside a session nothing changes: a mic change resets the stream,
+    /// "siempre listo" reopens it, and turning it off closes it.
+    #[test]
+    fn idle_streams_follow_the_settings() {
+        assert!(may_drop_stream(StreamEvent::Reset, true, false));
+        assert!(may_drop_stream(StreamEvent::Reset, false, false));
+        assert!(may_drop_stream(StreamEvent::Warm, true, false));
+        assert!(!may_drop_stream(StreamEvent::Warm, false, false));
+        assert!(may_drop_stream(StreamEvent::Release, false, false));
+        assert!(!may_drop_stream(StreamEvent::Release, true, false));
     }
 }
