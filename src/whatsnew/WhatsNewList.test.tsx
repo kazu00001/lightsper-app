@@ -50,6 +50,15 @@ describe("WhatsNewList", () => {
     expect(dialog()?.getAttribute("aria-label")).toBe("Bienvenida a Lightsper");
   });
 
+  it("names each Ver after the card it opens, starting with its visible text", () => {
+    click(button(`Ver ${RELEASES.length - 3} versiones anteriores`)!);
+    const ver = [...host.querySelectorAll("button")].filter((b) => b.textContent === "Ver");
+    expect(ver.map((b) => b.getAttribute("aria-label"))).toEqual([
+      ...RELEASES.map((r) => `Ver novedades de la versión ${r.version}`),
+      "Ver la bienvenida",
+    ]);
+  });
+
   it("gives focus back to the Ver that opened the card", () => {
     const ver = [...host.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent === "Ver");
     act(() => ver[0].focus());
