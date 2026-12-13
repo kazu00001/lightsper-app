@@ -8,12 +8,16 @@ import type { RecState } from "./recApi";
 
 const listeners = new Map<string, (p: unknown) => void>();
 const calls: string[] = [];
+/** Methods whose replies wait for `answer`; `state` always waits. */
+const held = new Set<string>();
+const waiting = new Map<string, ((value: unknown) => void)[]>();
 
 vi.mock("../shared/rpc", () => ({
   RpcError: class extends Error {},
   call: vi.fn((module: string, method: string, args?: { phase?: string }) => {
     calls.push(`${module}.${method}${args?.phase ? `:${args.phase}` : ""}`);
-    return method === "state" ? new Promise(() => {}) : Promise.resolve(true);
+    if (method !== "state" && !held.has(method)) return Promise.resolve(true);
+    return new Promise((resolve) => waiting.set(method, [...(waiting.get(method) ?? []), resolve]));
   }),
   on: (event: string, cb: (p: unknown) => void) => {
     listeners.set(event, cb);
@@ -28,6 +32,8 @@ let host: HTMLDivElement;
 beforeEach(async () => {
   calls.length = 0;
   listeners.clear();
+  held.clear();
+  waiting.clear();
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.ResizeObserver = class {
     observe() {}
@@ -45,19 +51,51 @@ afterEach(() => {
   host.remove();
 });
 
-const push = (s: Partial<RecState>) =>
-  act(() =>
-    listeners.get("recording:state")!({
-      phase: "recording",
-      elapsedMs: 65_000,
-      drawMode: false,
-      rect: null,
-      monitorId: null,
-      escArmed: false,
-      ticking: true,
-      ...s,
-    }),
-  );
+/** A whole state as Rust sends it: recording, 1:05 in, the clock running. */
+const rec = (s: Partial<RecState> = {}): RecState => ({
+  phase: "recording",
+  elapsedMs: 65_000,
+  drawMode: false,
+  rect: null,
+  monitorId: null,
+  escArmed: false,
+  ticking: true,
+  ...s,
+});
+
+const push = (s: Partial<RecState>) => act(() => listeners.get("recording:state")!(rec(s)));
+
+/** Rust answers, late, every `method` call still waiting. */
+const answer = (method: string, value: unknown) =>
+  act(async () => {
+    const replies = waiting.get(method) ?? [];
+    waiting.delete(method);
+    replies.forEach((reply) => reply(value));
+  });
+
+// The page loads while the recording starts, so Rust may switch phase (and
+// say so once) before it answers the page's first read.
+describe("RecBar first state read", () => {
+  const shownLamp = () => host.querySelector(".rb__lamp.is-shown")!.textContent;
+  const pauseKey = () => host.querySelector<HTMLButtonElement>(".rb__seg--pause")!;
+
+  it("shows the state it reads as the page loads", async () => {
+    await answer("state", rec({ phase: "paused", elapsedMs: 5_000, ticking: false }));
+    expect(shownLamp()).toBe("En pausa");
+    expect(host.querySelector(".rb__clock")!.textContent).toBe("0:05");
+    expect(pauseKey().getAttribute("aria-label")).toBe("Reanudar");
+    expect(pauseKey().disabled).toBe(false);
+  });
+
+  it("keeps a state event that lands before the reply to that read", async () => {
+    push({});
+    await answer("state", rec({ phase: "starting", elapsedMs: 0, ticking: false }));
+    expect(shownLamp()).toBe("Grabando");
+    expect(host.querySelector(".rb__clock")!.textContent).toBe("1:05");
+    expect(pauseKey().getAttribute("aria-label")).toBe("Pausar");
+    expect(pauseKey().disabled).toBe(false);
+  });
+});
 
 describe("RecBar clock", () => {
   it("shows every digit in a fixed-width cell", () => {
@@ -167,9 +205,64 @@ describe("RecBar look", () => {
   });
 });
 
+// The drawing tools share their names with the capture editor's.
+describe("RecBar drawing tools", () => {
+  it("names the shapes as the capture editor does", () => {
+    push({ drawMode: true });
+    const group = host.querySelector('[role="radiogroup"][aria-label="Herramienta de dibujo"]')!;
+    const tools = [...group.querySelectorAll('[role="radio"]')];
+    const names = ["Lápiz", "Resaltador", "Flecha", "Rectángulo", "Elipse"];
+    expect(tools.map((t) => t.getAttribute("aria-label"))).toEqual(names);
+    expect(tools.map((t) => t.getAttribute("title"))).toEqual(names);
+  });
+});
+
 // The voice meter draws only while there is a voice to draw: paused or idle,
 // it settles and then asks for no more frames.
 describe("RecBar voice meter", () => {
+  /** Frames are drawn by hand: `run(n)` draws n frames, 16 ms apart. */
+  const spyFrames = () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => frames.push(cb));
+    vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation(() => {});
+    let now = 1_000;
+    const run = (count: number) => {
+      for (let i = 0; i < count; i++) frames.shift()?.((now += 16));
+    };
+    return { frames, run };
+  };
+  const firstBar = () => host.querySelector<HTMLElement>(".rb__meter i")!;
+
+  it("lifts the bars with the voice while recording", async () => {
+    const { run } = spyFrames();
+    held.add("micLevel");
+    try {
+      push({});
+      await answer("micLevel", 0.9);
+      run(30);
+      // At rest a bar stands at 0.12 of its height.
+      expect(Number(/^scaleY\((.*)\)$/.exec(firstBar().style.transform)?.[1])).toBeGreaterThan(0.12);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("rests when paused even if a level read lands after the pause", async () => {
+    const { frames, run } = spyFrames();
+    held.add("micLevel");
+    try {
+      push({});
+      run(10); // a moment of recording, so the loop is mid-flight at the pause
+      push({ phase: "paused" });
+      await answer("micLevel", 0.9); // the read sent while recording
+      run(600);
+      expect(frames).toHaveLength(0);
+      expect(firstBar().style.transform).toBe("scaleY(0.120)");
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it("animates while recording, rests when paused, and wakes up again", () => {
     const frames: FrameRequestCallback[] = [];
     vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => frames.push(cb));

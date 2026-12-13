@@ -34,8 +34,8 @@ const TOOLBOX: { tool: Tool; label: string; Icon: () => ReactElement }[] = [
   { tool: "pen", label: "Lápiz", Icon: IconPen },
   { tool: "highlighter", label: "Resaltador", Icon: IconHighlighter },
   { tool: "arrow", label: "Flecha", Icon: IconArrow },
-  { tool: "rect", label: "Recuadro", Icon: IconRect },
-  { tool: "ellipse", label: "Círculo", Icon: IconEllipse },
+  { tool: "rect", label: "Rectángulo", Icon: IconRect },
+  { tool: "ellipse", label: "Elipse", Icon: IconEllipse },
 ];
 
 /** Pen colors come from theme tokens (resolved to real colors for the canvas). */
@@ -97,19 +97,29 @@ export function RecBar() {
   const reportRef = useRef<() => void>(() => {});
 
   useEffect(() => {
-    void recording
-      .state()
-      .then((x) => {
-        setS(x as RecState);
-        setRecvAt(performance.now());
-      })
-      .catch(() => {});
-    return on<RecState>(EVENT_STATE, (x) => {
+    // Listen, then ask. The page loads while the recording starts, so a state
+    // event can land before the reply; the event is newer, so the reply is
+    // dropped (and so is one that lands after this effect is gone).
+    let stale = false;
+    const off = on<RecState>(EVENT_STATE, (x) => {
+      stale = true;
       setS(x);
       setRecvAt(performance.now());
       setNow(performance.now());
       if (x.phase === "idle" || x.phase === "finishing") setConfirmCancel(false);
     });
+    void recording
+      .state()
+      .then((x) => {
+        if (stale) return;
+        setS(x as RecState);
+        setRecvAt(performance.now());
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+      off();
+    };
   }, []);
 
   // The clock text updates 4×/s only while the clock runs.
@@ -434,14 +444,19 @@ function Meter({ active: running }: { active: boolean }) {
       target.current = 0;
       return;
     }
+    // A read still in flight when the poll ends must not lift the resting bars.
+    let alive = true;
     const poll = () =>
       void recInternal
         .micLevel()
-        .then((v) => (target.current = typeof v === "number" ? v : 0))
+        .then((v) => {
+          if (alive) target.current = typeof v === "number" ? v : 0;
+        })
         .catch(() => {});
     poll();
     const id = window.setInterval(poll, 80);
     return () => {
+      alive = false;
       window.clearInterval(id);
       target.current = 0;
     };
