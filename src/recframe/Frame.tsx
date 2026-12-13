@@ -39,6 +39,10 @@ export function Frame() {
       .then((i) => i && setInfo(i))
       .catch(() => {});
     const offFrame = on<FrameInfo | null>(EVENT_FRAME, (i) => {
+      // Hiding the frame (the recording ended) unmounts a held grip, so its
+      // pointerup never comes. Drop the drag, or the reused page shows the next
+      // recording at the dragged area. Rust clears its dragging flag on hide.
+      if (!i?.visible) drag.current = null;
       setInfo(i);
       if (!drag.current) setLocal(null);
     });

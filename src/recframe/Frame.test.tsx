@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameInfo } from "../recbar/recApi";
+import { call } from "../shared/rpc";
 
 const listeners = new Map<string, (p: unknown) => void>();
 const INFO: FrameInfo = {
@@ -68,6 +69,38 @@ describe("Frame drawing layer", () => {
     pointer(grip, "pointerup", 50);
     frame({ rect: { ...INFO.rect, w: 450 } });
     expect([canvas().width, canvas().height]).toEqual([450, 300]);
+  });
+});
+
+describe("Frame drag cut short by the recording's end", () => {
+  // Stopping the recording mid-drag hides the frame, which unmounts the held
+  // grip, so its pointerup never arrives. The hidden page is reused for the
+  // next recording, which must show its real area, not the dragged one.
+  const box = (el: HTMLElement) => [el.style.left, el.style.top, el.style.width, el.style.height];
+  const REAL = ["100px", "100px", "400px", "300px"];
+
+  it.each([
+    ["a grip", ".rf-grip--e"],
+    ["the move tab", ".rf-move"],
+  ])("drops a drag held on %s when the frame hides", (_name, selector) => {
+    vi.mocked(call).mockClear();
+    const held = host.querySelector(selector)!;
+    pointer(held, "pointerdown", 0);
+    pointer(held, "pointermove", 50);
+    frame({ visible: false });
+    frame({ visible: true });
+
+    const border = host.querySelector<HTMLElement>(".rf-frame")!;
+    expect(box(canvas())).toEqual(REAL);
+    expect(box(border)).toEqual(REAL);
+    expect(border.classList.contains("is-dragging")).toBe(false);
+    expect(host.querySelector(".rf-size")).toBeNull();
+    expect([canvas().width, canvas().height]).toEqual([400, 300]);
+    // The cut-short drag never moves the recorded area, and a pointer that
+    // later passes over a grip does not resume it.
+    expect(vi.mocked(call).mock.calls.some(([, method]) => method === "moveArea")).toBe(false);
+    pointer(host.querySelector(".rf-grip--e")!, "pointermove", 80);
+    expect(box(canvas())).toEqual(REAL);
   });
 });
 
