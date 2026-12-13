@@ -434,6 +434,16 @@ impl Uploader {
     }
 }
 
+/// Dropping the uploader stops its task. A dropped JoinHandle only detaches
+/// it, so a discarded dictation (its finalize task cancelled) would keep
+/// sending the queued audio and hold the local model. `finish` keeps `self`
+/// until the reply arrives, and the task returns right after sending it.
+impl Drop for Uploader {
+    fn drop(&mut self) {
+        self.handle.abort();
+    }
+}
+
 // ------------------------------------------------------------ lifecycle ----
 
 fn mic_error(detail: impl std::fmt::Display) -> AppError {
@@ -1897,5 +1907,31 @@ mod tests {
         // The folder's bubble already shows the error.
         assert!(start_reply(Kind::Folder, Phase::Error, Some(&mic_error("x"))).is_ok());
         assert!(start_reply(Kind::Recorder, Phase::Recording, None).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod uploader_tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    /// Discarding while "Transcribiendo…" cancels the finalize task, which drops
+    /// the uploader: its task must stop too, not keep sending the audio.
+    #[test]
+    fn dropping_an_uploader_stops_its_task() {
+        let held = Arc::new(());
+        let inside = held.clone();
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel::<Up>();
+        let handle = tauri::async_runtime::spawn(async move {
+            let _inside = inside;
+            std::future::pending::<()>().await;
+        });
+        drop(Uploader { tx, handle });
+        let start = Instant::now();
+        while Arc::strong_count(&held) > 1 && start.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(Arc::strong_count(&held), 1, "the uploader task kept running after its uploader was dropped");
     }
 }
