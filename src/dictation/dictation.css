@@ -299,26 +299,6 @@
   font-weight: 700;
   letter-spacing: 0.03em;
 }
-/* LED: red and breathing slowly while recording, steady amber-yellow while
-   paused. Small lamp: its color and glow ease (~180 ms) between states. */
-.dw-timer__dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--st-recording);
-  box-shadow: 0 0 5px 1px rgba(255, 77, 61, 0.7);
-  transition:
-    background-color var(--dur) var(--ease-out),
-    box-shadow var(--dur) var(--ease-out);
-}
-.dw-timer[data-phase="recording"] .dw-timer__dot {
-  animation: dw-breathe 1.8s ease-in-out infinite;
-}
-.dw-timer[data-phase="paused"] .dw-timer__dot {
-  background: var(--st-paused);
-  box-shadow: 0 0 5px 1px rgba(242, 193, 78, 0.6);
-}
 .dw-timer__time {
   min-width: 40px;
   font-family: var(--font-display);
@@ -581,11 +561,6 @@
   from {
     opacity: 0;
     transform: translateY(3px);
-  }
-}
-@keyframes dw-breathe {
-  50% {
-    opacity: 0.4;
   }
 }
 
