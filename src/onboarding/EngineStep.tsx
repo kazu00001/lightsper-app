@@ -2,7 +2,7 @@
 // downloaded once). The local download keeps going after the guide moves on.
 
 import { Check, Cloud, Cpu, Download } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { dictation } from "../shared/api";
 import type { LocalModelStatus, Settings } from "../shared/types";
 import { Button } from "../shared/ui";
@@ -17,10 +17,34 @@ export function EngineChoice({ t, engine, onEngine }: { t: Strings; engine: Engi
     { id: "groq", icon: Cloud, name: t.engineGroq, hint: t.engineGroqHint },
     { id: "local", icon: Cpu, name: t.engineLocal, hint: t.engineLocalHint },
   ];
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  // A radio group: one Tab stop, on the chosen card, and the arrows move the
+  // choice and the focus together, wrapping. Enter and Esc stay with the guide.
+  const tabStop = Math.max(0, cards.findIndex((c) => c.id === engine));
+  const onKey = (e: KeyboardEvent, i: number) => {
+    const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = (i + step + cards.length) % cards.length;
+    onEngine(cards[next].id);
+    buttons.current[next]?.focus();
+  };
   return (
     <div className="ob-engines" role="radiogroup" aria-label={t.engineTitle}>
-      {cards.map(({ id, icon: Icon, name, hint }) => (
-        <button key={id} type="button" role="radio" aria-checked={engine === id} className={`model-card ob-engine ${engine === id ? "is-on" : ""}`} onClick={() => onEngine(id)}>
+      {cards.map(({ id, icon: Icon, name, hint }, i) => (
+        <button
+          key={id}
+          ref={(el) => {
+            buttons.current[i] = el;
+          }}
+          type="button"
+          role="radio"
+          aria-checked={engine === id}
+          tabIndex={i === tabStop ? 0 : -1}
+          className={`model-card ob-engine ${engine === id ? "is-on" : ""}`}
+          onClick={() => onEngine(id)}
+          onKeyDown={(e) => onKey(e, i)}
+        >
           <strong>
             <Icon size={16} aria-hidden /> {name}
           </strong>
