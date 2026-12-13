@@ -56,10 +56,12 @@ export function Toast() {
 
   // The live region stays mounted (empty between toasts): screen readers often
   // skip text inserted together with its region, e.g. a countdown's first step.
+  // It is the only live region: a role on the pill would open a nested, polite
+  // one, so an error would no longer interrupt current speech.
   return (
     <div className="toast-stage" aria-live={toast?.kind === "error" ? "assertive" : "polite"}>
       {toast && (
-        <div key={toast.id} className={`toast toast--${toast.kind} ${leaving ? "is-leaving" : ""}`} role="status">
+        <div key={toast.id} className={`toast toast--${toast.kind} ${leaving ? "is-leaving" : ""}`}>
           {toast.kind === "error" && <CircleAlert className="toast__mark" size={17} strokeWidth={2} aria-hidden="true" />}
           <span className="toast__text">{toast.text}</span>
         </div>

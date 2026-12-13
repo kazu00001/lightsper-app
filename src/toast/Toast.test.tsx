@@ -101,4 +101,22 @@ describe("toast page", () => {
     await show({ id: 4, text: "Error", kind: "error", durationMs: 1600 });
     expect(stage.getAttribute("aria-live")).toBe("assertive");
   });
+
+  // A screen reader takes a message's politeness from its nearest live region.
+  // The pill must not open one of its own (role="status" is polite), or an
+  // error would wait behind current speech instead of interrupting it.
+  it("announces an error assertively and other notices politely", async () => {
+    const { Toast } = await import("./Toast");
+    await act(async () => root.render(<Toast />));
+    const stage = host.querySelector(".toast-stage")!;
+    const show = (payload: unknown) => act(async () => handlers.get("toast:show")!({ payload }));
+    const nearestLiveRegion = () =>
+      host.querySelector(".toast__text")!.closest('[aria-live], [role="status"], [role="alert"], [role="log"], [role="timer"], [role="marquee"]');
+    await show({ id: 5, text: "No se pudo guardar la configuración.", kind: "error", durationMs: 3200 });
+    expect(nearestLiveRegion()).toBe(stage);
+    expect(stage.getAttribute("aria-live")).toBe("assertive");
+    await show({ id: 6, text: "Copiado", kind: "success", durationMs: 1200 });
+    expect(nearestLiveRegion()).toBe(stage);
+    expect(stage.getAttribute("aria-live")).toBe("polite");
+  });
 });
