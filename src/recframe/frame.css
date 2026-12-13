@@ -26,6 +26,10 @@ body {
   position: fixed;
   pointer-events: none;
   cursor: crosshair;
+  /* Pen and finger strokes run to the end: with the default touch-action,
+     WebView2 takes the drag for a pan and cancels the pointer a few px in.
+     Nothing changes while drawing is off (the layer ignores the pointer). */
+  touch-action: none;
 }
 
 /* Clicks reach the layer through the window region (Rust), not its pixels.
@@ -110,6 +114,8 @@ body {
 .rf-grip {
   position: absolute;
   pointer-events: auto;
+  /* Pen and finger drags of a handle, same as .rf-draw. */
+  touch-action: none;
 }
 
 /* Edges: 14 px band outside + 4 px inside (matches the Rust hover band). */
@@ -220,6 +226,7 @@ body {
   white-space: nowrap;
   transform: translateX(-50%);
   pointer-events: auto;
+  touch-action: none;
   cursor: move;
   transition: background-color 120ms var(--ease-out);
 }
