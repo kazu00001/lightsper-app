@@ -326,7 +326,7 @@
   padding: 12px 14px;
   border-radius: var(--r-m);
   border: 1px solid color-mix(in srgb, var(--st-paused) 40%, transparent);
-  background: color-mix(in srgb, var(--st-paused) 10%, var(--well));
+  background: var(--well);
   box-shadow: var(--well-shadow);
   color: var(--text-2);
   font-size: var(--fs-s);
