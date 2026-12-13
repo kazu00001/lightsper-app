@@ -5,8 +5,9 @@
 // It is gone when nothing is happening.
 //
 // The light runs on a canvas in one requestAnimationFrame loop, only while
-// the island is shown; the voice is smoothed so nothing flickers. In "Bajo
-// consumo" there is no loop: the rim is drawn once for each state.
+// the island is shown; the voice is smoothed so nothing flickers, and the rim
+// is drawn again only when its picture changes. In "Bajo consumo" there is no
+// loop: the rim is drawn once for each state.
 
 import { Check, Mic, MicOff, Pause, Play, Square, X } from "lucide-react";
 import { useEffect, useRef, type CSSProperties } from "react";
@@ -52,6 +53,8 @@ const LIGHT = [84, 224, 208];
 const GREEN = [110, 231, 150];
 const RED_DIM = [96, 36, 32];
 const mix = (a: number[], b: number[], k: number) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * k)).join(",")})`;
+/** Whether two light arrays hold the same value in every segment. */
+const sameLight = (a: number[], b: number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 const LABEL: Record<FolderVisualState, string> = {
   idle: "",
@@ -100,7 +103,8 @@ export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPau
     let h = 0;
     const dpr = window.devicePixelRatio || 1;
     let k = 1;
-    const resize = () => {
+    // True when the canvas changed size, which also clears it.
+    const resize = (): boolean => {
       // The island is drawn with CSS `zoom` (its size): the canvas lives in
       // the island's own, unzoomed px, and its pixels follow the zoom so the
       // light stays sharp.
@@ -108,7 +112,7 @@ export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPau
       const lh = box.offsetHeight;
       const vw = box.getBoundingClientRect().width;
       const nk = lw > 0 && vw > 0 ? vw / lw : 1;
-      if (Math.abs(lw - w) < 0.5 && Math.abs(lh - h) < 0.5 && Math.abs(nk - k) < 0.01) return;
+      if (Math.abs(lw - w) < 0.5 && Math.abs(lh - h) < 0.5 && Math.abs(nk - k) < 0.01) return false;
       w = lw;
       h = lh;
       k = nk;
@@ -116,7 +120,12 @@ export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPau
       canvas.height = Math.round((h + 2 * PAD) * dpr * k);
       canvas.style.width = `${w + 2 * PAD}px`;
       canvas.style.height = `${h + 2 * PAD}px`;
+      return true;
     };
+    // The picture on the canvas. A pause, an error, the end of "done", silence
+    // and reduced motion each hold one still picture: a frame that would draw
+    // the same one again leaves the canvas alone (the voice bars still move).
+    let drawn: { phase: FolderVisualState | null; steady: number; light: number[]; green: number[] } | null = null;
 
     const frame = (now: number) => {
       const dt = Math.min(50, now - last);
@@ -159,30 +168,34 @@ export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPau
         }
       }
 
-      resize();
-      ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0);
-      ctx.clearRect(0, 0, w + 2 * PAD, h + 2 * PAD);
-      if (w > 0 && h > 0) {
-        const light = flow.levels();
-        const green = flow.greens();
-        const n = light.length;
-        const iw = w - 1.5;
-        const ih = h - 1.5;
-        const steady = reduced && (phase === "listening" || phase === "transcribing") ? 0.35 : phase === "paused" ? 0.12 : 0;
-        ctx.lineCap = "round";
-        let p0 = rimPoint(0, iw, ih);
-        for (let i = 0; i < n; i++) {
-          const p1 = rimPoint((i + 1) / n, iw, ih);
-          const l = Math.max(light[i], steady);
-          const g = green[i];
-          const lv = Math.max(l, g);
-          ctx.strokeStyle = phase === "error" ? mix(RED_DIM, RED_DIM, 0) : g > l ? mix(DIM, GREEN, g) : mix(DIM, LIGHT, l);
-          ctx.lineWidth = 1 + lv * 2.4;
-          ctx.beginPath();
-          ctx.moveTo(PAD + 0.75 + p0.x, PAD + 0.75 + p0.y);
-          ctx.lineTo(PAD + 0.75 + p1.x, PAD + 0.75 + p1.y);
-          ctx.stroke();
-          p0 = p1;
+      const cleared = resize();
+      const light = flow.levels();
+      const green = flow.greens();
+      const steady = reduced && (phase === "listening" || phase === "transcribing") ? 0.35 : phase === "paused" ? 0.12 : 0;
+      const same = drawn !== null && drawn.phase === phase && drawn.steady === steady && sameLight(drawn.light, light) && sameLight(drawn.green, green);
+      if (cleared || !same) {
+        drawn = { phase, steady, light, green };
+        ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0);
+        ctx.clearRect(0, 0, w + 2 * PAD, h + 2 * PAD);
+        if (w > 0 && h > 0) {
+          const n = light.length;
+          const iw = w - 1.5;
+          const ih = h - 1.5;
+          ctx.lineCap = "round";
+          let p0 = rimPoint(0, iw, ih);
+          for (let i = 0; i < n; i++) {
+            const p1 = rimPoint((i + 1) / n, iw, ih);
+            const l = Math.max(light[i], steady);
+            const g = green[i];
+            const lv = Math.max(l, g);
+            ctx.strokeStyle = phase === "error" ? mix(RED_DIM, RED_DIM, 0) : g > l ? mix(DIM, GREEN, g) : mix(DIM, LIGHT, l);
+            ctx.lineWidth = 1 + lv * 2.4;
+            ctx.beginPath();
+            ctx.moveTo(PAD + 0.75 + p0.x, PAD + 0.75 + p0.y);
+            ctx.lineTo(PAD + 0.75 + p1.x, PAD + 0.75 + p1.y);
+            ctx.stroke();
+            p0 = p1;
+          }
         }
       }
       if (!still) raf = requestAnimationFrame(frame);
@@ -192,6 +205,12 @@ export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPau
     const resized = (e: Event) => {
       if (e.target === box) frame(performance.now());
     };
+    // A canvas the browser lost and hands back (a GPU reset) is blank: the
+    // next frame draws the rim again, even when nothing else changed.
+    const restored = () => {
+      drawn = null;
+    };
+    canvas.addEventListener("contextrestored", restored);
     if (still) {
       frame(performance.now());
       box.addEventListener("transitionend", resized);
@@ -199,6 +218,7 @@ export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPau
     return () => {
       cancelAnimationFrame(raf);
       box.removeEventListener("transitionend", resized);
+      canvas.removeEventListener("contextrestored", restored);
     };
   }, [shown, stillKey]);
 
@@ -238,7 +258,8 @@ export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPau
                 ))}
               </span>
             )}
-            <span className="isl__time">{formatDuration(elapsedMs)}</span>
+            {/* Kept out of the live region: it changes every second and would be read out each time. */}
+            <span className="isl__time" aria-hidden="true">{formatDuration(elapsedMs)}</span>
             <span className="isl__keys">
               <button type="button" className="isl__key" tabIndex={-1} aria-label={muted ? "Activar micrófono" : "Silenciar"} title={muted ? "Activar micrófono" : "Silenciar"} onClick={() => onMute(!muted)}>
                 {muted ? <MicOff size={16} /> : <Mic size={16} />}
