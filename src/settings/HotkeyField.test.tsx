@@ -171,3 +171,72 @@ describe("HotkeyField", () => {
     expect(clearButton()!.style.visibility).toBe("");
   });
 });
+
+const field = () => host.querySelector<HTMLElement>(".hotkey__field")!;
+
+describe("HotkeyField: keyboard focus", () => {
+  it("keeps focus on the field after clearing the shortcut", async () => {
+    await render("Alt+Shift+KeyS");
+    clearButton()!.focus();
+    await act(async () => clearButton()!.click());
+    expect(api.hotkeys.set).toHaveBeenCalledWith("replay", "");
+    // The parent passes the new value back, which hides the clear button.
+    await render("");
+    expect(document.activeElement).toBe(field());
+    expect(field().classList).not.toContain("is-editing");
+  });
+
+  it("keeps focus on the field after restoring the default shortcut", async () => {
+    await render("Alt+Shift+KeyS");
+    resetButton()!.focus();
+    await act(async () => resetButton()!.click());
+    expect(api.hotkeys.set).toHaveBeenCalledWith("replay", "Alt+Shift+KeyB");
+    await render("Alt+Shift+KeyB");
+    expect(document.activeElement).toBe(field());
+    expect(field().classList).not.toContain("is-editing");
+  });
+
+  it("keeps focus on the field after accepting a key that types", async () => {
+    await render("Alt+Shift+KeyB");
+    await edit();
+    await press("KeyA");
+    button("Usar igual")!.focus();
+    await act(async () => button("Usar igual")!.click());
+    expect(api.hotkeys.set).toHaveBeenCalledWith("replay", "KeyA");
+    expect(document.activeElement).toBe(field());
+    expect(field().classList).not.toContain("is-editing");
+  });
+
+  it("does not start recording from an Enter held on one of its buttons", async () => {
+    const enter = (target: Element, repeat: boolean) =>
+      act(async () => {
+        target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", repeat, bubbles: true, cancelable: true }));
+      });
+    await render("Alt+Shift+KeyS");
+    clearButton()!.focus();
+    await act(async () => clearButton()!.click());
+    // The held key keeps repeating on whatever has focus now.
+    await enter(document.activeElement!, true);
+    expect(field().classList).not.toContain("is-editing");
+    // A fresh press on the field still starts recording.
+    await enter(field(), false);
+    expect(field().classList).toContain("is-editing");
+  });
+});
+
+describe("HotkeyField: screen readers", () => {
+  const status = () => host.querySelector('.hotkey [role="status"]');
+
+  it("says it is waiting for keys, and how to cancel, while recording", async () => {
+    await render("Alt+Shift+KeyB");
+    // Present and silent before recording, so the change is announced.
+    expect(status()).not.toBeNull();
+    expect(status()!.textContent).toBe("");
+    await edit();
+    expect(status()!.textContent).toContain("Presioná una tecla o combinación…");
+    expect(status()!.textContent).toContain("Esc para cancelar. Ctrl, Alt o Shift también sirven solos.");
+    await press("Escape");
+    expect(field().classList).not.toContain("is-editing");
+    expect(status()!.textContent).toBe("");
+  });
+});

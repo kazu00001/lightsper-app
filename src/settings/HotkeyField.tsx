@@ -200,6 +200,9 @@ export function HotkeyField({
   const showReset = !!defaultAccel && value !== defaultAccel;
   const showClear = !!value;
   const hidden = { visibility: "hidden", opacity: 0 } as const;
+  // Clearing, resetting or accepting a key hides or removes the button that
+  // was pressed, so focus goes back to the field instead of the page body.
+  const refocus = () => fieldRef.current?.focus({ preventScroll: true });
 
   return (
     <div className="hotkey">
@@ -213,7 +216,9 @@ export function HotkeyField({
         className={`hotkey__field ${editing ? "is-editing" : ""} ${error ? "is-invalid" : ""} ${locked ? "is-locked" : ""}`}
         onClick={() => void start()}
         onKeyDown={(e) => {
-          if (!editing && (e.key === "Enter" || e.key === " ")) {
+          // Only a fresh press: an Enter held on one of this field's buttons keeps
+          // repeating here once that button hands focus back.
+          if (!editing && !e.repeat && (e.key === "Enter" || e.key === " ")) {
             e.preventDefault();
             void start();
           }
@@ -238,13 +243,21 @@ export function HotkeyField({
           {busy ? <Spinner size={14} /> : editing ? <span className="hotkey__hint">{t.hint}</span> : locked ? <Lock size={14} /> : null}
         </span>
       </div>
+      {/* The field's accessible name is its shortcut, so its prompt and hint are announced from here. */}
+      <span className="sr-only" role="status">
+        {editing ? `${t.press} ${t.hint}` : ""}
+      </span>
       {/* Hidden, not removed, while recording or when they don't apply. */}
       <IconButton
         size="s"
         label={t.reset}
         disabled={locked || !showReset}
         style={editing || !showReset ? hidden : undefined}
-        onClick={() => void (defaultAccel && commit(defaultAccel))}
+        onClick={() => {
+          if (!defaultAccel) return;
+          refocus();
+          void commit(defaultAccel);
+        }}
       >
         <RotateCcw size={16} />
       </IconButton>
@@ -253,7 +266,10 @@ export function HotkeyField({
         label={t.clear}
         disabled={locked || !showClear}
         style={editing || !showClear ? hidden : undefined}
-        onClick={() => void commit("")}
+        onClick={() => {
+          refocus();
+          void commit("");
+        }}
       >
         <X size={16} />
       </IconButton>
@@ -268,6 +284,7 @@ export function HotkeyField({
               size="s"
               onClick={() => {
                 const accel = pending;
+                refocus();
                 setPending(null);
                 void commit(accel);
               }}
