@@ -85,6 +85,88 @@ describe("Island light in Liviano", () => {
   });
 });
 
+describe("Island light in Completo", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  // Frames run on demand, 16 ms apart, so a test can count what each one draws.
+  function frames() {
+    const queue: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => queue.push(cb));
+    let t = 0;
+    return (n: number) => {
+      t = Math.max(t, performance.now());
+      for (let i = 0; i < n; i++) queue.shift()?.((t += 16));
+    };
+  }
+  // jsdom lays nothing out: give the island its real size so the rim is stroked.
+  function sized() {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(() => 272);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => 48);
+  }
+
+  it("leaves a still rim alone instead of drawing it again every frame", async () => {
+    const draws = stubCanvas();
+    const run = frames();
+    sized();
+    await show({ state: "paused" });
+    run(10);
+    expect(draws()).toBe(1);
+  });
+
+  it("holds the rim still under reduced motion while the voice bars follow the voice", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce"), media: q }));
+    const draws = stubCanvas();
+    const run = frames();
+    sized();
+    await show({ state: "listening", level: 0.8 });
+    const bar = () => parseFloat(host.querySelectorAll<HTMLElement>(".isl__bars i")[5].style.transform.replace("scaleY(", ""));
+    run(1);
+    const quiet = bar();
+    run(9);
+    expect(bar()).toBeGreaterThan(quiet);
+    expect(draws()).toBe(1);
+  });
+
+  it("draws the rim again whenever what it shows changes", async () => {
+    const draws = stubCanvas();
+    const run = frames();
+    sized();
+    await show({ state: "paused" });
+    run(3);
+    let before = draws();
+    // The dim paused light goes out.
+    await show({ state: "listening" });
+    run(1);
+    expect(draws()).toBe(before + 1);
+    before = draws();
+    // The same dark rim turns red.
+    await show({ state: "error" });
+    run(1);
+    expect(draws()).toBe(before + 1);
+    // Pulses run round the rim while transcribing: every frame is new.
+    await show({ state: "transcribing" });
+    run(40);
+    before = draws();
+    run(10);
+    expect(draws()).toBe(before + 10);
+  });
+
+  it("draws the rim again when the browser hands back a blank canvas", async () => {
+    const draws = stubCanvas();
+    const run = frames();
+    sized();
+    await show({ state: "paused" });
+    run(3);
+    const before = draws();
+    host.querySelector(".isl__rim")!.dispatchEvent(new Event("contextrestored"));
+    run(1);
+    expect(draws()).toBe(before + 1);
+  });
+});
+
 describe("Island size", () => {
   const zoom = () => island().style.getPropertyValue("--isl-zoom");
 
@@ -107,6 +189,12 @@ describe("Island size", () => {
 });
 const button = (name: string) => host.querySelector<HTMLButtonElement>(`button[aria-label='${name}']`);
 
+/** The text a screen reader takes from `el`: aria-hidden parts are left out. */
+function spoken(el: Element): string {
+  if (el.getAttribute("aria-hidden") === "true") return "";
+  return [...el.childNodes].map((n) => (n instanceof Element ? spoken(n) : n.nodeType === Node.TEXT_NODE ? (n.textContent ?? "") : "")).join("");
+}
+
 describe("Island", () => {
   it('is dragged by its body, never by its keys', async () => {
     const onDragStart = vi.fn();
@@ -128,6 +216,18 @@ describe("Island", () => {
     expect(h.onStop).toHaveBeenCalledTimes(1);
     expect(h.onPause).toHaveBeenCalledTimes(1);
     expect(h.onMute).toHaveBeenCalledWith(true);
+  });
+
+  // The window never takes focus, so the island speaks through its live
+  // region; the clock changes every second and would be read out each time.
+  it("announces what it is doing, never the ticking clock", async () => {
+    await show({ state: "listening", elapsedMs: 5000 });
+    const region = host.querySelector("[role='status']")!;
+    expect(island().textContent).toContain("0:05");
+    expect(spoken(region)).not.toContain("0:05");
+    await show({ state: "paused", elapsedMs: 6000 });
+    expect(spoken(region)).toContain("En pausa");
+    expect(spoken(region)).not.toContain("0:06");
   });
 
   it("when paused says so and resumes", async () => {
