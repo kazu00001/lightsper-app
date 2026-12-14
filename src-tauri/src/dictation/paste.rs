@@ -218,14 +218,20 @@ pub fn deliver(text: &str, target: Option<&Target>, auto_copy: bool, auto_paste:
                     Err(_) => Outcome::None.into(),
                 };
             }
+            // Each step before the Ctrl+V delays the text on screen; the log
+            // says which one took the time.
+            let t0 = std::time::Instant::now();
             let snapshot = if auto_copy { None } else { platform::clipboard_snapshot() };
+            let saved_ms = t0.elapsed().as_millis();
             if platform::clipboard_set_text(text, !auto_copy).is_err() {
                 return Outcome::None.into();
             }
+            let written_ms = t0.elapsed().as_millis();
             // Taken right after our write, so a copy made while focusing or
             // pasting also counts as "someone copied meanwhile".
             let ours = platform::clipboard_sequence();
             if focus_target(t) {
+                let focused_ms = t0.elapsed().as_millis();
                 let before = uia::focused_value(Duration::from_millis(150));
                 let now = platform::clipboard_sequence();
                 if now != ours {
@@ -233,6 +239,13 @@ pub fn deliver(text: &str, target: Option<&Target>, auto_copy: bool, auto_paste:
                 }
                 platform::send_paste();
                 on_sent();
+                let sent_ms = t0.elapsed().as_millis();
+                log::info!(
+                    "latency: paste Ctrl+V sent {sent_ms}ms after the text (clipboard saved {saved_ms}, written {}, field focused {}, field read {})",
+                    written_ms - saved_ms,
+                    focused_ms - written_ms,
+                    sent_ms - focused_ms
+                );
                 // Give the app a moment to insert, then check it did.
                 std::thread::sleep(Duration::from_millis(160));
                 let after = uia::focused_value(Duration::from_millis(150));
