@@ -173,6 +173,37 @@ pub fn prewarm_encoder() {
     });
 }
 
+/// The current dictation's audio encoded at its last pause, with the samples
+/// it was made from. One at a time; dropped when its dictation ends.
+static PREPARED: parking_lot::Mutex<Option<(Vec<f32>, Upload)>> = parking_lot::Mutex::new(None);
+
+/// The prepared encoding when `samples` is the audio it was made from, or
+/// that audio followed only by sound without a voice (the click of the key
+/// that stops the dictation). Any voiced sound after it, a soft word too,
+/// means the audio is encoded again. Used once.
+fn reuse(slot: &mut Option<(Vec<f32>, Upload)>, samples: &[f32]) -> Option<Upload> {
+    let fits = slot.as_ref().is_some_and(|(s, _)| {
+        samples.starts_with(s) && (samples.len() == s.len() || super::dsp::voiced_frames(&samples[s.len()..]) == 0)
+    });
+    if fits {
+        slot.take().map(|(_, u)| u)
+    } else {
+        None
+    }
+}
+
+/// Encode `samples` now (blocking, off the stop path) so the upload at the
+/// stop can skip it when the audio is still the same.
+pub fn prepare(samples: Vec<f32>) {
+    let upload = encode_upload(&samples);
+    *PREPARED.lock() = Some((samples, upload));
+}
+
+/// Drop the prepared encoding (its dictation ended).
+pub fn forget_prepared() {
+    PREPARED.lock().take();
+}
+
 async fn encode_upload_async(samples16k: &[f32]) -> Upload {
     let samples = samples16k.to_vec();
     tokio::task::spawn_blocking(move || encode_upload(&samples))
@@ -313,7 +344,12 @@ pub async fn transcribe(samples16k: &[f32], model: &str, language: &str, prompt:
     let key = crate::secrets::groq_key().ok_or_else(missing_key)?;
     let secs = samples16k.len() as f32 / super::dsp::RATE as f32;
     let t0 = std::time::Instant::now();
-    let audio = encode_upload_async(samples16k).await;
+    let ready = reuse(&mut PREPARED.lock(), samples16k);
+    let prepared = ready.is_some();
+    let audio = match ready {
+        Some(a) => a,
+        None => encode_upload_async(samples16k).await,
+    };
     let (kind, kb, encoded_ms) = (audio.name, audio.bytes.len() / 1024, t0.elapsed().as_millis());
     if encoded_ms > SLOW_ENCODE_MS {
         log::warn!("groq: slow encode {encoded_ms} ms (ffmpeg started cold?)");
@@ -328,8 +364,9 @@ pub async fn transcribe(samples16k: &[f32], model: &str, language: &str, prompt:
         r => r,
     };
     log::info!(
-        "groq: {:.1}s audio ({kind}, {kb} KB, encoded in {encoded_ms} ms) -> {} in {} ms",
+        "groq: {:.1}s audio ({kind}, {kb} KB, {} in {encoded_ms} ms) -> {} in {} ms",
         secs,
+        if prepared { "encoded while speaking, ready" } else { "encoded" },
         match &res {
             Ok(_) => "ok".to_string(),
             Err(e) => format!("error {}", describe_failure(e)),
@@ -371,6 +408,58 @@ pub async fn transcribe_file_raw(path: &std::path::Path, model: &str, language: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn upload(tag: u8) -> Upload {
+        Upload { bytes: vec![tag], name: "audio.ogg", mime: "audio/ogg" }
+    }
+
+    #[test]
+    fn prepared_audio_is_used_only_for_the_same_samples() {
+        let mut slot = Some((vec![0.1f32, 0.2, 0.3], upload(7)));
+        assert!(reuse(&mut slot, &[0.1, 0.2]).is_none(), "different audio is encoded again");
+        assert!(slot.is_some(), "a miss keeps what was prepared");
+        let got = reuse(&mut slot, &[0.1, 0.2, 0.3]).expect("same audio reuses the encoding");
+        assert_eq!(got.bytes, vec![7]);
+        assert!(slot.is_none(), "a prepared encoding is used once");
+        assert!(reuse(&mut None, &[0.1]).is_none());
+    }
+
+    fn tone(secs: f32, freq: f32) -> Vec<f32> {
+        let rate = crate::dictation::dsp::RATE as f32;
+        (0..(secs * rate) as usize).map(|i| 0.2 * (i as f32 * freq * std::f32::consts::TAU / rate).sin()).collect()
+    }
+
+    /// 20 ms of pitchless noise, like the key that stops the dictation.
+    fn click() -> Vec<f32> {
+        let mut x = 12345u32;
+        (0..320)
+            .map(|_| {
+                x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                ((x >> 16) as f32 / 32768.0 - 1.0) * 0.08
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_key_click_after_the_pause_keeps_the_prepared_audio() {
+        let prepared = tone(1.0, 200.0);
+        let mut stop = prepared.clone();
+        stop.extend(vec![0.0f32; 3200]);
+        stop.extend(click());
+        stop.extend(vec![0.0f32; 3200]);
+        let mut slot = Some((prepared.clone(), upload(9)));
+        assert_eq!(reuse(&mut slot, &stop).expect("only a click came after the pause").bytes, vec![9]);
+    }
+
+    #[test]
+    fn a_word_after_the_pause_is_encoded_again() {
+        let prepared = tone(1.0, 200.0);
+        let mut stop = prepared.clone();
+        stop.extend(vec![0.0f32; 3200]);
+        stop.extend(tone(0.3, 180.0).iter().map(|v| v * 0.1));
+        let mut slot = Some((prepared, upload(9)));
+        assert!(reuse(&mut slot, &stop).is_none(), "a soft last word must reach Groq");
+    }
 
     #[test]
     fn encoder_warms_when_never_warmed_or_idle_long_enough() {

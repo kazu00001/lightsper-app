@@ -236,6 +236,23 @@ pub fn trim_silence(samples16k: &[f32]) -> Vec<f32> {
     out
 }
 
+/// Frames of quiet that end a phrase for `quiet_tail`: past the 200 ms pad
+/// `trim_silence` keeps, so more silence no longer changes what it keeps.
+const QUIET_TAIL_FRAMES: usize = 12;
+
+/// Whether the audio ends in a pause: its last 240 ms are below the speech
+/// level. Encoding a dictation's audio at such a pause gives what the stop
+/// would send, when nothing but silence follows.
+pub fn quiet_tail(samples16k: &[f32]) -> bool {
+    let need = QUIET_TAIL_FRAMES * FRAME;
+    samples16k.len() >= need && frame_rms(&samples16k[samples16k.len() - need..], FRAME).iter().all(|&r| r < MIN_THRESHOLD)
+}
+
+/// Whether a block holds a frame loud enough to be speech on its own.
+pub fn loud(samples16k: &[f32]) -> bool {
+    frame_rms(samples16k, FRAME).iter().any(|&r| r >= MIN_THRESHOLD)
+}
+
 /// Chunking policy for streaming/long audio (sample counts at 16 kHz).
 #[derive(Debug, Clone, Copy)]
 pub struct ChunkCfg {
@@ -439,6 +456,37 @@ pub fn read_wav(path: &std::path::Path) -> anyhow::Result<Vec<f32>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quiet_tail_is_spotted_only_after_the_pad() {
+        let mut a = tone(1.0, 0.2, 200.0, RATE);
+        assert!(!quiet_tail(&a), "still talking");
+        a.extend(vec![0.0005f32; (0.1 * RATE as f32) as usize]);
+        assert!(!quiet_tail(&a), "100 ms of silence is still inside the kept pad");
+        a.extend(vec![0.0005f32; (0.2 * RATE as f32) as usize]);
+        assert!(quiet_tail(&a), "300 ms of silence: the pause is past the pad");
+        assert!(!quiet_tail(&[]));
+    }
+
+    #[test]
+    fn loud_finds_speech_in_a_block() {
+        assert!(loud(&tone(0.1, 0.2, 200.0, RATE)));
+        assert!(!loud(&vec![0.0005f32; 3200]));
+        assert!(!loud(&[]));
+    }
+
+    #[test]
+    fn silence_after_a_pause_trims_to_the_same_audio() {
+        // What makes encoding at a pause reusable: in a quiet room, more
+        // silence before the stop leaves the trimmed audio unchanged.
+        let mut at_pause = vec![0.0005f32; (0.5 * RATE as f32) as usize];
+        at_pause.extend(tone(1.5, 0.2, 200.0, RATE));
+        at_pause.extend(vec![0.0005f32; (0.3 * RATE as f32) as usize]);
+        let mut at_stop = at_pause.clone();
+        at_stop.extend(vec![0.0005f32; (0.8 * RATE as f32) as usize]);
+        assert!(!trim_silence(&at_pause).is_empty());
+        assert_eq!(trim_silence(&at_pause), trim_silence(&at_stop));
+    }
 
     fn tone(secs: f32, amp: f32, freq: f32, rate: u32) -> Vec<f32> {
         let n = (secs * rate as f32) as usize;

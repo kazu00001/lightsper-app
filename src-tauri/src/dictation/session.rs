@@ -584,6 +584,8 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
     };
     let chunk_cfg = if pieces { ChunkCfg::LOCAL_STREAM } else { ChunkCfg::STREAM };
     let mut uploader = cfg.stream_chunks.then(|| Uploader::spawn(app.clone(), cfg.clone(), pieces));
+    groq::forget_prepared();
+    let mut prep = Preparer::new(cfg.engine != "local" && cfg.trim_silence);
     let mut logged = false;
     let mut logged_signal = false;
     let mut auto_stopped = false;
@@ -624,6 +626,7 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
                 if let Some(u) = uploader.take() {
                     u.abort();
                 }
+                groq::forget_prepared();
                 disk.close();
                 if keep {
                     if let Err(e) = save_session(&app, &sid, &pcm, "saved") {
@@ -642,6 +645,7 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
                 if let Some(u) = uploader.take() {
                     u.abort();
                 }
+                groq::forget_prepared();
                 disk.close();
                 disk.discard();
                 let _ = app.emit_to(label, event, 0.0f32);
@@ -700,6 +704,50 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
                 }
             }
         }
+        prep.tick(&pcm, cut);
+    }
+}
+
+/// Encodes the audio still to be sent at each pause in speech, in the
+/// background, so the stop can send it at once (see `groq::prepare`). Only
+/// for Groq with silence trimming on: the stop trims the same way, so a stop
+/// after nothing but silence asks for exactly the audio prepared.
+struct Preparer {
+    on: bool,
+    /// How much of the recording was looked at for speech.
+    scanned: usize,
+    /// Speech came after the last preparation.
+    heard: bool,
+    busy: Arc<AtomicBool>,
+}
+
+impl Preparer {
+    fn new(on: bool) -> Self {
+        Self { on, scanned: 0, heard: false, busy: Arc::new(AtomicBool::new(false)) }
+    }
+
+    fn tick(&mut self, pcm: &[f32], cut: usize) {
+        if !self.on {
+            return;
+        }
+        if pcm.len() > self.scanned {
+            self.heard |= dsp::loud(&pcm[self.scanned..]);
+            self.scanned = pcm.len();
+        }
+        let tail = &pcm[cut.min(pcm.len())..];
+        if !self.heard || self.busy.load(Ordering::SeqCst) || !dsp::quiet_tail(tail) {
+            return;
+        }
+        self.heard = false;
+        self.busy.store(true, Ordering::SeqCst);
+        let (tail, busy) = (tail.to_vec(), self.busy.clone());
+        let _ = std::thread::Builder::new().name("ct-groq-prepare".into()).spawn(move || {
+            let trimmed = dsp::trim_silence(&tail);
+            if !trimmed.is_empty() {
+                groq::prepare(trimmed);
+            }
+            busy.store(false, Ordering::SeqCst);
+        });
     }
 }
 
@@ -807,6 +855,7 @@ async fn finalize(app: AppHandle, gen: u64, sid: String, kind: Kind, pcm: Vec<f3
             Some(u) => u.finish(pcm[cut.min(pcm.len())..].to_vec()).await,
             None => transcribe_all(&app, &pcm, &cfg).await,
         };
+        groq::forget_prepared();
         let voice = voice_commands_for(kind, cfg.voice_commands);
         let res = raw
             .and_then(|t| finish_text(&app, &t))
