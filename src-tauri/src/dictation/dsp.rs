@@ -206,9 +206,25 @@ fn speech_frames(samples16k: &[f32]) -> impl Iterator<Item = bool> + '_ {
         .map(move |(i, r)| r > strong || (r > soft && voiced_at(samples16k, i * FRAME)))
 }
 
-/// At least ~160 ms of frames that sound like speech.
+/// Frames of speech in a row the shortest syllable has (100 ms). The click
+/// of a key and its ringing last 20 to 60 ms, scattered, and are not speech.
+const MIN_RUN: usize = 5;
+
+/// Whether the frames hold speech: at least ~160 ms in all, and 100 ms of it
+/// in a row.
+fn enough_speech(voiced: &[bool]) -> bool {
+    let (mut total, mut run, mut longest) = (0usize, 0usize, 0usize);
+    for &v in voiced {
+        run = if v { run + 1 } else { 0 };
+        total += usize::from(v);
+        longest = longest.max(run);
+    }
+    total >= 8 && longest >= MIN_RUN
+}
+
+/// Whether the audio holds speech (see `enough_speech`).
 pub fn has_speech(samples16k: &[f32]) -> bool {
-    speech_frames(samples16k).filter(|&v| v).nth(7).is_some()
+    enough_speech(&speech_frames(samples16k).collect::<Vec<_>>())
 }
 
 /// Remove leading/trailing silence (keeping 200 ms of padding) and shorten
@@ -217,7 +233,7 @@ pub fn has_speech(samples16k: &[f32]) -> bool {
 pub fn trim_silence(samples16k: &[f32]) -> Vec<f32> {
     const PAD: usize = 10; // frames (200 ms)
     let voiced: Vec<bool> = speech_frames(samples16k).collect();
-    if voiced.iter().filter(|&&v| v).count() < 8 {
+    if !enough_speech(&voiced) {
         return Vec::new();
     }
     let n = voiced.len();
@@ -560,6 +576,25 @@ mod tests {
         assert!(level_from_peak(0.002) < 0.05);
         assert!(level_from_peak(0.5) > 0.9);
         assert_eq!(level_from_peak(1.0), 1.0);
+    }
+
+    /// Pressing and releasing the hotkey with nothing said: four key sounds,
+    /// each a 20 ms click and 40 ms of ringing low enough to have a pitch.
+    fn keys_in_silence() -> Vec<f32> {
+        let mut x = noise(0.3, 0.0003);
+        for _ in 0..4 {
+            x.extend(noise(0.02, 0.05));
+            x.extend(tone(0.04, 0.0057, 180.0, RATE));
+            x.extend(noise(0.15, 0.0003));
+        }
+        x
+    }
+
+    #[test]
+    fn key_sounds_with_nothing_said_are_not_speech() {
+        let x = keys_in_silence();
+        assert!(!has_speech(&x), "key clicks are not speech");
+        assert!(trim_silence(&x).is_empty(), "nothing is sent to be transcribed");
     }
 
     #[test]
