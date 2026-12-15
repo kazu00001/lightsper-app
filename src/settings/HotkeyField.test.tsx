@@ -240,3 +240,17 @@ describe("HotkeyField: screen readers", () => {
     expect(status()!.textContent).toBe("");
   });
 });
+
+describe("HotkeyField: the recording hint", () => {
+  // The prompt and the hint together are wider than the field: the hint goes
+  // on its own line under it, so nothing runs past the edge of the panel.
+  it("sits under the field, not inside it, while recording", async () => {
+    await render("Alt+Shift+KeyB");
+    await edit();
+    expect(field().querySelector(".hotkey__hint")).toBeNull();
+    const under = host.querySelector(".hotkey > .hotkey__under");
+    expect(under?.textContent).toBe("Esc para cancelar. Ctrl, Alt o Shift también sirven solos.");
+    await press("Escape");
+    expect(host.querySelector(".hotkey__under")).toBeNull();
+  });
+});
