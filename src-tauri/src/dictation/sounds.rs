@@ -6,6 +6,9 @@ use std::time::Duration;
 
 /// A press shorter than this is an accidental tap: dropped with its marker.
 pub const MIN_CLIP: Duration = Duration::from_millis(150);
+/// A sound ends by itself at this length, so a key whose release was lost
+/// cannot swallow the rest of the dictation.
+pub const MAX_CLIP: Duration = Duration::from_secs(30);
 
 /// The sounds of one dictation: where each goes in the speech audio and its
 /// raw audio at the microphone's rate.
@@ -31,22 +34,34 @@ impl SoundTake {
         }
     }
 
-    /// Raw microphone audio; kept only while the key is held.
-    pub fn feed(&mut self, raw: &[f32]) {
-        if let Some((_, clip)) = self.current.as_mut() {
-            clip.extend_from_slice(raw);
+    /// Raw microphone audio: kept while the key is held. Returns what is
+    /// speech instead: all of it when no key is held, and whatever comes
+    /// after a sound reaches `MAX_CLIP` (the sound then ends by itself).
+    pub fn feed(&mut self, raw: &[f32]) -> Vec<f32> {
+        let max = self.samples(MAX_CLIP);
+        let Some((_, clip)) = self.current.as_mut() else { return raw.to_vec() };
+        let take = raw.len().min(max.saturating_sub(clip.len()));
+        clip.extend_from_slice(&raw[..take]);
+        if clip.len() >= max {
+            let _ = self.end();
         }
+        raw[take..].to_vec()
     }
 
-    /// The key went up: keep the sound unless it was a tap.
-    pub fn end(&mut self) {
-        if let Some((at, clip)) = self.current.take() {
-            let min = (self.rate as u128 * MIN_CLIP.as_millis() / 1000) as usize;
-            if clip.len() >= min {
-                self.marks.push(at);
-                self.clips.push(clip);
-            }
+    /// The key went up: keep the sound, or give back the audio of a tap so
+    /// it returns to the speech.
+    pub fn end(&mut self) -> Option<Vec<f32>> {
+        let (at, clip) = self.current.take()?;
+        if clip.len() < self.samples(MIN_CLIP) {
+            return Some(clip);
         }
+        self.marks.push(at);
+        self.clips.push(clip);
+        None
+    }
+
+    fn samples(&self, d: Duration) -> usize {
+        (self.rate as u128 * d.as_millis() / 1000) as usize
     }
 
     pub fn holding(&self) -> bool {
@@ -115,7 +130,7 @@ mod tests {
         t.begin(16_000);
         assert!(t.holding());
         t.feed(&vec![0.1; 9_600]); // 200 ms at 48 kHz
-        t.end();
+        assert_eq!(t.end(), None);
         assert!(!t.holding());
         assert_eq!(t.marks, vec![16_000]);
         assert_eq!(t.clips.len(), 1);
@@ -127,9 +142,29 @@ mod tests {
         let mut t = SoundTake::new(48_000);
         t.begin(0);
         t.feed(&vec![0.1; 4_800]); // 100 ms
-        t.end();
+        assert_eq!(t.end().map(|a| a.len()), Some(4_800), "the tap's audio goes back to the speech");
         assert!(t.is_empty());
         assert!(t.marks.is_empty());
+    }
+
+    #[test]
+    fn a_kept_sound_gives_nothing_back() {
+        let mut t = SoundTake::new(16_000);
+        t.begin(0);
+        t.feed(&vec![0.1; 16_000]);
+        assert_eq!(t.end(), None);
+    }
+
+    #[test]
+    fn a_sound_ends_by_itself_at_30_seconds() {
+        let mut t = SoundTake::new(1_000);
+        t.begin(0);
+        t.feed(&vec![0.1; 29_000]);
+        assert!(t.holding());
+        let rest = t.feed(&vec![0.2; 2_000]);
+        assert!(!t.holding(), "a key whose release was lost must not swallow the dictation");
+        assert_eq!(t.clips[0].len(), 30_000);
+        assert_eq!(rest, vec![0.2; 1_000], "what comes after the limit is speech again");
     }
 
     #[test]
