@@ -1284,6 +1284,7 @@ body {
 }
 .color-field__hex {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -1395,8 +1396,9 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  /* Fits the prompt and the "Esc para cancelar" hint, so recording does not
-     resize it; 312 + two 26px buttons + gaps stays under the 400px row. */
+  /* Fits the recording prompt, so recording does not resize it (its hint
+     goes on a line below); 312 + two 26px buttons + gaps stays under the
+     400px row. */
   min-width: 312px;
   height: 36px;
   padding: 0 12px;
@@ -1445,9 +1447,11 @@ body {
   margin-left: auto;
   color: var(--text-3);
 }
-.hotkey__hint {
+.hotkey__under {
+  flex-basis: 100%;
+  text-align: right;
   font-size: var(--fs-xs);
-  white-space: nowrap;
+  color: var(--text-3);
 }
 .hotkey__error {
   flex-basis: 100%;
@@ -2885,8 +2889,9 @@ body {
 }
 .hk-guide__steps {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 8px 14px;
   margin: 0;
   padding: 0 2px;
   list-style: none;

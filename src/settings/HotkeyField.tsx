@@ -240,7 +240,7 @@ export function HotkeyField({
           <Keycaps accel={value} />
         )}
         <span className="hotkey__end">
-          {busy ? <Spinner size={14} /> : editing ? <span className="hotkey__hint">{t.hint}</span> : locked ? <Lock size={14} /> : null}
+          {busy ? <Spinner size={14} /> : locked ? <Lock size={14} /> : null}
         </span>
       </div>
       {/* The field's accessible name is its shortcut, so its prompt and hint are announced from here. */}
@@ -273,6 +273,13 @@ export function HotkeyField({
       >
         <X size={16} />
       </IconButton>
+      {/* Its own line: next to the prompt it ran past the edge of the panel.
+          Announced from the status above. */}
+      {editing && (
+        <span className="hotkey__under" aria-hidden="true">
+          {t.hint}
+        </span>
+      )}
       {pending && (
         <div className="hotkey__warn" role="alert">
           <span>{t.blocks(accelText(pending), !pending.includes("+"))}</span>
