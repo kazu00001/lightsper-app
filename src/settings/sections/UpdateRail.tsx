@@ -51,8 +51,9 @@ export function UpdateRail({ st }: { st: UpdateState }) {
         aria-valuemax={100}
         aria-valuenow={Math.round(value * 100)}
       >
-        <span className="upd-rail__fill" style={{ transform: `scaleX(${value})` }} />
-        <span className="upd-rail__head" style={{ left: `${value * 100}%` }} />
+        {/* One object: the head is the light's own end (::after), so the two
+            can never drift apart, and growing keeps that end round. */}
+        <span className="upd-rail__fill" style={{ width: `${Number((value * 100).toFixed(2))}%` }} />
       </div>
       <ol className="upd-rail__stages">
         {STAGES.map((s, i) => (

@@ -48,6 +48,18 @@ describe("UpdateRail", () => {
     expect(host.querySelector(".stepper")).toBeNull();
   });
 
+  it("draws the light and its head as one object that grows, so they never part", () => {
+    render(st("downloading", 0.5));
+    const track = host.querySelector('[role="progressbar"]')!;
+    const fill = host.querySelector<HTMLElement>(".upd-rail__fill")!;
+    // The head is the light's own end, not a second element moved apart.
+    expect(track.children).toHaveLength(1);
+    expect(host.querySelector(".upd-rail__head")).toBeNull();
+    // It grows (keeping its rounded end round) instead of being squashed.
+    expect(fill.style.width).toBe("37%");
+    expect(fill.style.transform).toBe("");
+  });
+
   it("marks what is done and says the app will restart while installing", () => {
     render(st("installing"));
     expect(stages().map((s) => s[1])).toEqual(["is-done", "is-done", "is-current"]);
