@@ -197,8 +197,8 @@ impl Bitmap {
         Ok(out)
     }
 
-    /// Uncompressed 32-bit top-down BMP — the fastest format for a webview to
-    /// decode (used to show the frozen screen instantly).
+    /// Uncompressed 32-bit top-down BMP: no encoding work, but large (a
+    /// wide screen is ~19 MB), so the frozen screen is served as PNG instead.
     pub fn encode_bmp(&self) -> Vec<u8> {
         bmp_from_bgra(self.w, self.h, &self.bgra)
     }
