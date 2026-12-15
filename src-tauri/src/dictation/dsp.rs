@@ -252,21 +252,19 @@ pub fn trim_silence(samples16k: &[f32]) -> Vec<f32> {
     out
 }
 
-/// Frames of quiet that end a phrase for `quiet_tail`: past the 200 ms pad
-/// `trim_silence` keeps, so more silence no longer changes what it keeps.
-const QUIET_TAIL_FRAMES: usize = 12;
+/// Frames at the end of the audio whose trimming more audio can still
+/// change: a frame is kept up to 10 frames (the pad) from a voiced one, and
+/// a frame's voice check reads the next frame, whose samples may be partial.
+const UNSETTLED_FRAMES: usize = 12;
 
-/// Whether the audio ends in a pause: its last 240 ms are below the speech
-/// level. Encoding a dictation's audio at such a pause gives what the stop
-/// would send, when nothing but silence follows.
-pub fn quiet_tail(samples16k: &[f32]) -> bool {
-    let need = QUIET_TAIL_FRAMES * FRAME;
-    samples16k.len() >= need && frame_rms(&samples16k[samples16k.len() - need..], FRAME).iter().all(|&r| r < MIN_THRESHOLD)
-}
-
-/// Whether a block holds a frame loud enough to be speech on its own.
-pub fn loud(samples16k: &[f32]) -> bool {
-    frame_rms(samples16k, FRAME).iter().any(|&r| r >= MIN_THRESHOLD)
+/// The start of `trim_silence(samples16k)` that more audio cannot change
+/// while the room's noise level holds (in a quiet room the thresholds sit at
+/// their floors): what can be encoded while the user is still speaking.
+/// The stop checks the final trim really starts with it before using it.
+pub fn settled_trim(samples16k: &[f32]) -> Vec<f32> {
+    let mut t = trim_silence(samples16k);
+    t.truncate(t.len().saturating_sub(UNSETTLED_FRAMES * FRAME));
+    t
 }
 
 /// Chunking policy for streaming/long audio (sample counts at 16 kHz).
@@ -479,21 +477,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_quiet_tail_is_spotted_only_after_the_pad() {
-        let mut a = tone(1.0, 0.2, 200.0, RATE);
-        assert!(!quiet_tail(&a), "still talking");
-        a.extend(vec![0.0005f32; (0.1 * RATE as f32) as usize]);
-        assert!(!quiet_tail(&a), "100 ms of silence is still inside the kept pad");
-        a.extend(vec![0.0005f32; (0.2 * RATE as f32) as usize]);
-        assert!(quiet_tail(&a), "300 ms of silence: the pause is past the pad");
-        assert!(!quiet_tail(&[]));
-    }
-
-    #[test]
-    fn loud_finds_speech_in_a_block() {
-        assert!(loud(&tone(0.1, 0.2, 200.0, RATE)));
-        assert!(!loud(&vec![0.0005f32; 3200]));
-        assert!(!loud(&[]));
+    fn later_audio_never_changes_the_settled_start_of_the_trim() {
+        // Phrases, pauses and a soft voiced word, in a quiet room.
+        let quiet = |secs: f32| vec![0.0005f32; (secs * RATE as f32) as usize];
+        let mut x = quiet(0.4);
+        x.extend(tone(1.2, 0.2, 200.0, RATE));
+        x.extend(quiet(0.7));
+        x.extend(tone(0.3, 0.004, 180.0, RATE));
+        x.extend(quiet(0.5));
+        x.extend(tone(0.8, 0.2, 220.0, RATE));
+        x.extend(quiet(0.3));
+        let full = trim_silence(&x);
+        let mut settled_any = false;
+        for end in (1..=x.len()).step_by(1237) {
+            let settled = settled_trim(&x[..end]);
+            assert!(full.starts_with(&settled), "audio up to {end} settled on something the stop does not send");
+            settled_any |= !settled.is_empty();
+        }
+        assert!(settled_any, "speech settles while it is spoken");
+        let at_stop = settled_trim(&x);
+        assert!(full.starts_with(&at_stop) && full.len() - at_stop.len() <= 12 * FRAME, "only the last 240 ms are left");
     }
 
     #[test]
