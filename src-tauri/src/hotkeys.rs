@@ -30,7 +30,7 @@ pub enum Action {
     DictateSend,
     /// Optional ("Editar con la voz"): registered only while it is on.
     VoiceEdit,
-    /// Optional ("Efectos de sonido"): held during a dictation, that audio
+    /// Optional ("Sonidos en el dictado"): held during a dictation, that audio
     /// becomes an attachment. Registered only while on and once a shortcut
     /// is set (it ships with none).
     SoundEffect,
@@ -64,7 +64,7 @@ impl Action {
             Action::Replay => "grabación hacia atrás",
             Action::DictateSend => "dictar y enviar",
             Action::VoiceEdit => "editar con la voz",
-            Action::SoundEffect => "efecto de sonido",
+            Action::SoundEffect => "sonido en el dictado",
         }
     }
 

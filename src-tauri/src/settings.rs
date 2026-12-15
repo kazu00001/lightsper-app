@@ -100,7 +100,7 @@ pub struct Transcription {
     /// Optional ("Editar con la voz"): a hotkey rewrites the selected text
     /// as a spoken instruction says. Sends the selection to Groq.
     pub voice_edit: bool,
-    /// Optional ("Efectos de sonido"): a held hotkey turns part of a
+    /// Optional ("Sonidos en el dictado"): a held hotkey turns part of a
     /// dictation into an audio attachment. Its hotkey registers only while on.
     pub sound_effects: bool,
     /// How long transcripts are kept: "48h" (default) | "7d" | "30d" | "never".
