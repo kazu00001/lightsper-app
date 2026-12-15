@@ -129,7 +129,7 @@ export interface AppliedTheme {
   decoded: Promise<void>;
 }
 
-/** Liviano and Ultra ahorro: the pages' CSS and motion helpers read this root mark. */
+/** Liviano ("saver" is the former Ultra ahorro): the pages' CSS and motion helpers read this root mark. */
 function applyLowPower(power: string | undefined): void {
   if (power === "light" || power === "saver") document.documentElement.dataset.lite = "on";
   else delete document.documentElement.dataset.lite;

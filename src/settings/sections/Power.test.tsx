@@ -1,4 +1,4 @@
-// Consumo: its own section, three levels, and under each one what it takes
+// Consumo: its own section, two levels, and under each one what it takes
 // away, so nobody picks a level blind.
 
 import { act } from "react";
@@ -34,11 +34,17 @@ const levels = () => [...host.querySelectorAll<HTMLButtonElement>("[role='radiog
 const card = (i: number) => levels()[i].closest(".power-card")!;
 
 describe("Consumo", () => {
-  it("offers Completo, Liviano and Ultra ahorro, Completo by default", async () => {
+  it("offers Completo and Liviano, Completo by default", async () => {
     await show(undefined);
-    expect(levels().map((b) => b.querySelector("strong")!.textContent)).toEqual(["Completo", "Liviano", "Ultra ahorro"]);
-    expect(levels().map((b) => b.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
-    expect(host.textContent).toContain("Todas las funciones andan en los tres niveles");
+    expect(levels().map((b) => b.querySelector("strong")!.textContent)).toEqual(["Completo", "Liviano"]);
+    expect(levels().map((b) => b.getAttribute("aria-checked"))).toEqual(["true", "false"]);
+    expect(host.textContent).toContain("Todas las funciones andan en los dos niveles");
+    expect(host.textContent).not.toContain("Ultra ahorro");
+  });
+
+  it("shows a level saved as Ultra ahorro, now merged, as Liviano", async () => {
+    await show("saver");
+    expect(levels().map((b) => b.getAttribute("aria-checked"))).toEqual(["false", "true"]);
   });
 
   it("says under each level what it takes away", async () => {
@@ -47,26 +53,26 @@ describe("Consumo", () => {
     expect(card(1).textContent).toContain("Quita");
     expect(card(1).textContent).toContain("animaciones");
     expect(card(1).textContent).toContain("medidor de voz en vivo");
-    expect(card(2).textContent).toContain("Todo lo de Liviano");
-    expect(card(2).textContent).toContain("el portapapeles, los avisos y la barra de grabación");
-    expect(card(2).textContent).toContain("El dictado y la captura siguen listos al instante");
+    expect(card(1).textContent).toContain("el modelo para dictar sin internet");
+    expect(card(1).textContent).toContain("Todas las ventanas se siguen abriendo al instante");
   });
 
   it("saves the chosen level and marks it", async () => {
     await show("normal");
-    await act(async () => levels()[2].click());
-    expect(save).toHaveBeenCalledWith({ appearance: { power: "saver" } });
-    await show("saver");
-    expect(levels()[2].getAttribute("aria-checked")).toBe("true");
-    expect(card(2).classList.contains("is-on")).toBe(true);
     await act(async () => levels()[1].click());
     expect(save).toHaveBeenCalledWith({ appearance: { power: "light" } });
+    await show("light");
+    expect(levels()[1].getAttribute("aria-checked")).toBe("true");
+    expect(card(1).classList.contains("is-on")).toBe(true);
+    await act(async () => levels()[0].click());
+    expect(save).toHaveBeenCalledWith({ appearance: { power: "normal" } });
   });
 
   it("moves the choice with the arrow keys", async () => {
+    await show("normal");
+    await act(async () => levels()[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
+    expect(save).toHaveBeenCalledWith({ appearance: { power: "light" } });
     await show("light");
-    await act(async () => levels()[1].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
-    expect(save).toHaveBeenCalledWith({ appearance: { power: "saver" } });
     await act(async () => levels()[1].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })));
     expect(save).toHaveBeenCalledWith({ appearance: { power: "normal" } });
   });

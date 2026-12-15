@@ -134,7 +134,7 @@ describe("applyTheme low power", () => {
   const withLite = (power?: string) => ({ appearance: { customBackground: null, power } }) as unknown as Settings;
   afterEach(() => delete root.dataset.lite);
 
-  it("marks the page in Liviano and Ultra ahorro and clears it in Completo", async () => {
+  it("marks the page in Liviano, also when saved as the former Ultra ahorro, and clears it in Completo", async () => {
     window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
     const { applyTheme } = await import("./theme");
     await applyTheme(withLite("light"));

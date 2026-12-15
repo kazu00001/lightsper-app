@@ -86,7 +86,7 @@ pub fn prewarm(app: &AppHandle) {
 
 /// Show a toast. Safe from any thread.
 pub fn show(app: &AppHandle, text: &str, kind: Kind) {
-    // Closed while hidden in "Ultra ahorro": built again, and the toast
+    // Closed while hidden (built on use): built again, and the toast
     // waits in the queue until its page is ready.
     if app.get_webview_window(LABEL).is_none() {
         prewarm(app);
@@ -117,7 +117,7 @@ pub fn show(app: &AppHandle, text: &str, kind: Kind) {
     });
 }
 
-/// Build the toast page if it was let go (Ultra ahorro closes it while
+/// Build the toast page if it was let go (it is closed while
 /// hidden) and wait, up to `max`, until it listens. From a worker thread.
 pub fn ensure_ready(app: &AppHandle, max: std::time::Duration) -> bool {
     if app.get_webview_window(LABEL).is_none() {

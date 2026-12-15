@@ -11,20 +11,18 @@ pub enum Level {
     /// "Completo": everything preloaded and animated, except the windows built
     /// on use in every level (`always_on_demand`).
     Normal,
-    /// "Liviano": no costly motion; hidden pages rest sooner.
+    /// "Liviano": no costly motion; hidden pages rest sooner and the local
+    /// model is let go sooner. Every window a hotkey or a click opens stays
+    /// loaded (resting while hidden), as in "Completo".
     Light,
-    /// "Ultra ahorro": Liviano, and the local model is let go sooner. Every
-    /// window a hotkey or a click opens stays loaded (resting while hidden):
-    /// building one on use made its first open perceptibly slower.
-    Saver,
 }
 
 impl Level {
-    /// `appearance.power`; an unknown value is "Completo".
+    /// `appearance.power`; an unknown value is "Completo". "saver" (the
+    /// former "Ultra ahorro", merged into Liviano) is Liviano.
     pub fn from_setting(s: &str) -> Self {
         match s {
-            "light" => Level::Light,
-            "saver" => Level::Saver,
+            "light" | "saver" => Level::Light,
             _ => Level::Normal,
         }
     }
@@ -40,7 +38,6 @@ pub fn set(l: Level) {
 pub fn level() -> Level {
     match LEVEL.load(Ordering::Relaxed) {
         1 => Level::Light,
-        2 => Level::Saver,
         _ => Level::Normal,
     }
 }
@@ -60,13 +57,13 @@ pub fn keeps_full_speed(label: &str) -> bool {
     label == "dictation" || label.starts_with("capture-")
 }
 
-/// How long a hidden page waits before it rests, or in "Ultra ahorro" closes.
+/// How long a hidden page waits before it rests, or closes if built on use.
 pub fn hidden_grace(l: Level, label: &str) -> Duration {
     match l {
         _ if keeps_full_speed(label) => Duration::from_secs(20),
         _ if closes_when_hidden(l, label) => Duration::from_secs(30),
         Level::Normal => Duration::from_secs(20),
-        Level::Light | Level::Saver => Duration::from_secs(5),
+        Level::Light => Duration::from_secs(5),
     }
 }
 
@@ -111,7 +108,8 @@ mod tests {
     fn the_setting_names_the_level_and_anything_else_is_complete() {
         assert_eq!(Level::from_setting("normal"), Level::Normal);
         assert_eq!(Level::from_setting("light"), Level::Light);
-        assert_eq!(Level::from_setting("saver"), Level::Saver);
+        // "Ultra ahorro" was merged into Liviano.
+        assert_eq!(Level::from_setting("saver"), Level::Light);
         assert_eq!(Level::from_setting("turbo"), Level::Normal);
         assert_eq!(Level::from_setting(""), Level::Normal);
     }
@@ -120,12 +118,12 @@ mod tests {
     fn the_clipboard_panel_stays_loaded_in_every_level() {
         // Built on use it took 217 ms to show instead of 15 ms (measured on
         // 0.6.6): a memory cut may never add a wait. It rests while hidden.
-        for l in [Level::Normal, Level::Light, Level::Saver] {
+        for l in [Level::Normal, Level::Light] {
             assert!(preloads(l, "clipboard"), "{l:?}");
             assert!(!closes_when_hidden(l, "clipboard"), "{l:?}");
             assert!(!may_close_now(l, "clipboard", false), "{l:?}");
         }
-        assert_eq!(hidden_grace(Level::Saver, "clipboard"), Duration::from_secs(5));
+        assert_eq!(hidden_grace(Level::Light, "clipboard"), Duration::from_secs(5));
     }
 
     #[test]
@@ -133,13 +131,12 @@ mod tests {
         assert_eq!(hidden_grace(Level::Normal, "dictation"), Duration::from_secs(20));
         assert_eq!(hidden_grace(Level::Normal, "clipboard"), Duration::from_secs(20));
         assert_eq!(hidden_grace(Level::Light, "clipboard"), Duration::from_secs(5));
-        assert_eq!(hidden_grace(Level::Saver, "tray"), Duration::from_secs(5));
     }
 
     #[test]
     fn dictation_and_capture_wait_as_long_as_in_completo_whatever_the_level() {
         // A rested page takes a moment to wake: these two must feel instant.
-        for l in [Level::Normal, Level::Light, Level::Saver] {
+        for l in [Level::Normal, Level::Light] {
             for label in ["dictation", "capture-0", "capture-1"] {
                 assert_eq!(hidden_grace(l, label), Duration::from_secs(20), "{l:?} {label}");
             }
@@ -149,10 +146,10 @@ mod tests {
 
     #[test]
     fn only_the_windows_built_on_use_are_closed_when_hidden() {
-        assert!(closes_when_hidden(Level::Saver, "toast"));
-        assert!(!closes_when_hidden(Level::Saver, "capture-1"));
-        assert!(!closes_when_hidden(Level::Saver, "dictation"));
-        assert!(!closes_when_hidden(Level::Saver, "tray"));
+        assert!(closes_when_hidden(Level::Light, "toast"));
+        assert!(!closes_when_hidden(Level::Light, "capture-1"));
+        assert!(!closes_when_hidden(Level::Light, "dictation"));
+        assert!(!closes_when_hidden(Level::Light, "tray"));
         assert!(!closes_when_hidden(Level::Light, "clipboard"));
         assert!(!closes_when_hidden(Level::Normal, "clipboard"));
     }
@@ -160,15 +157,15 @@ mod tests {
     #[test]
     fn a_running_recording_keeps_its_windows() {
         for l in ["recbar", "recframe", "recclicks"] {
-            assert!(may_close_now(Level::Saver, l, false), "{l}");
-            assert!(!may_close_now(Level::Saver, l, true), "{l}");
+            assert!(may_close_now(Level::Light, l, false), "{l}");
+            assert!(!may_close_now(Level::Light, l, true), "{l}");
         }
-        assert!(may_close_now(Level::Saver, "toast", true));
+        assert!(may_close_now(Level::Light, "toast", true));
     }
 
     #[test]
     fn startup_preloads_every_window_not_built_on_use() {
-        for l in [Level::Normal, Level::Light, Level::Saver] {
+        for l in [Level::Normal, Level::Light] {
             for label in ["tray", "dictation", "capture-0", "clipboard"] {
                 assert!(preloads(l, label), "{l:?} {label}");
             }
@@ -179,7 +176,7 @@ mod tests {
     fn recording_windows_and_toasts_are_built_on_use_in_every_level() {
         // Each is a page of its own held in memory; they are needed only
         // while recording or for a moment, so no level keeps them loaded.
-        for l in [Level::Normal, Level::Light, Level::Saver] {
+        for l in [Level::Normal, Level::Light] {
             for label in ["toast", "recbar", "recframe", "recclicks"] {
                 assert!(closes_when_hidden(l, label), "{l:?} {label}");
                 assert!(!preloads(l, label), "{l:?} {label}");
@@ -187,7 +184,7 @@ mod tests {
             }
             assert!(!may_close_now(l, "recframe", true), "a recording keeps its frame");
         }
-        // The clipboard panel opens on a hotkey: kept loaded but in Ultra ahorro.
+        // The clipboard panel opens on a hotkey: kept loaded in every level.
         assert!(preloads(Level::Normal, "clipboard"));
         assert!(!closes_when_hidden(Level::Light, "clipboard"));
     }
@@ -215,8 +212,8 @@ mod tests {
 
     #[test]
     fn the_current_level_is_shared() {
-        set(Level::Saver);
-        assert_eq!(level(), Level::Saver);
+        set(Level::Light);
+        assert_eq!(level(), Level::Light);
         set(Level::Normal);
         assert_eq!(level(), Level::Normal);
     }

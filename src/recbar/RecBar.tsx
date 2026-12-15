@@ -431,7 +431,7 @@ const SETTLED = 0.004;
 /** Your voice while recording: polls the mic level and eases each bar
  *  (up in ~90 ms, down in ~500 ms) so it moves smoothly, never flickers. */
 function Meter({ active: running }: { active: boolean }) {
-  // Liviano and Ultra ahorro: the bars stay at rest; no level reads, no frames.
+  // Liviano: the bars stay at rest; no level reads, no frames.
   const active = running && !isLowPower();
   const wrap = useRef<HTMLSpanElement>(null);
   const target = useRef(0);

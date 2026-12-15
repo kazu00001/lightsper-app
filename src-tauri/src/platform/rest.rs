@@ -47,7 +47,7 @@ impl RestBook {
         self.0.get(label).is_some_and(|p| p.turn == ticket && p.resting)
     }
 
-    /// "Ultra ahorro" is about to close the window of `ticket`. True, once,
+    /// A window built on use is about to be closed (`ticket`). True, once,
     /// when no show came since the timer; the page then starts over.
     pub fn close(&mut self, label: &str, ticket: u64) -> bool {
         if !self.still_due(label, ticket) {

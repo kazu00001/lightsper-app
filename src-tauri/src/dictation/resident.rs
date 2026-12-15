@@ -21,7 +21,6 @@ pub fn idle_after(level: Level) -> Duration {
     match level {
         Level::Normal => Duration::from_secs(300),
         Level::Light => Duration::from_secs(120),
-        Level::Saver => Duration::from_secs(60),
     }
 }
 
@@ -303,7 +302,6 @@ mod tests {
     fn the_model_is_let_go_sooner_the_lighter_the_level() {
         assert_eq!(idle_after(Level::Normal), Duration::from_secs(300));
         assert_eq!(idle_after(Level::Light), Duration::from_secs(120));
-        assert_eq!(idle_after(Level::Saver), Duration::from_secs(60));
     }
 
     #[test]

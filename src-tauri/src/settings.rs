@@ -160,20 +160,16 @@ pub struct Appearance {
     /// | "system" (follows Windows).
     pub mode: String,
     /// Consumo: "normal" (Completo) | "light" (Liviano: no frame loops, live
-    /// meters, looping animations or blur; hidden pages rest sooner) |
-    /// "saver" (Ultra ahorro: Liviano, and the local model is let go
-    /// sooner). See `crate::power`.
+    /// meters, looping animations or blur; hidden pages rest sooner and
+    /// the local model is let go sooner). "saver", the former Ultra ahorro,
+    /// is read as "light". See `crate::power`.
     pub power: String,
 }
 
 impl Appearance {
-    /// Liviano or Ultra ahorro: the costly motion is off.
+    /// Liviano: the costly motion is off.
     pub fn is_light(&self) -> bool {
         crate::power::Level::from_setting(&self.power) != crate::power::Level::Normal
-    }
-
-    pub fn is_saver(&self) -> bool {
-        crate::power::Level::from_setting(&self.power) == crate::power::Level::Saver
     }
 }
 
@@ -486,6 +482,10 @@ impl Settings {
         let d = Settings::default();
         self.version = SETTINGS_VERSION;
         one_of(&mut self.ui_language, &["es", "en"], "es");
+        // "Ultra ahorro" was merged into Liviano.
+        if self.appearance.power == "saver" {
+            self.appearance.power = "light".into();
+        }
 
         let t = &mut self.transcription;
         one_of(&mut t.engine, &["groq", "local"], "groq");
@@ -910,11 +910,11 @@ mod tests {
     fn power_level_is_complete_by_default_and_kept_when_chosen() {
         let d = Settings::default().appearance;
         assert_eq!(d.power, "normal");
-        assert!(!d.is_light() && !d.is_saver());
-        for (level, light, saver) in [("light", true, false), ("saver", true, true), ("normal", false, false)] {
+        assert!(!d.is_light());
+        for (level, light) in [("light", true), ("normal", false)] {
             let s = parse(&format!(r#"{{"version":3,"appearance":{{"power":"{level}"}}}}"#)).unwrap();
             assert_eq!(s.appearance.power, level);
-            assert_eq!((s.appearance.is_light(), s.appearance.is_saver()), (light, saver), "{level}");
+            assert_eq!(s.appearance.is_light(), light, "{level}");
             assert_eq!(serde_json::to_value(&s).unwrap()["appearance"]["power"], json!(level));
         }
         // An unknown level behaves as Completo; older files have none.
@@ -922,6 +922,16 @@ mod tests {
         assert!(!odd.appearance.is_light());
         let old = parse(r#"{"version":3,"appearance":{"theme":"slate"}}"#).unwrap();
         assert_eq!(old.appearance.power, "normal");
+    }
+
+    #[test]
+    fn ultra_ahorro_chosen_before_becomes_liviano() {
+        // The two levels were merged: a file or an import that still says
+        // "saver" keeps the light look and is saved as Liviano.
+        let s = parse(r#"{"version":4,"appearance":{"power":"saver"}}"#).unwrap();
+        assert_eq!(s.appearance.power, "light");
+        assert!(s.appearance.is_light());
+        assert_eq!(serde_json::to_value(&s).unwrap()["appearance"]["power"], json!("light"));
     }
 
     // ---- backup: reset / export / import ----
