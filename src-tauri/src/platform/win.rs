@@ -997,14 +997,57 @@ pub fn show_and_focus<R: Runtime>(w: &WebviewWindow<R>) {
     let _ = w.set_focus();
 }
 
+/// The running Windows version as (major, minor, build). `RtlGetVersion`
+/// reports the real one even without a compatibility manifest.
+pub fn os_version() -> Option<(u32, u32, u32)> {
+    #[repr(C)]
+    struct OsVersionInfoW {
+        size: u32,
+        major: u32,
+        minor: u32,
+        build: u32,
+        platform: u32,
+        csd: [u16; 128],
+    }
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn RtlGetVersion(info: *mut OsVersionInfoW) -> i32;
+    }
+    let mut info = OsVersionInfoW {
+        size: std::mem::size_of::<OsVersionInfoW>() as u32,
+        major: 0,
+        minor: 0,
+        build: 0,
+        platform: 0,
+        csd: [0; 128],
+    };
+    // SAFETY: `info` is a valid, correctly sized OSVERSIONINFOW; the call only fills it.
+    let status = unsafe { RtlGetVersion(&mut info) };
+    (status == 0).then_some((info.major, info.minor, info.build))
+}
+
 /// Keep the window out of screenshots and recordings (WDA_EXCLUDEFROMCAPTURE).
+/// Only where Windows supports it, and only if it took: an older build would
+/// show the window as a black box in every capture, which is worse than
+/// letting it appear.
 pub fn exclude_from_capture<R: Runtime>(w: &WebviewWindow<R>, on: bool) {
     let hwnd = hwnd_of(w);
     if hwnd == 0 {
         return;
     }
+    let build = os_version().map_or(0, |v| v.2);
     unsafe {
-        let _ = SetWindowDisplayAffinity(h(hwnd), if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE });
+        if !on || !super::capture_exclusion_supported(build) {
+            let _ = SetWindowDisplayAffinity(h(hwnd), WDA_NONE);
+            return;
+        }
+        let set = SetWindowDisplayAffinity(h(hwnd), WDA_EXCLUDEFROMCAPTURE);
+        let mut applied = 0u32;
+        let read = GetWindowDisplayAffinity(h(hwnd), &mut applied);
+        if set.is_err() || read.is_err() || applied != WDA_EXCLUDEFROMCAPTURE.0 {
+            log::warn!("capture: Windows did not exclude a window from captures (build {build}); leaving it visible");
+            let _ = SetWindowDisplayAffinity(h(hwnd), WDA_NONE);
+        }
     }
 }
 

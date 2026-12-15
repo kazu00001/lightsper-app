@@ -21,6 +21,16 @@ pub struct WindowInfo {
     pub monitor: isize,
 }
 
+/// First Windows build (10 version 2004) where `WDA_EXCLUDEFROMCAPTURE`
+/// leaves a window out of captures. Earlier builds, which debloated
+/// "optimized" Windows 10 editions are often based on, treat it as
+/// `WDA_MONITOR` and paint the window black in every screenshot.
+pub const CAPTURE_EXCLUSION_BUILD: u32 = 19041;
+
+pub fn capture_exclusion_supported(build: u32) -> bool {
+    build >= CAPTURE_EXCLUSION_BUILD
+}
+
 #[cfg(windows)]
 mod rest;
 #[cfg(windows)]
@@ -288,6 +298,15 @@ pub fn elevation_blocks(target_elevated: Option<bool>, own_elevated: Option<bool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_hides_a_window_from_captures_only_from_windows_10_2004() {
+        // 1809 (LTSC 2019) and 1909 paint an excluded window black instead.
+        assert!(!capture_exclusion_supported(17763));
+        assert!(!capture_exclusion_supported(18363));
+        assert!(capture_exclusion_supported(19041));
+        assert!(capture_exclusion_supported(26100));
+    }
 
     #[test]
     fn input_is_blocked_only_for_an_elevated_target_and_a_normal_process() {
