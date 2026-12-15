@@ -919,7 +919,8 @@ pub async fn rpc_bin(
     }
 }
 
-/// `http://ct.localhost/capture/frame/<index>?gen=<n>` → raw BMP of that view.
+/// `http://ct.localhost/capture/frame/<index>?gen=<n>` → that view as PNG
+/// (raw BMP if encoding fails).
 pub fn protocol(_app: &AppHandle, path: &str) -> Option<ProtoResponse> {
     let (index, gen) = frame::parse_frame_path(path)?;
     let (bitmap, src, started) = {
@@ -928,14 +929,20 @@ pub fn protocol(_app: &AppHandle, path: &str) -> Option<ProtoResponse> {
         (s.bitmap.clone()?, s.view(index).ok()?.src, s.started)
     };
     let t = Instant::now();
-    let body = frame::bmp_crop(&bitmap, src);
+    let (body, mime) = match frame::frame_png(&bitmap, src) {
+        Ok(png) => (png, "image/png"),
+        Err(e) => {
+            log::warn!("capture: frame {index} not encoded as PNG ({e}), sent as BMP");
+            (frame::bmp_crop(&bitmap, src), "image/bmp")
+        }
+    };
     log::info!(
         "latency: capture frame {index} encoded {:.1}ms, served at {:.0}ms ({} KB)",
         t.elapsed().as_secs_f64() * 1000.0,
         started.elapsed().as_secs_f64() * 1000.0,
         body.len() / 1024
     );
-    Some(ProtoResponse::new(body, "image/bmp"))
+    Some(ProtoResponse::new(body, mime))
 }
 
 #[cfg(test)]

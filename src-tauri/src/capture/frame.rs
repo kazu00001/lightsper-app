@@ -75,6 +75,17 @@ pub fn bmp_crop(bmp: &Bitmap, r: Rect) -> Vec<u8> {
     out
 }
 
+/// One view of the frozen screen as a fast PNG. The overlay paints it far
+/// sooner than the BMP: a 3440x1440 view is ~19 MB as BMP and has to cross
+/// into the webview before it can be decoded, while the PNG is a tenth of
+/// that and takes ~17 ms to encode. Lossless and opaque, so the pixels the
+/// page flattens annotations onto are the captured ones.
+pub fn frame_png(bmp: &Bitmap, r: Rect) -> anyhow::Result<Vec<u8>> {
+    let full = Rect::new(0, 0, bmp.w as i32, bmp.h as i32);
+    let r = r.intersect(&full).unwrap_or_default();
+    bmp.crop(r.x, r.y, r.w, r.h).encode_png()
+}
+
 /// Paint `rects` (px inside `bmp`, clamped to it) opaque white.
 pub fn blank_rects(bmp: &mut Bitmap, rects: &[Rect]) {
     let full = Rect::new(0, 0, bmp.w as i32, bmp.h as i32);
@@ -219,6 +230,33 @@ mod tests {
         assert_eq!(sel_to_src(view, Rect::new(1900, 1000, 100, 200)), Some(Rect::new(3820, 1000, 20, 80)));
         assert_eq!(sel_to_src(view, Rect::new(-50, -50, 40, 40)), None);
         assert_eq!(sel_to_src(view, Rect::new(5, 5, 0, 10)), None);
+    }
+
+    #[test]
+    fn frame_png_keeps_every_pixel_of_the_view() {
+        let bmp = Bitmap { w: 4, h: 3, bgra: (0..48).collect() };
+        let png = frame_png(&bmp, Rect::new(1, 1, 2, 2)).unwrap();
+        let img = image::load_from_memory(&png).unwrap().into_rgba8();
+        assert_eq!((img.width(), img.height()), (2, 2));
+        assert_eq!(img.into_raw(), bmp.crop(1, 1, 2, 2).to_rgba(), "lossless and opaque");
+        // Out-of-bounds rects are clamped, like the BMP.
+        let edge = image::load_from_memory(&frame_png(&bmp, Rect::new(3, 2, 5, 5)).unwrap()).unwrap();
+        assert_eq!((edge.width(), edge.height()), (1, 1));
+    }
+
+    #[test]
+    fn a_wide_frame_is_much_smaller_as_png_than_as_bmp() {
+        // A flat screen with a little text: what a desktop mostly is.
+        let (w, h) = (640u32, 360u32);
+        let mut bgra = vec![30u8; (w * h * 4) as usize];
+        for (i, p) in bgra.chunks_exact_mut(4).enumerate() {
+            if i % 97 < 5 {
+                p[0] = 220;
+            }
+        }
+        let bmp = Bitmap { w, h, bgra };
+        let full = Rect::new(0, 0, w as i32, h as i32);
+        assert!(frame_png(&bmp, full).unwrap().len() * 8 < bmp_crop(&bmp, full).len());
     }
 
     #[test]
