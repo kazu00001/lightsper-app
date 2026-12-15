@@ -163,7 +163,7 @@ fn setup(app: &AppHandle) {
     // windows are built right after, one per main-loop turn in order of likely
     // use, so the tray answers while they load. A hotkey that fires before its
     // window exists builds it on demand. Settings is built on its first open.
-    // "Ultra ahorro" preloads only the tray and the dictation window.
+    // Windows built on use in every level (toasts, recording) are skipped.
     let level = power::level();
     tray::prewarm(app);
     if power::preloads(level, toast::LABEL) {
@@ -198,8 +198,8 @@ fn setup(app: &AppHandle) {
 }
 
 /// The power level changed. The hidden windows the new level does not keep
-/// are closed; leaving "Ultra ahorro" loads the ones it keeps again, so their
-/// first use is instant.
+/// are closed, and any window it keeps that is missing is loaded again, so
+/// its first use is instant (each prewarm checks `power::preloads`).
 fn power_changed(app: &AppHandle, level: power::Level) {
     power::set(level);
     let app = app.clone();
@@ -209,10 +209,8 @@ fn power_changed(app: &AppHandle, level: power::Level) {
                 let _ = w.destroy();
             }
         }
-        if level != power::Level::Saver {
-            clipboard::prewarm_panel(&app);
-            recording::prewarm_windows(&app);
-        }
+        clipboard::prewarm_panel(&app);
+        recording::prewarm_windows(&app);
     });
 }
 
