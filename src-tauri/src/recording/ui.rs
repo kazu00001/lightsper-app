@@ -61,8 +61,8 @@ pub(super) fn bar_rect() -> Option<Rect> {
     *BAR_RECT.lock()
 }
 
-/// Build whichever of the two windows is missing (at startup, or on use in
-/// "Ultra ahorro"); one that exists is left exactly as it is.
+/// Build whichever of the two windows is missing (on use: they are let go
+/// while hidden); one that exists is left exactly as it is.
 pub fn prewarm(app: &AppHandle) {
     if win(app, BAR).is_none() {
         build_bar(app);

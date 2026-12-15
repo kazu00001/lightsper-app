@@ -91,7 +91,7 @@ img {
   }
 }
 
-/* Liviano and Ultra ahorro (appearance.power): the look stays, the motion that costs
+/* Liviano (appearance.power): the look stays, the motion that costs
    goes. Keyframe animations jump to their end (spinners and looping lights
    stand still) and nothing is blurred. Transitions stay as they are: they run
    only on a state change, and forcing a duration on every element made things

@@ -6,7 +6,7 @@ export type ControlsPosition = "right" | "left" | "top" | "bottom";
 export type PapersMotion = "wave" | "stairs";
 export type AudioSource = "none" | "mic" | "system" | "both";
 
-export type PowerLevel = "normal" | "light" | "saver";
+export type PowerLevel = "normal" | "light";
 
 export interface Settings {
   version: number;
@@ -54,7 +54,7 @@ export interface Settings {
     islandScale: number;
     controlsPosition: ControlsPosition;
     papersMotion: PapersMotion;
-    /** Consumo: Completo | Liviano | Ultra ahorro. */
+    /** Consumo: Completo | Liviano ("saver", the former Ultra ahorro, reads as Liviano). */
     power: PowerLevel;
   };
   hotkeys: {
