@@ -14,7 +14,7 @@ use tokio::sync::watch;
 
 use crate::error::{AppError, AppResult};
 
-pub const SETTINGS_VERSION: u32 = 3;
+pub const SETTINGS_VERSION: u32 = 4;
 pub const EVENT_CHANGED: &str = "settings:changed";
 
 // ---------------------------------------------------------------- schema ----
@@ -100,6 +100,9 @@ pub struct Transcription {
     /// Optional ("Editar con la voz"): a hotkey rewrites the selected text
     /// as a spoken instruction says. Sends the selection to Groq.
     pub voice_edit: bool,
+    /// Optional ("Efectos de sonido"): a held hotkey turns part of a
+    /// dictation into an audio attachment. Its hotkey registers only while on.
+    pub sound_effects: bool,
     /// How long transcripts are kept: "48h" (default) | "7d" | "30d" | "never".
     /// Audio is always deleted after 48 h.
     pub transcript_retention: String,
@@ -125,6 +128,7 @@ impl Default for Transcription {
             ai_polish: false,
             ai_polish_style: "clean".into(),
             voice_edit: false,
+            sound_effects: false,
             transcript_retention: "48h".into(),
         }
     }
@@ -613,6 +617,19 @@ fn migrate(mut raw: Value) -> Value {
             a.insert("folderModel".into(), Value::String("island".into()));
         }
     }
+    if version < 4 {
+        // Sound effects became an optional feature: a shortcut chosen
+        // before keeps working.
+        let chosen = raw.pointer("/hotkeys/soundEffect").and_then(Value::as_str).is_some_and(|k| !k.is_empty());
+        if chosen {
+            if let Some(o) = raw.as_object_mut() {
+                let t = o.entry("transcription").or_insert_with(|| Value::Object(Default::default()));
+                if let Some(t) = t.as_object_mut() {
+                    t.insert("soundEffects".into(), Value::Bool(true));
+                }
+            }
+        }
+    }
     raw
 }
 
@@ -995,6 +1012,19 @@ mod tests {
         let s = parse(r#"{"version":2,"clipboard":{"transcribeVideoVoice":false,"includeTranscriptOnCopy":false}}"#).unwrap();
         assert!(!s.clipboard.transcribe_video_voice);
         assert!(!s.clipboard.include_transcript_on_copy);
+    }
+
+    #[test]
+    fn a_sound_shortcut_chosen_before_the_switch_keeps_working() {
+        assert!(!Settings::default().transcription.sound_effects, "off by default");
+        let chosen = parse(r#"{"version":3,"hotkeys":{"soundEffect":"F9"}}"#).unwrap();
+        assert!(chosen.transcription.sound_effects);
+        assert_eq!(chosen.hotkeys.sound_effect, "F9");
+        let unset = parse(r#"{"version":3,"hotkeys":{"soundEffect":""}}"#).unwrap();
+        assert!(!unset.transcription.sound_effects);
+        // Turned off after the switch: stays off.
+        let off = parse(r#"{"version":4,"hotkeys":{"soundEffect":"F9"},"transcription":{"soundEffects":false}}"#).unwrap();
+        assert!(!off.transcription.sound_effects);
     }
 
     #[test]

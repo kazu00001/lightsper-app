@@ -101,18 +101,20 @@ pub fn init(app: &AppHandle) -> anyhow::Result<()> {
         let mut cur = pick(&rx.borrow().transcription);
         let mut send_on = rx.borrow().transcription.dictate_and_send;
         let mut edit_on = rx.borrow().transcription.voice_edit;
+        let mut sound_on = rx.borrow().transcription.sound_effects;
         while rx.changed().await.is_ok() {
-            let (next, hold, send, edit) = {
+            let (next, hold, send, edit, sound) = {
                 let t = &rx.borrow().transcription;
-                (pick(t), t.hold_to_talk, t.dictate_and_send, t.voice_edit)
+                (pick(t), t.hold_to_talk, t.dictate_and_send, t.voice_edit, t.sound_effects)
             };
             session::set_hold_to_talk(hold);
-            if send != send_on || edit != edit_on {
-                // "Dictar y enviar" and "Editar con la voz" register their
-                // hotkeys only while they are on.
-                let turned_on = crate::hotkeys::turned_on((send_on, send), (edit_on, edit));
+            if send != send_on || edit != edit_on || sound != sound_on {
+                // "Dictar y enviar", "Editar con la voz" and "Efectos de
+                // sonido" register their hotkeys only while they are on.
+                let turned_on = crate::hotkeys::turned_on((send_on, send), (edit_on, edit), (sound_on, sound));
                 send_on = send;
                 edit_on = edit;
+                sound_on = sound;
                 let errors = crate::hotkeys::register_all(&a);
                 let hk = rx.borrow().hotkeys.clone();
                 for action in turned_on {

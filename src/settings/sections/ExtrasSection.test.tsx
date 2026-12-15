@@ -17,6 +17,7 @@ vi.mock("../nav", () => nav);
 const AUTO = "Cortar solo al dejar de hablar";
 const HOLD = "Mantener apretado para hablar";
 const SEND = "Dictar y enviar";
+const SOUND = "Efectos de sonido";
 const POLISH = "Pulido con IA";
 const EDIT = "Editar con la voz";
 const DELAY = "Captura con espera";
@@ -42,16 +43,16 @@ afterEach(() => {
   host.remove();
 });
 
-type Dictation = { autoStopSecs?: number; aiPolish?: boolean; aiPolishStyle?: string; voiceEdit?: boolean; holdToTalk?: boolean; dictateAndSend?: boolean };
+type Dictation = { autoStopSecs?: number; aiPolish?: boolean; aiPolishStyle?: string; voiceEdit?: boolean; holdToTalk?: boolean; dictateAndSend?: boolean; soundEffects?: boolean };
 type Capture = { delayedCapture?: boolean; delaySecs?: number; searchText?: boolean; videoClickHighlight?: boolean };
 
 async function show(t: Dictation = {}, hasKey: boolean | "unknown" = true, c: Capture = {}, more: { quick?: boolean; pause?: boolean } = {}): Promise<void> {
   const settings = {
-    transcription: { autoStopSecs: 0, aiPolish: false, aiPolishStyle: "clean", voiceEdit: false, holdToTalk: false, dictateAndSend: false, ...t },
+    transcription: { autoStopSecs: 0, aiPolish: false, aiPolishStyle: "clean", voiceEdit: false, holdToTalk: false, dictateAndSend: false, soundEffects: false, ...t },
     capture: { delayedCapture: false, delaySecs: 3, searchText: false, videoClickHighlight: false, ...c },
     clipboard: { quickPasteNumbers: more.quick ?? false },
     app: { pauseHotkeysMenu: more.pause ?? false },
-    hotkeys: { dictation: "Alt+Shift+Space", capture: "Alt+Shift+KeyS", record: "Alt+Shift+KeyR", clipboard: "Alt+Shift+KeyV", voiceEdit: "Alt+Shift+KeyM", dictateSend: "Alt+Shift+KeyE" },
+    hotkeys: { dictation: "Alt+Shift+Space", capture: "Alt+Shift+KeyS", record: "Alt+Shift+KeyR", clipboard: "Alt+Shift+KeyV", voiceEdit: "Alt+Shift+KeyM", dictateSend: "Alt+Shift+KeyE", soundEffect: "F9" },
   };
   hook.useSectionSave.mockReturnValue({ settings, state: "saved", error: null, save, track: vi.fn() });
   if (hasKey === "unknown") api.secrets.groqStatus.mockRejectedValue(new Error("no backend"));
@@ -73,7 +74,7 @@ describe("ExtrasSection", () => {
     await show({ holdToTalk: true });
     const nav = host.querySelector<HTMLElement>('nav[aria-label="Grupos de funciones"]')!;
     const entries = [...nav.querySelectorAll<HTMLButtonElement>("button")];
-    expect(entries.map((b) => b.textContent)).toEqual(["Dictado1 de 5", "Capturas0 de 2", "Grabación0 de 1", "Portapapeles0 de 1", "Bandeja0 de 1"]);
+    expect(entries.map((b) => b.textContent)).toEqual(["Dictado1 de 6", "Capturas0 de 2", "Grabación0 de 1", "Portapapeles0 de 1", "Bandeja0 de 1"]);
     const scrolled: Element[] = [];
     Element.prototype.scrollIntoView = function (this: Element) {
       scrolled.push(this);
@@ -94,27 +95,27 @@ describe("ExtrasSection", () => {
     expect(save).toHaveBeenLastCalledWith({ capture: { videoClickHighlight: false } });
   });
 
-  it("lists the ten features in their groups, every one off, and counts the ones on", async () => {
+  it("lists the eleven features in their groups, every one off, and counts the ones on", async () => {
     await show();
     const text = host.textContent ?? "";
-    const order = ["Dictado", AUTO, HOLD, SEND, POLISH, EDIT, "Capturas", DELAY, SEARCH, "Grabación", CLICKS, "Portapapeles", QUICK, "Bandeja", PAUSE];
+    const order = ["Dictado", AUTO, HOLD, SEND, POLISH, EDIT, SOUND, "Capturas", DELAY, SEARCH, "Grabación", CLICKS, "Portapapeles", QUICK, "Bandeja", PAUSE];
     order.reduce((at, s) => {
       const i = text.indexOf(s, at);
       expect(i, s).toBeGreaterThanOrEqual(at);
       return i;
     }, 0);
-    for (const t of [AUTO, HOLD, SEND, POLISH, EDIT, DELAY, SEARCH, CLICKS, QUICK, PAUSE]) expect(sw(t).getAttribute("aria-checked"), t).toBe("false");
-    expect(host.querySelector(".tally")?.textContent).toBe("0 de 10 prendidas");
+    for (const t of [AUTO, HOLD, SEND, POLISH, EDIT, SOUND, DELAY, SEARCH, CLICKS, QUICK, PAUSE]) expect(sw(t).getAttribute("aria-checked"), t).toBe("false");
+    expect(host.querySelector(".tally")?.textContent).toBe("0 de 11 prendidas");
   });
 
   it("counts the features that are on", async () => {
     await show({ aiPolish: true, autoStopSecs: 2, holdToTalk: true }, true, { searchText: true });
-    expect(host.querySelector(".tally")?.textContent).toBe("4 de 10 prendidas");
+    expect(host.querySelector(".tally")?.textContent).toBe("4 de 11 prendidas");
     // One segment per feature; the ones that are on are lit.
     const segs = [...host.querySelectorAll(".tally__meter i")];
-    expect(segs).toHaveLength(10);
+    expect(segs).toHaveLength(11);
     expect(segs.filter((i) => i.classList.contains("is-on"))).toHaveLength(4);
-    expect(host.querySelector(".tally")?.getAttribute("aria-label")).toBe("4 de 10 prendidas");
+    expect(host.querySelector(".tally")?.getAttribute("aria-label")).toBe("4 de 11 prendidas");
   });
 
   it("turns holding the dictation shortcut on and off, and shows that shortcut", async () => {
@@ -137,6 +138,18 @@ describe("ExtrasSection", () => {
     expect(nav.goToSection).toHaveBeenCalledWith("hotkeys");
     await click(sw(SEND));
     expect(save).toHaveBeenLastCalledWith({ transcription: { dictateAndSend: false } });
+  });
+
+  it("turns sound effects on and off, shows their shortcut and, while on, leads to Atajos", async () => {
+    await show();
+    expect(row(SOUND).querySelector(".facts [aria-label='F9']")).not.toBeNull();
+    await click(sw(SOUND));
+    expect(save).toHaveBeenLastCalledWith({ transcription: { soundEffects: true } });
+    await show({ soundEffects: true });
+    await click(button(row(SOUND), "Cambiar el atajo"));
+    expect(nav.goToSection).toHaveBeenCalledWith("hotkeys");
+    await click(sw(SOUND));
+    expect(save).toHaveBeenLastCalledWith({ transcription: { soundEffects: false } });
   });
 
   it("shows the user's real shortcuts as keys", async () => {
