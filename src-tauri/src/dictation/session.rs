@@ -1286,6 +1286,9 @@ fn toggle_as(app: &AppHandle, send: bool) -> Option<u64> {
 static HOLD_TO_TALK: AtomicBool = AtomicBool::new(false);
 /// A press held at least this long is a hold: releasing the key stops and
 /// transcribes. A shorter one is a tap and works like the plain hotkey.
+/// The sound-effect hotkey went down or up. Filled in with the capture.
+pub fn sound_key(_app: &AppHandle, _down: bool) {}
+
 const HOLD_MIN: Duration = Duration::from_millis(400);
 /// The press that started the current dictation: when, and its generation.
 static HOLD_PRESS: Mutex<Option<(Instant, u64)>> = Mutex::new(None);

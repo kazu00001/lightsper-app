@@ -163,6 +163,11 @@ pub fn holds_to_talk() -> bool {
 
 /// A dictation hotkey down or up at `at`, with hold to talk on; `send` for
 /// the "Dictar y enviar" one.
+/// The sound-effect hotkey went down or up (see `session::sound_key`).
+pub fn sound_key(app: &AppHandle, down: bool) {
+    session::sound_key(app, down);
+}
+
 pub fn hold_key(app: &AppHandle, down: bool, at: std::time::Instant, send: bool) {
     session::hold_key(app, down, at, send);
 }
