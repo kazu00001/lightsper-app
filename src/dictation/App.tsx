@@ -153,6 +153,8 @@ export function App() {
       if (Math.abs(v - target) > LEVEL_SETTLED) folderTimer.current = window.setTimeout(() => easeFolder(target, LEVEL_TICK_MS), wait);
     };
     const apply = (s: DictationState) => {
+      // A sound held when the session ended must not label the next one.
+      if (s.phase !== "recording") setSound(false);
       const sound = soundFor(prev.current, s.phase);
       const snd = soundsRef.current;
       if (sound && snd.enabled) playSound(snd.pair, sound === "start", snd.volume);

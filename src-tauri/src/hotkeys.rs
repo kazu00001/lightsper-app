@@ -460,6 +460,11 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             if let Some(action) = registered_action(shortcut) {
                 let app = app.clone();
                 let at = Instant::now();
+                if action == Action::SoundEffect {
+                    // In order with its release: a lock and a send, no wait.
+                    pressed(&app, action, at);
+                    return;
+                }
                 std::thread::spawn(move || pressed(&app, action, at));
             }
         })
@@ -501,6 +506,10 @@ fn pressed(app: &AppHandle, action: Action, at: Instant) {
 /// a dictation hotkey after a hold stops and transcribes.
 fn released(app: &AppHandle, shortcut: &Shortcut) {
     if let Some(action) = registered_action(shortcut) {
+        if action == Action::SoundEffect {
+            released_action(app, action);
+            return;
+        }
         let app = app.clone();
         std::thread::spawn(move || released_action(&app, action));
     }
@@ -701,6 +710,16 @@ fn apply_lone(app: &AppHandle, lone: Vec<(u16, Action)>) {
                 Fire::Tap(vk) | Fire::Release(vk) => (vk, Instant::now()),
             };
             let Some(action) = action_of(vk) else { return };
+            if action == Action::SoundEffect {
+                // Held as a sound: press and release, in order; a tap is
+                // too short to keep anything.
+                match f {
+                    Fire::Press(..) => pressed(&app, action, at),
+                    Fire::Release(_) => released_action(&app, action),
+                    Fire::Tap(_) => {}
+                }
+                return;
+            }
             let app = app.clone();
             std::thread::spawn(move || match f {
                 Fire::Release(_) => released_action(&app, action),

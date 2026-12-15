@@ -299,9 +299,10 @@ pub fn deliver(text: &str, target: Option<&Target>, auto_copy: bool, auto_paste:
 }
 
 /// Whether a dictation's sound clips are pasted as files before its text:
-/// only when there are some and the text itself is pasted into a window.
-pub(crate) fn pastes_files(files: usize, auto_paste: bool, has_target: bool) -> bool {
-    files > 0 && auto_paste && has_target
+/// only when there are some, the text itself is pasted into a window, and
+/// the user's clipboard can be put back afterwards (`restorable`).
+pub(crate) fn pastes_files(files: usize, auto_paste: bool, has_target: bool, restorable: bool) -> bool {
+    files > 0 && auto_paste && has_target && restorable
 }
 
 /// Time the target gets to read the pasted files before the clipboard
@@ -320,19 +321,32 @@ pub fn deliver_with_files(
     auto_paste: bool,
     on_sent: impl FnOnce(),
 ) -> Delivery {
-    if let Some(t) = target.filter(|t| pastes_files(files.len(), auto_paste, true) && !platform::input_blocked(t.hwnd)) {
-        let snapshot = platform::clipboard_snapshot();
-        match platform::clipboard_set_files(files, None, true) {
-            Ok(()) if focus_target(t) => {
-                platform::send_paste();
-                std::thread::sleep(FILES_SETTLE);
-                log::info!("paste: {} sound file(s) sent before the text", files.len());
+    if let Some(t) = target.filter(|t| pastes_files(files.len(), auto_paste, true, true) && !platform::input_blocked(t.hwnd)) {
+        // With "copy" off the user's clipboard must come back, so without a
+        // copy of it the files are skipped and only the text is pasted.
+        let snapshot = if auto_copy { None } else { platform::clipboard_snapshot() };
+        if !pastes_files(files.len(), auto_paste, true, auto_copy || snapshot.is_some()) {
+            log::warn!("paste: the clipboard could not be saved, sound files not pasted");
+        } else {
+            match platform::clipboard_set_files(files, None, true) {
+                Ok(()) => {
+                    let ours = platform::clipboard_sequence();
+                    if focus_target(t) {
+                        platform::send_paste();
+                        std::thread::sleep(FILES_SETTLE);
+                        log::info!("paste: {} sound file(s) sent before the text", files.len());
+                    } else {
+                        log::warn!("paste: target not reachable, sound files not pasted");
+                    }
+                    // Put back only if nothing was copied meanwhile.
+                    if let Some(snap) = snapshot.filter(|_| should_restore(ours, platform::clipboard_sequence())) {
+                        if let Err(e) = platform::clipboard_restore(&snap) {
+                            log::warn!("paste: could not put the clipboard back after the sound files: {e}");
+                        }
+                    }
+                }
+                Err(e) => log::warn!("paste: could not put the sound files on the clipboard: {e}"),
             }
-            Ok(()) => log::warn!("paste: target not reachable, sound files not pasted"),
-            Err(e) => log::warn!("paste: could not put the sound files on the clipboard: {e}"),
-        }
-        if let Some(snap) = snapshot {
-            let _ = platform::clipboard_restore(&snap);
         }
     }
     deliver(text, target, auto_copy, auto_paste, on_sent)
@@ -664,10 +678,15 @@ mod restore_tests {
 
     #[test]
     fn sound_files_are_pasted_only_into_a_target_with_auto_paste() {
-        assert!(pastes_files(2, true, true));
-        assert!(!pastes_files(0, true, true));
-        assert!(!pastes_files(2, false, true));
-        assert!(!pastes_files(2, true, false));
+        assert!(pastes_files(2, true, true, true));
+        assert!(!pastes_files(0, true, true, true));
+        assert!(!pastes_files(2, false, true, true));
+        assert!(!pastes_files(2, true, false, true));
+    }
+
+    #[test]
+    fn sound_files_are_not_pasted_when_the_clipboard_cannot_be_put_back() {
+        assert!(!pastes_files(2, true, true, false));
     }
 
     fn win(hwnd: isize, app: bool, fullscreen: bool, monitor: isize) -> Option<platform::WindowInfo> {

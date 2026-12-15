@@ -611,13 +611,17 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
     let mut sounds = super::sounds::SoundTake::new(rate);
     loop {
         let msg = rx.recv_timeout(Duration::from_millis(50));
-        take_block(&mut sounds, &mut rs, &mut pcm);
+        if take_block(&mut sounds, &mut rs, &mut pcm) {
+            let _ = app.emit_to(label, "dictation:sound", false);
+        }
         match msg {
             Ok(Ctl::Stop { transcribe }) => {
                 capture::end();
                 take_block(&mut sounds, &mut rs, &mut pcm);
                 if sounds.holding() {
-                    sounds.end();
+                    if let Some(tap) = sounds.end() {
+                        rs.process(&tap, &mut pcm);
+                    }
                     let _ = app.emit_to(label, "dictation:sound", false);
                 }
                 let _ = app.emit_to(label, event, 0.0f32);
@@ -632,6 +636,9 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
                 return;
             }
             Ok(Ctl::Cancel { keep }) => {
+                if sounds.holding() {
+                    let _ = app.emit_to(label, "dictation:sound", false);
+                }
                 capture::end();
                 rs.process(&capture::drain(), &mut pcm);
                 if let Some(u) = uploader.take() {
@@ -651,6 +658,9 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
                 return;
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
+                if sounds.holding() {
+                    let _ = app.emit_to(label, "dictation:sound", false);
+                }
                 capture::end();
                 let _ = capture::drain();
                 if let Some(u) = uploader.take() {
@@ -667,7 +677,9 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
                 let _ = app.emit_to(label, "dictation:sound", true);
             }
             Ok(Ctl::Sound { down: false }) => {
-                sounds.end();
+                if let Some(tap) = sounds.end() {
+                    rs.process(&tap, &mut pcm);
+                }
                 let _ = app.emit_to(label, "dictation:sound", false);
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -728,14 +740,13 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
 }
 
 /// The mic audio captured since the last look: into the sound being held,
-/// or resampled into the speech.
-fn take_block(sounds: &mut super::sounds::SoundTake, rs: &mut Resampler, pcm: &mut Vec<f32>) {
-    let block = capture::drain();
-    if sounds.holding() {
-        sounds.feed(&block);
-    } else {
-        rs.process(&block, pcm);
-    }
+/// or resampled into the speech. True when a sound just ended by itself
+/// (it reached its longest length).
+fn take_block(sounds: &mut super::sounds::SoundTake, rs: &mut Resampler, pcm: &mut Vec<f32>) -> bool {
+    let holding = sounds.holding();
+    let speech = sounds.feed(&capture::drain());
+    rs.process(&speech, pcm);
+    holding && !sounds.holding()
 }
 
 /// Encodes the audio still to be sent at each pause in speech, in the
@@ -851,7 +862,6 @@ fn save_session(app: &AppHandle, sid: &str, pcm: &[f32], status_: &str) -> AppRe
 }
 
 #[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
 async fn finalize(app: AppHandle, gen: u64, sid: String, kind: Kind, pcm: Vec<f32>, cut: usize, uploader: Option<Uploader>, cfg: Transcription, transcribe: bool, sounds: super::sounds::SoundTake) {
     let t0 = Instant::now();
     let duration_ms = (pcm.len() as u64 * 1000 / RATE as u64) as i64;
@@ -957,8 +967,13 @@ async fn finalize(app: AppHandle, gen: u64, sid: String, kind: Kind, pcm: Vec<f3
 /// text and WAV files. AI polish is skipped: it could rewrite the markers.
 async fn around_sounds(app: &AppHandle, sid: &str, kind: Kind, pcm: &Arc<Vec<f32>>, sounds: &super::sounds::SoundTake, cfg: &Transcription) -> AppResult<(String, Vec<std::path::PathBuf>)> {
     let voice = voice_commands_for(kind, cfg.voice_commands);
-    let jobs = super::sounds::pieces(pcm.len(), &sounds.marks).into_iter().map(|r| {
+    let ranges = super::sounds::pieces(pcm.len(), &sounds.marks);
+    let last = ranges.len() - 1;
+    let jobs = ranges.into_iter().enumerate().map(|(i, r)| {
         let (app, pcm, cfg) = (app.clone(), pcm.clone(), cfg.clone());
+        // Only the end of the dictation can carry the "Gracias." Whisper
+        // invents after the last word; a piece before a sound is kept whole.
+        let end = kind == Kind::Folder && i == last;
         async move {
             if r.is_empty() {
                 return Ok(None);
@@ -966,7 +981,7 @@ async fn around_sounds(app: &AppHandle, sid: &str, kind: Kind, pcm: &Arc<Vec<f32
             let text = transcribe_all(&app, &pcm[r], &cfg)
                 .await
                 .and_then(|t| finish_text(&app, &t))
-                .and_then(|t| clean_end(t, kind == Kind::Folder))
+                .and_then(|t| clean_end(t, end))
                 .and_then(|t| dictation_text(t, voice));
             match text {
                 Ok(t) => Ok(Some(t)),
@@ -992,6 +1007,7 @@ async fn around_sounds(app: &AppHandle, sid: &str, kind: Kind, pcm: &Arc<Vec<f32
 
 /// Apply a transcription result to the session (and paste for the folder).
 async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) {
+    let files;
     let (kind, target, send, editing) = {
         let mut s = S.lock();
         if s.gen != gen || s.phase != Phase::Transcribing {
@@ -1001,6 +1017,8 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
             let _ = w.send(result.clone());
         }
         let editing = s.editing.take();
+        // Taken on every path, so clips never wait for a later delivery.
+        files = std::mem::take(&mut s.sound_files);
         s.phase = state::next(s.phase, Cmd::Finish(result.is_ok())).expect("transcribing finishes");
         // The reply of a voice edit is pasted and never kept, and its end is
         // a toast, not a state of the folder.
@@ -1050,7 +1068,6 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
                 }
             }
         };
-        let files = std::mem::take(&mut S.lock().sound_files);
         let delivered = tokio::task::spawn_blocking(move || {
             let delivered = if files.is_empty() {
                 paste::deliver(&text, target.as_ref(), cfg.auto_copy, pastes(cfg.auto_paste, send), on_sent)
@@ -1380,9 +1397,11 @@ fn toggle_as(app: &AppHandle, send: bool) -> Option<u64> {
 static HOLD_TO_TALK: AtomicBool = AtomicBool::new(false);
 /// A press held at least this long is a hold: releasing the key stops and
 /// transcribes. A shorter one is a tap and works like the plain hotkey.
-/// Whether a sound can start now: only while the mic is being recorded.
-fn takes_sound(phase: Phase) -> bool {
-    phase == Phase::Recording
+/// Whether a sound can start now: only while the mic is being recorded for
+/// a dictation that gets pasted (not the recorder, not a voice edit, whose
+/// text is an instruction).
+fn takes_sound(phase: Phase, kind: Kind, editing: bool) -> bool {
+    phase == Phase::Recording && kind == Kind::Folder && !editing
 }
 
 /// The sound-effect hotkey went down or up. A press outside a recording
@@ -1390,7 +1409,7 @@ fn takes_sound(phase: Phase) -> bool {
 /// across a pause still ends.
 pub fn sound_key(_app: &AppHandle, down: bool) {
     let s = S.lock();
-    if down && !takes_sound(s.phase) {
+    if down && !takes_sound(s.phase, s.kind, s.editing.is_some()) {
         return;
     }
     if let Some(tx) = s.ctl.as_ref() {
@@ -1836,10 +1855,16 @@ mod tests {
 
     #[test]
     fn a_sound_starts_only_while_recording() {
-        assert!(takes_sound(Phase::Recording));
+        assert!(takes_sound(Phase::Recording, Kind::Folder, false));
         for p in [Phase::Idle, Phase::Paused, Phase::Transcribing, Phase::Done, Phase::Error] {
-            assert!(!takes_sound(p), "{p:?}");
+            assert!(!takes_sound(p, Kind::Folder, false), "{p:?}");
         }
+    }
+
+    #[test]
+    fn a_sound_belongs_to_a_pasted_dictation_only() {
+        assert!(!takes_sound(Phase::Recording, Kind::Recorder, false));
+        assert!(!takes_sound(Phase::Recording, Kind::Folder, true), "a voice edit");
     }
 
     #[test]

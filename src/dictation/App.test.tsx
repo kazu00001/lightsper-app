@@ -140,3 +140,13 @@ describe("dictation window, a sound effect being recorded", () => {
     expect(host.textContent).not.toContain("Grabando sonido");
   });
 });
+
+describe("dictation window, a sound label left over", () => {
+  it("does not carry into the next dictation when the last one ended mid-sound", () => {
+    act(() => listeners.get("dictation:state")!(recording));
+    act(() => listeners.get("dictation:sound")!(true));
+    act(() => listeners.get("dictation:state")!({ ...recording, phase: "idle" }));
+    act(() => listeners.get("dictation:state")!({ ...recording, sessionId: "s2" }));
+    expect(host.textContent).not.toContain("Grabando sonido");
+  });
+});
