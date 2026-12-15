@@ -76,6 +76,35 @@ pub fn marker(lang: &str, n: usize) -> String {
     format!("[{} {n}]", word(lang))
 }
 
+/// The speech pieces around the sounds: `marks.len() + 1` ranges covering
+/// `0..speech_len` in order (a piece may be empty).
+pub fn pieces(speech_len: usize, marks: &[usize]) -> Vec<std::ops::Range<usize>> {
+    let mut out = Vec::with_capacity(marks.len() + 1);
+    let mut from = 0;
+    for &m in marks {
+        let m = m.clamp(from, speech_len);
+        out.push(from..m);
+        from = m;
+    }
+    out.push(from..speech_len);
+    out
+}
+
+/// The text of each piece (none when nothing was said) with a marker after
+/// every piece but the last.
+pub fn join(texts: &[Option<String>], lang: &str) -> String {
+    let mut parts = Vec::new();
+    for (i, t) in texts.iter().enumerate() {
+        if let Some(t) = t.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+            parts.push(t.to_string());
+        }
+        if i + 1 < texts.len() {
+            parts.push(marker(lang, i + 1));
+        }
+    }
+    parts.join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,6 +138,25 @@ mod tests {
         t.feed(&vec![0.1; 16_000]);
         t.end();
         assert!(t.is_empty());
+    }
+
+    #[test]
+    fn speech_is_split_at_each_mark() {
+        assert_eq!(pieces(100, &[30, 60]), vec![0..30, 30..60, 60..100]);
+        assert_eq!(pieces(100, &[]), vec![0..100]);
+        assert_eq!(pieces(50, &[50]), vec![0..50, 50..50]);
+    }
+
+    #[test]
+    fn markers_sit_between_the_spoken_pieces() {
+        let t = [Some("Cuando bloqueás,".to_string()), Some("cuando pegás,".to_string()), None];
+        assert_eq!(join(&t, "es"), "Cuando bloqueás, [sonido 1] cuando pegás, [sonido 2]");
+    }
+
+    #[test]
+    fn only_sounds_gives_only_markers() {
+        assert_eq!(join(&[None, None], "es"), "[sonido 1]");
+        assert_eq!(join(&[None, None, None], "en"), "[sound 1] [sound 2]");
     }
 
     #[test]
