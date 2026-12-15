@@ -331,16 +331,18 @@ pub async fn rpc(app: &AppHandle, _window: &WebviewWindow, method: &str, a: Valu
         }
         "transcribeFile" => {
             let path = std::path::PathBuf::from(args::<A>(a)?.path);
-            let text = session::transcribe_media(&app, &path).await?;
+            let (text, length_ms) = session::transcribe_media_measured(&app, &path).await?;
             let id = uuid::Uuid::new_v4().to_string();
             let engine = if crate::settings::get(&app).transcription.engine == "local" {
                 "local"
             } else {
                 "groq"
             };
-            store::history_add(&crate::db::conn(&app), &id, &text, 0, engine, None)?;
-            ok(json!({ "text": text, "historyId": id }))
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            store::history_add_file(&crate::db::conn(&app), &id, &text, length_ms, engine, &name)?;
+            ok(json!({ "text": text, "historyId": id, "durationMs": length_ms, "name": name }))
         }
+        "recentFiles" => ok(store::recent_files(&crate::db::conn(&app), 6)?),
         "pendingList" => ok(store::pending_list(&crate::db::conn(&app))?),
         "deletePending" => {
             let sid = args::<A>(a)?.session_id;

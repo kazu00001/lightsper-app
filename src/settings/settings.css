@@ -4035,69 +4035,286 @@ body {
   }
 }
 
-/* Tu espacio › Transcribir un archivo: a sunken drop box whose rim lights
-   when a file is over it. */
-.tf-drop {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 40px 24px 32px;
-  border-radius: 12px;
+/* Tu espacio › Transcribir un archivo: a sunken tape of sound that lights
+   while a file is over it and is swept by a light while it transcribes;
+   under it, a panel of the last files that turns into the text. */
+.tf-tape__rail {
+  position: relative;
+  height: 112px;
+  border-radius: 16px;
   background: var(--well);
   box-shadow:
     var(--well-shadow),
     inset 0 0 0 1px var(--panel-border);
-  text-align: center;
-  transition: box-shadow 200ms var(--ease-out), background-color 200ms var(--ease-out);
+  overflow: hidden;
+  transition: box-shadow 300ms var(--ease-out);
 }
-.tf-drop.is-hover {
-  background: color-mix(in srgb, var(--accent) 6%, var(--well));
+.tf-tape__bars {
+  position: absolute;
+  inset: 0 22px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.tf-tape__bars i {
+  flex: 1;
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  transition:
+    height 600ms var(--spring),
+    background-color 400ms var(--ease-out);
+}
+/* Waiting: the tape opens in the middle and the label rests in the gap. */
+.tf-tape[data-state="idle"] .tf-tape__bars,
+.tf-tape[data-state="drag"] .tf-tape__bars {
+  -webkit-mask-image: linear-gradient(90deg, #000 0 33%, transparent 36% 64%, #000 67%);
+  mask-image: linear-gradient(90deg, #000 0 33%, transparent 36% 64%, #000 67%);
+}
+.tf-tape__drop {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 500;
+  transition:
+    color 250ms var(--ease-out),
+    opacity 250ms var(--ease-out);
+}
+.tf-tape__drop svg {
+  color: var(--text-3);
+  transition:
+    color 250ms var(--ease-out),
+    transform 400ms var(--spring);
+}
+.tf-tape__sweep {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 60%, color-mix(in srgb, var(--accent) 12%, transparent));
+  box-shadow: 1px 0 0 var(--accent);
+  transform: translateX(-100%);
+  opacity: 0;
+}
+.tf-tape__file {
+  position: absolute;
+  top: 12px;
+  left: 22px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.tf-tape__file b {
+  color: var(--text);
+  font-weight: 600;
+}
+.tf-tape__meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin: 10px 4px 0;
+  color: var(--text-3);
+  font-size: var(--fs-s);
+}
+.tf-tape[data-state="drag"] .tf-tape__rail {
   box-shadow:
     var(--well-shadow),
     inset 0 0 0 1px color-mix(in srgb, var(--accent) 70%, transparent),
-    0 0 22px var(--accent-glow);
+    0 0 24px color-mix(in srgb, var(--accent) 25%, transparent);
 }
-.tf-drop__icon {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  margin-bottom: 4px;
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+.tf-tape[data-state="drag"] .tf-tape__bars i {
+  height: var(--h);
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.tf-tape[data-state="drag"] .tf-tape__drop {
+  color: var(--accent-text);
+}
+.tf-tape[data-state="drag"] .tf-tape__drop svg {
   color: var(--accent);
-  transition: transform 240ms var(--spring);
+  transform: translateY(2px);
 }
-.tf-drop.is-hover .tf-drop__icon {
-  transform: translateY(-3px) scale(1.04);
+.tf-tape[data-state="work"] .tf-tape__bars i {
+  height: var(--h);
+  background: color-mix(in srgb, var(--text) 22%, transparent);
 }
-.tf-drop__title {
-  margin: 0;
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 600;
+.tf-tape[data-state="done"] .tf-tape__bars i {
+  height: var(--h);
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
 }
-.tf-drop__hint {
-  max-width: 420px;
-  margin-bottom: 10px;
-  color: var(--text-3);
-  font-size: var(--fs-s);
-  text-wrap: pretty;
+.tf-tape[data-state="work"] .tf-tape__drop,
+.tf-tape[data-state="done"] .tf-tape__drop {
+  opacity: 0;
+}
+.tf-tape[data-state="work"] .tf-tape__sweep {
+  opacity: 1;
+  animation: tf-sweep 3.2s linear infinite;
+}
+@keyframes tf-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
 }
 .tf-error {
   margin: 10px 2px 0;
 }
-.tf-text {
-  width: 100%;
-  min-height: 180px;
-  resize: vertical;
+.tf-panel {
+  min-height: 236px;
+  margin-top: 16px;
+  border-radius: 16px;
+  background: var(--well);
+  box-shadow:
+    var(--well-shadow),
+    inset 0 0 0 1px var(--panel-border);
+  overflow: hidden;
 }
-.tf-bar {
+.tf-panel__head {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin-top: 12px;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.tf-panel__head h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tf-panel__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 160ms var(--ease-out);
+}
+.tf-panel__back:hover {
+  color: var(--text);
+}
+.tf-panel__list {
+  padding: 4px 10px 6px;
+}
+.tf-panel__empty {
+  margin: 0;
+  padding: 18px 6px;
+  color: var(--text-3);
+  font-size: var(--fs-s);
+}
+.tf-panel__text {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 16px;
+  animation: tf-rise 450ms var(--spring);
+}
+@keyframes tf-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.tf-text {
+  width: 100%;
+  min-height: 160px;
+  resize: vertical;
+}
+.tf-row {
+  display: grid;
+  grid-template-columns: 30px 1fr;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 10px 8px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  transition: background-color 160ms var(--ease-out);
+}
+.tf-row:first-child {
+  border-top-color: transparent;
+}
+button.tf-row {
+  cursor: pointer;
+}
+button.tf-row:hover {
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+.tf-row svg {
+  justify-self: center;
+  color: var(--text-3);
+}
+.tf-row.is-new svg {
+  color: var(--accent);
+}
+.tf-row__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.tf-row__main b {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tf-row__main > span {
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.tf-row__bar {
+  position: relative;
+  height: 3px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  overflow: hidden;
+}
+.tf-row__bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+  transform: translateX(-100%);
+  animation: tf-sweep 3.2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tf-tape__sweep,
+  .tf-row__bar::after,
+  .tf-panel__text {
+    animation: none;
+  }
+  .tf-tape[data-state="work"] .tf-tape__sweep {
+    transform: none;
+  }
 }
 
 /* Historial: transcripts under the day they were made; the day stays on

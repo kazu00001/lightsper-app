@@ -235,6 +235,8 @@ export interface TranscriptItem {
   durationMs: number;
   engine: string;
   sessionId: string | null;
+  /** The file's name, for a transcribed audio or video file. */
+  sourceName: string | null;
 }
 
 /** What the dictionary learned: fixes you repeat and words you keep saying. */

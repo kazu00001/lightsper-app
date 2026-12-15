@@ -55,7 +55,22 @@ pub fn create_tables(c: &Connection) -> rusqlite::Result<()> {
             created_at INTEGER NOT NULL
          );",
     )?;
+    // Added in 0.6.8: the name of a transcribed file, kept so "Transcribir
+    // un archivo" can list the last ones. Older rows keep it empty.
+    add_column_once(c, "dictation_history", "source_name", "TEXT")?;
     super::learn::create_table(c)
+}
+
+/// Add a nullable column unless the table already has it. Existing rows are
+/// untouched, so an older history opens unchanged.
+fn add_column_once(c: &Connection, table: &str, column: &str, kind: &str) -> rusqlite::Result<()> {
+    let has = c
+        .prepare(&format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1"))?
+        .exists([column])?;
+    if !has {
+        c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
+    }
+    Ok(())
 }
 
 // --------------------------------------------------------------- pure ----
@@ -89,6 +104,22 @@ pub struct TranscriptItem {
     pub duration_ms: i64,
     pub engine: String,
     pub session_id: Option<String>,
+    /// The file's name, for a transcribed audio or video file.
+    pub source_name: Option<String>,
+}
+
+const ITEM_COLUMNS: &str = "id, text, created_at, duration_ms, engine, session_id, source_name";
+
+fn item(r: &rusqlite::Row) -> rusqlite::Result<TranscriptItem> {
+    Ok(TranscriptItem {
+        id: r.get(0)?,
+        text: r.get(1)?,
+        created_at: r.get(2)?,
+        duration_ms: r.get(3)?,
+        engine: r.get(4)?,
+        session_id: r.get(5)?,
+        source_name: r.get(6)?,
+    })
 }
 
 pub fn history_add(c: &Connection, id: &str, text: &str, duration_ms: i64, engine: &str, session_id: Option<&str>) -> rusqlite::Result<()> {
@@ -99,24 +130,33 @@ pub fn history_add(c: &Connection, id: &str, text: &str, duration_ms: i64, engin
     Ok(())
 }
 
+/// A transcribed file: its text, how long it plays and its name.
+pub fn history_add_file(c: &Connection, id: &str, text: &str, duration_ms: i64, engine: &str, name: &str) -> rusqlite::Result<()> {
+    c.execute(
+        "INSERT OR REPLACE INTO dictation_history (id, text, created_at, duration_ms, engine, source_name) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![id, text, db::now_ms(), duration_ms, engine, name],
+    )?;
+    Ok(())
+}
+
+/// The last transcribed files still in the history, newest first.
+pub fn recent_files(c: &Connection, limit: i64) -> rusqlite::Result<Vec<TranscriptItem>> {
+    let mut st = c.prepare(&format!(
+        "SELECT {ITEM_COLUMNS} FROM dictation_history WHERE source_name IS NOT NULL ORDER BY created_at DESC LIMIT ?1"
+    ))?;
+    let items = st.query_map([limit.clamp(1, 50)], item)?.collect();
+    items
+}
+
 pub fn history_list(c: &Connection, query: &str, offset: i64, limit: i64) -> rusqlite::Result<(Vec<TranscriptItem>, i64)> {
     let pat = like_pattern(query);
     let total: i64 = c.query_row("SELECT COUNT(*) FROM dictation_history WHERE text LIKE ?1 ESCAPE '\\'", [&pat], |r| r.get(0))?;
-    let mut st = c.prepare(
-        "SELECT id, text, created_at, duration_ms, engine, session_id FROM dictation_history
-         WHERE text LIKE ?1 ESCAPE '\\' ORDER BY created_at DESC LIMIT ?2 OFFSET ?3",
-    )?;
+    let mut st = c.prepare(&format!(
+        "SELECT {ITEM_COLUMNS} FROM dictation_history
+         WHERE text LIKE ?1 ESCAPE '\\' ORDER BY created_at DESC LIMIT ?2 OFFSET ?3"
+    ))?;
     let items = st
-        .query_map(params![pat, limit.clamp(1, 500), offset.max(0)], |r| {
-            Ok(TranscriptItem {
-                id: r.get(0)?,
-                text: r.get(1)?,
-                created_at: r.get(2)?,
-                duration_ms: r.get(3)?,
-                engine: r.get(4)?,
-                session_id: r.get(5)?,
-            })
-        })?
+        .query_map(params![pat, limit.clamp(1, 500), offset.max(0)], item)?
         .collect::<Result<Vec<_>, _>>()?;
     Ok((items, total))
 }
@@ -356,6 +396,40 @@ mod tests {
         history_update(&c, "b", "Lightsper anda bien").unwrap();
         let got = super::super::learn::suggestions(&c).unwrap();
         assert_eq!((got[0].from.as_str(), got[0].to.as_str()), ("light super", "Lightsper"));
+    }
+
+    #[test]
+    fn an_older_history_gains_the_file_name_and_keeps_every_transcript() {
+        let c = Connection::open_in_memory().unwrap();
+        // The table as 0.6.7 and earlier created it.
+        c.execute_batch(
+            "CREATE TABLE dictation_history (id TEXT PRIMARY KEY, text TEXT NOT NULL, created_at INTEGER NOT NULL,
+             duration_ms INTEGER NOT NULL DEFAULT 0, engine TEXT NOT NULL DEFAULT '', session_id TEXT);
+             INSERT INTO dictation_history (id, text, created_at, duration_ms, engine) VALUES ('old', 'hola', 5, 1200, 'groq');",
+        )
+        .unwrap();
+        create_tables(&c).unwrap();
+        create_tables(&c).unwrap(); // every start runs it again
+        let (items, total) = history_list(&c, "", 0, 10).unwrap();
+        assert_eq!(total, 1);
+        assert_eq!((items[0].id.as_str(), items[0].text.as_str(), items[0].duration_ms), ("old", "hola", 1200));
+        assert_eq!(items[0].source_name, None);
+        assert!(recent_files(&c, 6).unwrap().is_empty());
+    }
+
+    #[test]
+    fn recent_files_are_the_file_transcriptions_newest_first() {
+        let c = mem();
+        history_add(&c, "dictado", "un dictado", 900, "groq", None).unwrap();
+        history_add_file(&c, "f1", "primera", 61_000, "groq", "entrevista.m4a").unwrap();
+        history_add_file(&c, "f2", "segunda", 125_000, "local", "nota de voz.mp3").unwrap();
+        c.execute("UPDATE dictation_history SET created_at = 1 WHERE id = 'f1'", []).unwrap();
+        let got = recent_files(&c, 6).unwrap();
+        let rows: Vec<_> = got.iter().map(|i| (i.id.as_str(), i.source_name.as_deref(), i.duration_ms)).collect();
+        assert_eq!(rows, [("f2", Some("nota de voz.mp3"), 125_000), ("f1", Some("entrevista.m4a"), 61_000)]);
+        assert_eq!(recent_files(&c, 1).unwrap().len(), 1);
+        let (all, _) = history_list(&c, "", 0, 10).unwrap();
+        assert_eq!(all.iter().find(|i| i.id == "f1").unwrap().source_name.as_deref(), Some("entrevista.m4a"));
     }
 
     const H: i64 = 3600 * 1000;

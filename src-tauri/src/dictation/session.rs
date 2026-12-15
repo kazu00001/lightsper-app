@@ -1820,13 +1820,28 @@ pub async fn transcribe_media_timed(app: &AppHandle, path: &std::path::Path) -> 
     Ok(out)
 }
 
+/// How long `samples` of decoded 16 kHz audio play, in ms.
+fn play_ms(samples: usize) -> i64 {
+    (samples as u64 * 1000 / RATE as u64) as i64
+}
+
 pub async fn transcribe_media(app: &AppHandle, path: &std::path::Path) -> AppResult<String> {
+    Ok(transcribe_media_measured(app, path).await?.0)
+}
+
+/// The text of a media file and how long it plays in ms (0 when only a raw
+/// upload could read it).
+pub async fn transcribe_media_measured(app: &AppHandle, path: &std::path::Path) -> AppResult<(String, i64)> {
     let cfg = crate::settings::get(app).transcription;
     engine_ready(app, &cfg)?;
     let p = path.to_path_buf();
     let decoded = tokio::task::spawn_blocking(move || decode::decode_file(&p)).await.map_err(AppError::internal)?;
+    let mut length_ms = 0;
     let raw = match decoded {
-        Ok(pcm) => transcribe_all(app, &pcm, &cfg).await?,
+        Ok(pcm) => {
+            length_ms = play_ms(pcm.len());
+            transcribe_all(app, &pcm, &cfg).await?
+        }
         Err(e) if e.code == "unsupported_audio" => {
             if let Some(ff) = decode::find_ffmpeg(&crate::paths::tools_dir(app)) {
                 let tmp = crate::paths::temp_dir(app).join(format!("conv-{}.wav", uuid::Uuid::new_v4()));
@@ -1837,7 +1852,9 @@ pub async fn transcribe_media(app: &AppHandle, path: &std::path::Path) -> AppRes
                     .map_err(AppError::internal)?
                     .map_err(decode::unreadable);
                 let _ = std::fs::remove_file(&tmp);
-                transcribe_all(app, &pcm?, &cfg).await?
+                let pcm = pcm?;
+                length_ms = play_ms(pcm.len());
+                transcribe_all(app, &pcm, &cfg).await?
             } else {
                 let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(u64::MAX);
                 if cfg.engine != "local" && decode::groq_accepts(path) && size <= 25 * 1024 * 1024 {
@@ -1849,12 +1866,19 @@ pub async fn transcribe_media(app: &AppHandle, path: &std::path::Path) -> AppRes
         }
         Err(e) => return Err(e),
     };
-    finish_text(app, &dict::strip_hallucination(&raw))
+    Ok((finish_text(app, &dict::strip_hallucination(&raw))?, length_ms))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_decoded_file_plays_for_its_samples_at_16_khz() {
+        assert_eq!(play_ms(0), 0);
+        assert_eq!(play_ms(16_000), 1000);
+        assert_eq!(play_ms(16_000 * 125 + 8), 125_000);
+    }
 
     #[test]
     fn a_sound_starts_only_while_recording() {
