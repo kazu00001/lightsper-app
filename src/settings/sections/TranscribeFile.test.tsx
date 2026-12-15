@@ -107,6 +107,12 @@ describe("Transcribir un archivo", () => {
     expect(rows()).toEqual(["reunión.mp3Hoy · 1:30"]);
   });
 
+  it("names a file saved without a name instead of leaving its row blank", async () => {
+    api.dictation.recentFiles.mockResolvedValue([file("a", "", 0, "hola")]);
+    await show();
+    expect(rows()).toEqual(["ArchivoHoy"]);
+  });
+
   it("opens the text of an earlier file from the list", async () => {
     api.dictation.recentFiles.mockResolvedValue([file("a", "entrevista.m4a", 61_000, "Lo que se dijo")]);
     await show();

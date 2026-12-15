@@ -66,7 +66,7 @@ export function TranscribeFileSection() {
       setOpen(null);
       try {
         const r = await dictation.transcribeFile(path);
-        setOpen({ name: r.name, text: r.text, durationMs: r.durationMs });
+        setOpen({ name: r.name || fileName(path), text: r.text, durationMs: r.durationMs });
         reload();
       } catch (e) {
         setError(errorOf(e));
@@ -194,7 +194,7 @@ export function TranscribeFileSection() {
               </div>
             )}
             {recent.map((f) => {
-              const name = f.sourceName ?? "Archivo";
+              const name = f.sourceName || "Archivo";
               return (
                 <button
                   type="button"
