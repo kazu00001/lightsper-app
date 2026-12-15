@@ -38,6 +38,8 @@ export interface Settings {
     aiPolishStyle: "clean" | "message" | "mail";
     /** Optional: a hotkey rewrites the selected text of the app in front as a spoken instruction says. Sends the selection to Groq. */
     voiceEdit: boolean;
+    /** Optional: a held hotkey turns part of a dictation into an audio attachment. Its hotkey registers only while on. */
+    soundEffects: boolean;
     transcriptRetention: "48h" | "7d" | "30d" | "never";
   };
   appearance: {

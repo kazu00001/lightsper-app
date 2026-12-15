@@ -144,6 +144,13 @@ const G = {
     </>,
   ),
   send: svg(18, <path d="M3 9.6 16.5 3.5l-4.6 13-2.6-5.3zM9.3 11.2l7.2-7.7" strokeWidth="1.5" />),
+  sound: svg(
+    18,
+    <>
+      <path d="M3 7.5h3l4-3.5v12l-4-3.5H3z" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M13 7.2a4 4 0 0 1 0 5.6M15.2 5a7 7 0 0 1 0 10" strokeWidth="1.5" />
+    </>,
+  ),
 };
 const Ico = {
   cloud: svg(13, <path d="M4.5 12.5a3 3 0 0 1-.4-6A4 4 0 0 1 11.8 6a3.25 3.25 0 0 1-.3 6.5z" strokeWidth="1.4" />, 16),
@@ -304,7 +311,7 @@ function Tray({ items }: { items: [string, string, boolean?][] }) {
   );
 }
 
-type FeatureId = "auto" | "hold" | "send" | "polish" | "edit" | "delay" | "find" | "clicks" | "quick" | "pause";
+type FeatureId = "auto" | "hold" | "send" | "polish" | "edit" | "sound" | "delay" | "find" | "clicks" | "quick" | "pause";
 
 interface Scene {
   cls: string;
@@ -350,6 +357,23 @@ function scenes(s: Settings): Record<FeatureId, Scene> {
             <Wave n={12} max={20} />
           </div>
           <div className="done">{Ico.check}Pegado en Notas</div>
+        </div>
+      ),
+    },
+    sound: {
+      cls: "d-hold",
+      beats: [
+        { wait: 0, cls: "speaking", cap: "Dictás como siempre", lit: 0 },
+        { wait: 1700, cls: "held speaking", cap: "Mantenés el atajo: se graba el sonido", lit: 1 },
+        { wait: 2200, cls: "s3", cap: "Se pega el texto con el sonido", lit: 2 },
+      ],
+      render: () => (
+        <div className="scene">
+          <div className="hold">
+            {h.soundEffect && <Keys k={accelKeys(h.soundEffect)} lg />}
+            <Wave n={12} max={20} />
+          </div>
+          <div className="done">{Ico.check}Texto y sonido pegados</div>
         </div>
       ),
     },
@@ -776,6 +800,31 @@ export function ExtrasSection() {
           options: (
             <button type="button" className="btn" onClick={() => goToSection("hotkeys")}>
               {Ico.key}Cambiar el atajo
+            </button>
+          ),
+        },
+        {
+          id: "sound",
+          title: "Efectos de sonido",
+          glyph: G.sound,
+          text: "Mientras dictás, mantené apretado un atajo y hacé un sonido. Se pega junto con el texto, como archivo de audio.",
+          facts: [
+            {
+              kind: "key",
+              content: h.soundEffect ? <>Atajo <Keycaps accel={h.soundEffect} size="s" /></> : "Todavía sin atajo: elegilo en Atajos",
+            },
+          ],
+          steps: [
+            "Empezá a dictar como siempre.",
+            h.soundEffect ? <>Mantené apretado <Keycaps accel={h.soundEffect} size="s" /> y hacé el sonido.</> : "Mantené apretado el atajo de sonido y hacé el sonido.",
+            "Al terminar se pega el texto y, junto, el sonido.",
+          ],
+          on: t.soundEffects,
+          set: (soundEffects) => sv.save({ transcription: { soundEffects } }),
+          options: (
+            <button type="button" className="btn" onClick={() => goToSection("hotkeys")}>
+              {Ico.key}
+              {h.soundEffect ? "Cambiar el atajo" : "Elegir el atajo"}
             </button>
           ),
         },

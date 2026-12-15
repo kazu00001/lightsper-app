@@ -30,8 +30,9 @@ pub enum Action {
     DictateSend,
     /// Optional ("Editar con la voz"): registered only while it is on.
     VoiceEdit,
-    /// Held during a dictation: that audio becomes an attachment. Always
-    /// listed; it ships with no shortcut, so it registers only once set.
+    /// Optional ("Efectos de sonido"): held during a dictation, that audio
+    /// becomes an attachment. Registered only while on and once a shortcut
+    /// is set (it ships with none).
     SoundEffect,
 }
 
@@ -48,7 +49,9 @@ impl Action {
         if s.transcription.voice_edit {
             all.push(Action::VoiceEdit);
         }
-        all.push(Action::SoundEffect);
+        if s.transcription.sound_effects {
+            all.push(Action::SoundEffect);
+        }
         all
     }
 
@@ -94,8 +97,8 @@ impl Action {
 
 /// The optional hotkeys a settings change just turned on, each given as
 /// (before, now): the ones to speak for when they could not be registered.
-pub fn turned_on(send: (bool, bool), edit: (bool, bool)) -> Vec<Action> {
-    [(send, Action::DictateSend), (edit, Action::VoiceEdit)].into_iter().filter(|((before, now), _)| !before && *now).map(|(_, action)| action).collect()
+pub fn turned_on(send: (bool, bool), edit: (bool, bool), sound: (bool, bool)) -> Vec<Action> {
+    [(send, Action::DictateSend), (edit, Action::VoiceEdit), (sound, Action::SoundEffect)].into_iter().filter(|((before, now), _)| !before && *now).map(|(_, action)| action).collect()
 }
 
 /// shortcut id → action, for the currently registered set.
@@ -959,14 +962,24 @@ mod tests {
     #[test]
     fn dictate_send_is_registered_only_while_it_is_on() {
         let mut s = Settings::default();
-        assert_eq!(Action::active(&s), [Action::ALL.as_slice(), &[Action::SoundEffect]].concat());
+        assert_eq!(Action::active(&s), Action::ALL.to_vec());
         s.transcription.dictate_and_send = true;
-        assert_eq!(Action::active(&s), [Action::ALL.as_slice(), &[Action::DictateSend, Action::SoundEffect]].concat());
+        assert_eq!(Action::active(&s), [Action::ALL.as_slice(), &[Action::DictateSend]].concat());
+    }
+
+    #[test]
+    fn sound_effects_register_their_hotkey_only_while_on() {
+        let mut s = Settings::default();
+        s.hotkeys.sound_effect = "F9".into();
+        assert!(!Action::active(&s).contains(&Action::SoundEffect), "off by default");
+        s.transcription.sound_effects = true;
+        assert!(to_register(&Action::active(&s), &s.hotkeys, false).iter().any(|(a, k)| *a == Action::SoundEffect && k == "F9"));
     }
 
     #[test]
     fn an_empty_sound_effect_hotkey_is_not_registered() {
         let mut s = Settings::default();
+        s.transcription.sound_effects = true;
         assert!(Action::active(&s).contains(&Action::SoundEffect));
         assert!(!to_register(&Action::active(&s), &s.hotkeys, false).iter().any(|(a, _)| *a == Action::SoundEffect));
         s.hotkeys.sound_effect = "F9".into();
@@ -982,8 +995,9 @@ mod tests {
     fn voice_edit_is_registered_only_while_it_is_on() {
         let mut s = Settings::default();
         s.transcription.voice_edit = true;
-        assert_eq!(Action::active(&s), [Action::ALL.as_slice(), &[Action::VoiceEdit, Action::SoundEffect]].concat());
+        assert_eq!(Action::active(&s), [Action::ALL.as_slice(), &[Action::VoiceEdit]].concat());
         s.transcription.dictate_and_send = true;
+        s.transcription.sound_effects = true;
         assert_eq!(Action::active(&s), [Action::ALL.as_slice(), &[Action::DictateSend, Action::VoiceEdit, Action::SoundEffect]].concat());
     }
 
@@ -1129,13 +1143,15 @@ mod tests {
 
     #[test]
     fn only_an_optional_hotkey_that_was_just_turned_on_is_spoken_for() {
-        assert_eq!(turned_on((false, true), (false, false)), [Action::DictateSend]);
+        let off = (false, false);
+        assert_eq!(turned_on((false, true), off, off), [Action::DictateSend]);
         // "Dictar y enviar" was already on: turning the voice edit on says nothing about it.
-        assert_eq!(turned_on((true, true), (false, true)), [Action::VoiceEdit]);
-        assert_eq!(turned_on((false, true), (false, true)), [Action::DictateSend, Action::VoiceEdit]);
+        assert_eq!(turned_on((true, true), (false, true), off), [Action::VoiceEdit]);
+        assert_eq!(turned_on((false, true), (false, true), off), [Action::DictateSend, Action::VoiceEdit]);
+        assert_eq!(turned_on(off, off, (false, true)), [Action::SoundEffect]);
         // Turned off, or untouched: nothing to say.
-        assert!(turned_on((true, false), (true, false)).is_empty());
-        assert!(turned_on((true, true), (false, false)).is_empty());
+        assert!(turned_on((true, false), (true, false), (true, false)).is_empty());
+        assert!(turned_on((true, true), off, (true, true)).is_empty());
     }
 
     #[test]

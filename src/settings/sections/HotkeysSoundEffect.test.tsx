@@ -47,8 +47,8 @@ afterEach(() => {
   host.remove();
 });
 
-async function show(soundEffect: string): Promise<void> {
-  const settings = { hotkeys: { ...HOTKEYS, soundEffect }, transcription: { holdToTalk: false, dictateAndSend: false, voiceEdit: false } };
+async function show(soundEffect: string, soundEffects = true): Promise<void> {
+  const settings = { hotkeys: { ...HOTKEYS, soundEffect }, transcription: { holdToTalk: false, dictateAndSend: false, voiceEdit: false, soundEffects } };
   hook.useSectionSave.mockReturnValue({ settings, state: "saved", error: null, save: vi.fn(), track: vi.fn() });
   api.hotkeys.status.mockResolvedValue({ paused: false });
   api.settingsApi.defaults.mockResolvedValue({ hotkeys: HOTKEYS });
@@ -62,9 +62,15 @@ describe("HotkeysSection, the sound effect hotkey", () => {
   it("is listed with no combination and nothing to restore", async () => {
     await show("");
     expect(host.textContent).toContain("Efecto de sonido");
-    expect(host.textContent).toContain("Mantenelo apretado mientras dictás para grabar un sonido.");
+    expect(host.textContent).toContain("Mantenelo apretado mientras dictás para grabar un sonido. Se activa en Funciones opcionales.");
     expect(field()!.textContent).toBe("");
     expect(field()!.dataset.default).toBe("");
+  });
+
+  it("is not listed while sound effects are off", async () => {
+    await show("F9", false);
+    expect(field()).toBeNull();
+    expect(host.textContent).not.toContain("Efecto de sonido");
   });
 
   it("shows the combination the person chose", async () => {

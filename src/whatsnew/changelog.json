@@ -4,7 +4,7 @@
       "version": "0.6.5",
       "date": "2026-12-15",
       "items": [
-        { "title":"Efectos de sonido al dictar", "body":"Mantené un atajo mientras dictás y hacé un sonido: se pega como audio adjunto, con una marca en el texto. Configuralo en Atajos.", "art":"mic" }
+        { "title":"Efectos de sonido al dictar", "body":"Mantené un atajo mientras dictás y hacé un sonido: se pega como audio adjunto, con una marca en el texto. Activalo en Funciones opcionales.", "art":"mic" }
       ]
     },
     {
