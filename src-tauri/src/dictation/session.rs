@@ -57,6 +57,8 @@ enum Ctl {
     /// `keep`: a long recording was discarded; save its audio so it can be
     /// brought back ("Deshacer").
     Cancel { keep: bool },
+    /// The sound-effect hotkey went down (`true`) or up.
+    Sound { down: bool },
 }
 
 /// Recordings at least this long keep their audio when discarded.
@@ -602,18 +604,23 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
     };
     // "Mantener apretado para hablar": double Escape discards, while recording.
     let _esc = (kind == Kind::Folder && cfg.hold_to_talk).then(|| EscGuard::install(&app, gen));
+    let mut sounds = super::sounds::SoundTake::new(rate);
     loop {
         let msg = rx.recv_timeout(Duration::from_millis(50));
-        rs.process(&capture::drain(), &mut pcm);
+        take_block(&mut sounds, &mut rs, &mut pcm);
         match msg {
             Ok(Ctl::Stop { transcribe }) => {
                 capture::end();
-                rs.process(&capture::drain(), &mut pcm);
+                take_block(&mut sounds, &mut rs, &mut pcm);
+                if sounds.holding() {
+                    sounds.end();
+                    let _ = app.emit_to(label, "dictation:sound", false);
+                }
                 let _ = app.emit_to(label, event, 0.0f32);
                 disk.close();
                 let up = uploader.take();
                 let app2 = app.clone();
-                let handle = tauri::async_runtime::spawn(async move { finalize(app2, gen, sid, kind, pcm, cut, up, cfg, transcribe).await });
+                let handle = tauri::async_runtime::spawn(async move { finalize(app2, gen, sid, kind, pcm, cut, up, cfg, transcribe, sounds).await });
                 let mut s = S.lock();
                 if s.gen == gen {
                     s.task = Some(handle);
@@ -650,6 +657,14 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
                 disk.discard();
                 let _ = app.emit_to(label, event, 0.0f32);
                 return;
+            }
+            Ok(Ctl::Sound { down: true }) => {
+                sounds.begin(pcm.len());
+                let _ = app.emit_to(label, "dictation:sound", true);
+            }
+            Ok(Ctl::Sound { down: false }) => {
+                sounds.end();
+                let _ = app.emit_to(label, "dictation:sound", false);
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
@@ -705,6 +720,17 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
             }
         }
         prep.tick(&pcm, cut);
+    }
+}
+
+/// The mic audio captured since the last look: into the sound being held,
+/// or resampled into the speech.
+fn take_block(sounds: &mut super::sounds::SoundTake, rs: &mut Resampler, pcm: &mut Vec<f32>) {
+    let block = capture::drain();
+    if sounds.holding() {
+        sounds.feed(&block);
+    } else {
+        rs.process(&block, pcm);
     }
 }
 
@@ -821,7 +847,8 @@ fn save_session(app: &AppHandle, sid: &str, pcm: &[f32], status_: &str) -> AppRe
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn finalize(app: AppHandle, gen: u64, sid: String, kind: Kind, pcm: Vec<f32>, cut: usize, uploader: Option<Uploader>, cfg: Transcription, transcribe: bool) {
+#[allow(clippy::too_many_arguments)]
+async fn finalize(app: AppHandle, gen: u64, sid: String, kind: Kind, pcm: Vec<f32>, cut: usize, uploader: Option<Uploader>, cfg: Transcription, transcribe: bool, _sounds: super::sounds::SoundTake) {
     let t0 = Instant::now();
     let duration_ms = (pcm.len() as u64 * 1000 / RATE as u64) as i64;
     let pcm = Arc::new(pcm);
@@ -1286,8 +1313,23 @@ fn toggle_as(app: &AppHandle, send: bool) -> Option<u64> {
 static HOLD_TO_TALK: AtomicBool = AtomicBool::new(false);
 /// A press held at least this long is a hold: releasing the key stops and
 /// transcribes. A shorter one is a tap and works like the plain hotkey.
-/// The sound-effect hotkey went down or up. Filled in with the capture.
-pub fn sound_key(_app: &AppHandle, _down: bool) {}
+/// Whether a sound can start now: only while the mic is being recorded.
+fn takes_sound(phase: Phase) -> bool {
+    phase == Phase::Recording
+}
+
+/// The sound-effect hotkey went down or up. A press outside a recording
+/// does nothing; a release always reaches the session so a sound held
+/// across a pause still ends.
+pub fn sound_key(_app: &AppHandle, down: bool) {
+    let s = S.lock();
+    if down && !takes_sound(s.phase) {
+        return;
+    }
+    if let Some(tx) = s.ctl.as_ref() {
+        let _ = tx.send(Ctl::Sound { down });
+    }
+}
 
 const HOLD_MIN: Duration = Duration::from_millis(400);
 /// The press that started the current dictation: when, and its generation.
@@ -1724,6 +1766,14 @@ pub async fn transcribe_media(app: &AppHandle, path: &std::path::Path) -> AppRes
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sound_starts_only_while_recording() {
+        assert!(takes_sound(Phase::Recording));
+        for p in [Phase::Idle, Phase::Paused, Phase::Transcribing, Phase::Done, Phase::Error] {
+            assert!(!takes_sound(p), "{p:?}");
+        }
+    }
 
     #[test]
     fn a_paste_refused_by_an_administrator_window_says_so() {
