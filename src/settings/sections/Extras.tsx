@@ -283,6 +283,9 @@ function useDemo(beats: Beat[], run: number): DemoState {
   return st;
 }
 
+/** What the sound effects example pastes: the mark sits where the sound was. */
+const SOUND_TEXT = "Así suena la alarma: [sonido 1]";
+
 const POLISH_OUT: Record<string, string> = {
   clean: "Mañana te mando el informe y lo vemos el lunes.",
   message: "Mañana te paso el informe y el lunes lo vemos.",
@@ -361,21 +364,44 @@ function scenes(s: Settings): Record<FeatureId, Scene> {
       ),
     },
     sound: {
-      cls: "d-hold",
+      cls: "d-sound",
       beats: [
         { wait: 0, cls: "speaking", cap: "Dictás como siempre", lit: 0 },
-        { wait: 1700, cls: "held speaking", cap: "Mantenés el atajo: se graba el sonido", lit: 1 },
-        { wait: 2200, cls: "s3", cap: "Se pega el texto con el sonido", lit: 2 },
+        { wait: 1800, cls: "held", cap: "Mantenés el atajo y hacés el sonido", lit: 1, press: true },
+        { wait: 2400, cls: "s3", cap: "Se pega el texto y el sonido adjunto", lit: 2, type: SOUND_TEXT },
       ],
-      render: () => (
-        <div className="scene">
-          <div className="hold">
-            {h.soundEffect && <Keys k={accelKeys(h.soundEffect)} lg />}
-            <Wave n={12} max={20} />
+      render: (st) => {
+        const at = st.typed.indexOf("[");
+        return (
+          <div className="scene">
+            <span className="chord">
+              <Keys k={h.soundEffect ? accelKeys(h.soundEffect) : ["Tu atajo"]} lg />
+            </span>
+            <div className="sfx">
+              <div className="sfx__live">
+                <span className="sfx__voice">
+                  <Wave n={9} max={14} />
+                  Voz
+                </span>
+                <span className="sfx__rec">
+                  {G.sound}
+                  Grabando sonido
+                </span>
+              </div>
+              <div className="sfx__out">
+                <p>
+                  {at < 0 ? st.typed : st.typed.slice(0, at)}
+                  {at >= 0 && <b>{st.typed.slice(at)}</b>}
+                </p>
+                <span className="sfx__clip">
+                  {G.sound}
+                  sonido-1.wav
+                </span>
+              </div>
+            </div>
           </div>
-          <div className="done">{Ico.check}Texto y sonido pegados</div>
-        </div>
-      ),
+        );
+      },
     },
     send: {
       cls: "d-send",
@@ -807,7 +833,7 @@ export function ExtrasSection() {
           id: "sound",
           title: "Efectos de sonido",
           glyph: G.sound,
-          text: "Mientras dictás, mantené apretado un atajo y hacé un sonido. Se pega junto con el texto, como archivo de audio.",
+          text: "Mientras dictás, mantené apretado un atajo y hacé un sonido. Se pega el texto con una marca donde iba el sonido, y el sonido como archivo de audio.",
           facts: [
             {
               kind: "key",
@@ -817,7 +843,7 @@ export function ExtrasSection() {
           steps: [
             "Empezá a dictar como siempre.",
             h.soundEffect ? <>Mantené apretado <Keycaps accel={h.soundEffect} size="s" /> y hacé el sonido.</> : "Mantené apretado el atajo de sonido y hacé el sonido.",
-            "Al terminar se pega el texto y, junto, el sonido.",
+            "Al terminar se pega el texto con la marca [sonido 1] y el archivo de audio.",
           ],
           on: t.soundEffects,
           set: (soundEffects) => sv.save({ transcription: { soundEffects } }),

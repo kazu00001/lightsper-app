@@ -2817,6 +2817,39 @@ body {
 .settings .d-send.s3 .bubble { opacity: 1; transform: none; }
 .settings .d-send.s3 .input span { opacity: 0; transition: opacity 0.15s; }
 
+/* Sound effects scene: voice, then the held key records a sound, then the
+   text lands with its mark and the audio file beside it. */
+.settings .d-sound .chord { position: absolute; top: 12px; right: 12px; }
+.settings .d-sound.held .chord kbd {
+  transform: translateY(2px); color: #04201d;
+  background: linear-gradient(180deg, var(--light-2), var(--light));
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25) inset, 0 0 18px rgba(84, 224, 208, 0.55);
+}
+.settings .d-sound .sfx { position: relative; width: 100%; height: 92px; margin-top: 22px; }
+.settings .d-sound .sfx__live,
+.settings .d-sound .sfx__out { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 10px; transition: opacity 0.3s, transform 0.5s var(--spring); }
+.settings .d-sound .sfx__live { align-items: center; }
+.settings .d-sound .sfx__voice,
+.settings .d-sound .sfx__rec { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); transition: opacity 0.3s; }
+.settings .d-sound .sfx__voice .wave { height: 16px; gap: 2px; }
+.settings .d-sound .sfx__voice .wave i { width: 2px; height: 3px; }
+.settings .d-sound .sfx__rec { opacity: 0; padding: 6px 11px; border-radius: 999px; color: var(--ink); background: rgba(84, 224, 208, 0.12); box-shadow: 0 0 0 1px rgba(84, 224, 208, 0.35) inset; }
+.settings .d-sound .sfx__rec svg,
+.settings .d-sound .sfx__clip svg { width: 15px; height: 15px; color: var(--light); }
+.settings .d-sound.held .sfx__voice { opacity: 0.35; }
+.settings .d-sound.held .sfx__rec { opacity: 1; }
+.settings .d-sound .sfx__out { opacity: 0; transform: translateY(8px); }
+.settings .d-sound.s3 .sfx__live { opacity: 0; transform: scale(0.96); }
+.settings .d-sound.s3 .sfx__out { opacity: 1; transform: none; }
+.settings .d-sound .sfx__out p { margin: 0; min-height: 18px; font-size: 13px; color: var(--ink); }
+.settings .d-sound .sfx__out b { font-weight: 600; color: var(--light); }
+.settings .d-sound .sfx__clip {
+  align-self: flex-start; display: flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 8px; font-size: 12px; color: var(--ink);
+  background: rgba(255, 255, 255, 0.05); box-shadow: 0 0 0 1px var(--hair) inset;
+  opacity: 0; transform: translateY(6px); transition: opacity 0.3s 1.9s, transform 0.5s var(--spring) 1.9s;
+}
+.settings .d-sound.s3 .sfx__clip { opacity: 1; transform: none; }
+
 /* ===== Atajos: keyboard map (approved "Atajos: mapa de teclado") ===== */
 
 .kbmap-wrap {
