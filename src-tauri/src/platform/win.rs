@@ -620,12 +620,12 @@ pub fn show_no_activate<R: Runtime>(w: &WebviewWindow<R>) {
 
 // ------------------------------------------------ hidden webview rest ----
 
-// A webview hidden for a while (crate::power::hidden_grace: 20 s, 5 s in
-// the lighter levels except for dictation and capture) is put to rest: its engine is told the page is not on
-// screen (no frames, no animations, slow timers) and to trim its memory
-// (WebView2 MemoryUsageTargetLevel=Low). Short hides (popups, toasts,
-// dictations in a row) never pay the cost of waking up. In "Ultra ahorro"
-// the windows built on use are closed instead.
+// A webview hidden for a while (crate::power::hidden_grace) is put to rest:
+// its engine is told the page is not on screen (no frames, no animations,
+// slow timers) and to trim its memory (WebView2 MemoryUsageTargetLevel=Low).
+// Short hides (popups, toasts, dictations in a row) never pay the cost of
+// waking up. The windows built on use in every level
+// (crate::power::always_on_demand) are closed instead.
 
 /// How long a show waits for the engine to hear the wake of a resting page.
 /// Immediate on the UI thread; bounded everywhere else.
