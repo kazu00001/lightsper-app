@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Drop = { payload: { type: string; paths?: string[] } };
 const web = vi.hoisted(() => ({ handler: null as null | ((e: Drop) => void) }));
-const api = vi.hoisted(() => ({ dictation: { transcribeFile: vi.fn(), copyText: vi.fn(() => Promise.resolve(true)) } }));
+const api = vi.hoisted(() => ({
+  dictation: { transcribeFile: vi.fn(), recentFiles: vi.fn(), copyText: vi.fn(() => Promise.resolve(true)) },
+}));
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({
     onDragDropEvent: (cb: (e: Drop) => void) => {
@@ -18,7 +20,7 @@ vi.mock("@tauri-apps/api/webview", () => ({
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("../../shared/api", () => api);
-vi.mock("../parts", () => ({ SectionHeader: () => null }));
+vi.mock("../parts", () => ({ SectionHeader: ({ aside }: { aside?: unknown }) => <header>{aside as never}</header> }));
 vi.mock("../ShortcutChip", () => ({ SectionLink: ({ children }: { children: unknown }) => <a>{children as never}</a> }));
 
 let root: Root;
@@ -26,6 +28,7 @@ let host: HTMLDivElement;
 beforeEach(() => {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   api.dictation.transcribeFile.mockReset();
+  api.dictation.recentFiles.mockReset().mockResolvedValue([]);
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -41,31 +44,75 @@ async function show() {
 }
 const drop = (type: string, paths?: string[]) => act(async () => web.handler?.({ payload: { type, paths } }));
 
+const NOW = Date.now();
+const file = (id: string, sourceName: string, durationMs: number, text: string, createdAt = NOW) => ({
+  id,
+  text,
+  createdAt,
+  durationMs,
+  engine: "groq",
+  sessionId: null,
+  sourceName,
+});
+const tape = () => host.querySelector<HTMLElement>(".tf-tape")!;
+const rows = () => [...host.querySelectorAll(".tf-row")].map((r) => r.textContent);
+
 describe("Transcribir un archivo", () => {
-  it("offers a drop box and a picker", async () => {
+  it("puts the picker on the title line and the drop label on the tape", async () => {
     await show();
-    expect(host.textContent).toContain("Arrastrá un audio o un video acá");
-    expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Elegir archivo")).toBe(true);
+    const pick = [...host.querySelectorAll("header button")].find((b) => b.textContent === "Elegir archivo");
+    expect(pick).toBeTruthy();
+    expect(tape().textContent).toContain("Soltá un audio o un video");
+    expect(host.querySelector(".tf-drop")).toBeNull();
   });
 
-  it("lights the box while a file is over it", async () => {
+  it("lights the tape while a file is over it", async () => {
     await show();
     await drop("over");
-    expect(host.querySelector(".tf-drop")?.classList.contains("is-hover")).toBe(true);
+    expect(tape().dataset.state).toBe("drag");
+    expect(tape().textContent).toContain("Soltalo para transcribir");
     await drop("leave");
-    expect(host.querySelector(".tf-drop")?.classList.contains("is-hover")).toBe(false);
+    expect(tape().dataset.state).toBe("idle");
   });
 
-  it("transcribes a dropped file and shows its text, saved in the history", async () => {
-    let finish: (v: { text: string; historyId: string }) => void = () => {};
+  it("lists the last files with their day and length, and says what goes there when none", async () => {
+    await show();
+    expect(host.textContent).toContain("Acá aparecen los archivos que transcribas");
+    api.dictation.recentFiles.mockResolvedValue([file("a", "entrevista.m4a", 61_000, "hola"), file("b", "clase.mov", 3_700_000, "chau")]);
+    act(() => root.unmount());
+    root = createRoot(host);
+    await show();
+    expect(rows()).toEqual(["entrevista.m4aHoy · 1:01", "clase.movHoy · 1:01:40"]);
+  });
+
+  it("shows the new file in the list while it works, then turns the panel into its text", async () => {
+    let finish: (v: { text: string; historyId: string; durationMs: number; name: string }) => void = () => {};
     api.dictation.transcribeFile.mockReturnValue(new Promise((r) => (finish = r)));
     await show();
     await drop("drop", ["C:\\Users\\a\\Música\\reunión.mp3"]);
     expect(api.dictation.transcribeFile).toHaveBeenCalledWith("C:\\Users\\a\\Música\\reunión.mp3");
-    expect(host.textContent).toContain("Transcribiendo «reunión.mp3»");
-    await act(async () => finish({ text: "Hola a todos", historyId: "h1" }));
+    expect(tape().dataset.state).toBe("work");
+    expect(rows()[0]).toBe("reunión.mp3Transcribiendo…");
+    api.dictation.recentFiles.mockResolvedValue([file("h1", "reunión.mp3", 90_000, "Hola a todos")]);
+    await act(async () => finish({ text: "Hola a todos", historyId: "h1", durationMs: 90_000, name: "reunión.mp3" }));
+    expect(tape().dataset.state).toBe("done");
+    expect(host.textContent).toContain("Texto de reunión.mp3");
     expect(host.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("Hola a todos");
     expect(host.textContent).toContain("Quedó guardado en el Historial");
+    const copy = [...host.querySelectorAll("button")].find((b) => b.textContent === "Copiar texto")!;
+    await act(async () => copy.click());
+    expect(api.dictation.copyText).toHaveBeenCalledWith("Hola a todos");
+    const back = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Últimos archivos"))!;
+    await act(async () => back.click());
+    expect(rows()).toEqual(["reunión.mp3Hoy · 1:30"]);
+  });
+
+  it("opens the text of an earlier file from the list", async () => {
+    api.dictation.recentFiles.mockResolvedValue([file("a", "entrevista.m4a", 61_000, "Lo que se dijo")]);
+    await show();
+    await act(async () => host.querySelector<HTMLButtonElement>(".tf-row")!.click());
+    expect(host.textContent).toContain("Texto de entrevista.m4a");
+    expect(host.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("Lo que se dijo");
   });
 
   it("says which files work when the dropped one is not audio or video", async () => {
@@ -75,10 +122,12 @@ describe("Transcribir un archivo", () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("mp3, wav, m4a, mp4 o mov");
   });
 
-  it("says why when it cannot transcribe", async () => {
+  it("says why when it cannot transcribe, and goes back to waiting for a file", async () => {
     api.dictation.transcribeFile.mockRejectedValue({ message: "No hay conexión." });
     await show();
     await drop("drop", ["C:\\a.wav"]);
     expect(host.querySelector('[role="alert"]')?.textContent).toBe("No hay conexión.");
+    expect(tape().dataset.state).toBe("idle");
+    expect(rows()).toEqual([]);
   });
 });

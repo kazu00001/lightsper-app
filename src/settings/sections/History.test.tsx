@@ -11,7 +11,7 @@ const api = vi.hoisted(() => ({
     history: vi.fn(() =>
       Promise.resolve({
         total: 3,
-        items: ["a", "b", "c"].map((id) => ({ id, text: "texto " + id, createdAt: 0, durationMs: 1000, engine: "groq", sessionId: null })),
+        items: ["a", "b", "c"].map((id) => ({ id, text: "texto " + id, createdAt: 0, durationMs: 1000, engine: "groq", sessionId: null, sourceName: null })),
       }),
     ),
   },
@@ -27,7 +27,7 @@ vi.mock("../../shared/api", () => api);
 
 let root: Root;
 let host: HTMLDivElement;
-const item = { id: "t1", text: "hola", createdAt: 0, durationMs: 1000, engine: "groq", sessionId: null };
+const item = { id: "t1", text: "hola", createdAt: 0, durationMs: 1000, engine: "groq", sessionId: null, sourceName: null };
 
 beforeEach(() => {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -112,7 +112,7 @@ describe("Historial › Transcripciones, a long history", () => {
     vi.stubGlobal("IntersectionObserver", IO);
     const now = Date.now();
     const page = (from: number, n: number) =>
-      Array.from({ length: n }, (_, i) => ({ id: `t${from + i}`, text: `texto ${from + i}`, createdAt: now - (from + i) * 3_600_000, durationMs: 1000, engine: "groq", sessionId: null }));
+      Array.from({ length: n }, (_, i) => ({ id: `t${from + i}`, text: `texto ${from + i}`, createdAt: now - (from + i) * 3_600_000, durationMs: 1000, engine: "groq", sessionId: null, sourceName: null }));
     api.dictation.history.mockImplementation(((_q: string, offset: number) => Promise.resolve({ total: 80, items: page(offset, offset === 0 ? 50 : 30) })) as never);
     const settings = { transcription: { transcriptRetention: "forever" }, capture: { searchText: false } };
     const track = <T,>(p: Promise<T>) => p as Promise<T | undefined>;

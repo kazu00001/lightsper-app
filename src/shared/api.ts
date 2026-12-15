@@ -154,7 +154,10 @@ export const dictation = {
   recorderStart: () => call<boolean>("dictation", "recorderStart"),
   recorderStop: (transcribe: boolean) => call<{ sessionId: string; text: string | null }>("dictation", "recorderStop", { transcribe }),
   retry: (sessionId: string) => call<{ text: string }>("dictation", "retry", { sessionId }),
-  transcribeFile: (path: string) => call<{ text: string; historyId: string }>("dictation", "transcribeFile", { path }),
+  transcribeFile: (path: string) =>
+    call<{ text: string; historyId: string; durationMs: number; name: string }>("dictation", "transcribeFile", { path }),
+  /** The last transcribed files still in the history, newest first. */
+  recentFiles: () => call<TranscriptItem[]>("dictation", "recentFiles"),
   pendingList: () => call<PendingAudio[]>("dictation", "pendingList"),
   deletePending: (sessionId: string) => call<boolean>("dictation", "deletePending", { sessionId }),
   openSessionsFolder: () => call<boolean>("dictation", "openSessionsFolder"),
