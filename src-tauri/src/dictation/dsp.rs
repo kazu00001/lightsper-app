@@ -376,16 +376,21 @@ pub fn split_all(samples: &[f32], cfg: ChunkCfg) -> Vec<Range<usize>> {
 
 /// 16-bit PCM mono WAV at 16 kHz.
 pub fn wav_bytes(samples16k: &[f32]) -> Vec<u8> {
+    wav_bytes_at(samples16k, RATE)
+}
+
+/// A 16-bit mono WAV of `samples` at `rate` Hz.
+pub fn wav_bytes_at(samples: &[f32], rate: u32) -> Vec<u8> {
     let spec = hound::WavSpec {
         channels: 1,
-        sample_rate: RATE,
+        sample_rate: rate,
         bits_per_sample: 16,
         sample_format: hound::SampleFormat::Int,
     };
-    let mut cur = std::io::Cursor::new(Vec::with_capacity(44 + samples16k.len() * 2));
+    let mut cur = std::io::Cursor::new(Vec::with_capacity(44 + samples.len() * 2));
     {
         let mut w = hound::WavWriter::new(&mut cur, spec).expect("wav header");
-        for &s in samples16k {
+        for &s in samples {
             let v = (s.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16;
             let _ = w.write_sample(v);
         }
@@ -812,6 +817,13 @@ mod tests {
             assert_eq!(w[0].end, w[1].start);
         }
         assert!(parts.iter().all(|r| r.len() <= SMALL.max));
+    }
+
+    #[test]
+    fn wav_bytes_at_writes_the_given_rate() {
+        let b = wav_bytes_at(&[0.0; 480], 48_000);
+        assert_eq!(&b[24..28], &48_000u32.to_le_bytes());
+        assert_eq!(b.len(), 44 + 480 * 2);
     }
 
     #[test]

@@ -31,6 +31,7 @@ mod resident;
 mod rioplatense;
 mod session;
 mod soundfix;
+mod sounds;
 mod state;
 mod store;
 mod voice;
