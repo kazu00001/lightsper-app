@@ -27,6 +27,7 @@ const TONE: Record<HotkeyAction, KeyTone> = {
   clipboard: "light",
   dictateSend: "light",
   voiceEdit: "light",
+  soundEffect: "light",
 };
 
 /** Default accelerators, read once (for the "restore" buttons). */
@@ -95,6 +96,7 @@ export function HotkeysSection() {
     "replay",
     ...(sv.settings.transcription.dictateAndSend ? (["dictateSend"] as const) : []),
     ...(sv.settings.transcription.voiceEdit ? (["voiceEdit"] as const) : []),
+    "soundEffect",
   ];
   const map: MapShortcut[] = shown.filter((a) => hk[a]).map((a) => ({ id: a, accel: hk[a] as string, tone: TONE[a] }));
   // Pointing at or focusing a row plays its shortcut on the keyboard.
@@ -152,6 +154,12 @@ export function HotkeysSection() {
           </Field>
           </div>
         )}
+        {/* No default combination: it stays off until the person picks one. */}
+        <div className="hk-row" {...pick("soundEffect")}>
+        <Field label="Efecto de sonido" hint="Mantenelo apretado mientras dictás para grabar un sonido.">
+          <HotkeyField action="soundEffect" label="Efecto de sonido" value={hk.soundEffect} locked={locked} track={sv.track} />
+        </Field>
+        </div>
       </Group>
 
       <Group title="Tecla Imprimir Pantalla">

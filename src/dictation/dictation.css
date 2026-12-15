@@ -20,6 +20,18 @@
   color: var(--text);
 }
 
+/* While the sound-effect hotkey is held: a steady label, no dot, no blink. */
+.dw-sound {
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: var(--r-s);
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  color: var(--text);
+  font-size: var(--fs-s);
+  white-space: nowrap;
+}
+
 /* ------------------------------------------------------------ stage ---- */
 
 .dw-stage {

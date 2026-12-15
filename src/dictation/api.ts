@@ -9,6 +9,7 @@ export const EV = {
   state: "dictation:state",
   level: "dictation:level",
   delivery: "dictation:delivery",
+  sound: "dictation:sound",
   recState: "dictation:recorder-state",
   recLevel: "dictation:recorder-level",
   recTab: "dictation:recorder-tab",
