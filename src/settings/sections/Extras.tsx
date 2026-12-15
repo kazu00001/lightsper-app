@@ -831,7 +831,7 @@ export function ExtrasSection() {
         },
         {
           id: "sound",
-          title: "Efectos de sonido",
+          title: "Sonidos en el dictado",
           glyph: G.sound,
           text: "Mientras dictás, mantené apretado un atajo y hacé un sonido. Se pega el texto con una marca donde iba el sonido, y el sonido como archivo de audio.",
           facts: [

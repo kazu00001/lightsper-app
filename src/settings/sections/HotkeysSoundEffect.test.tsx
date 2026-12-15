@@ -61,7 +61,7 @@ const field = () => host.querySelector<HTMLElement>('[data-action="soundEffect"]
 describe("HotkeysSection, the sound effect hotkey", () => {
   it("is listed with no combination and nothing to restore", async () => {
     await show("");
-    expect(host.textContent).toContain("Efecto de sonido");
+    expect(host.textContent).toContain("Sonido en el dictado");
     expect(host.textContent).toContain("Mantenelo apretado mientras dictás para grabar un sonido. Se activa en Funciones opcionales.");
     expect(field()!.textContent).toBe("");
     expect(field()!.dataset.default).toBe("");
@@ -70,7 +70,7 @@ describe("HotkeysSection, the sound effect hotkey", () => {
   it("is not listed while sound effects are off", async () => {
     await show("F9", false);
     expect(field()).toBeNull();
-    expect(host.textContent).not.toContain("Efecto de sonido");
+    expect(host.textContent).not.toContain("Sonido en el dictado");
   });
 
   it("shows the combination the person chose", async () => {
