@@ -173,35 +173,173 @@ pub fn prewarm_encoder() {
     });
 }
 
-/// The current dictation's audio encoded at its last pause, with the samples
-/// it was made from. One at a time; dropped when its dictation ends.
-static PREPARED: parking_lot::Mutex<Option<(Vec<f32>, Upload)>> = parking_lot::Mutex::new(None);
+/// Ogg/Opus encoding that runs while the user speaks: one ffmpeg per
+/// dictation, fed the settled start of the trimmed audio as it grows (see
+/// `dsp::settled_trim`). At the stop only the last few hundred milliseconds
+/// are left to encode, instead of the whole dictation (~13 ms per second of
+/// speech plus ~50 ms to start ffmpeg).
+pub struct StreamEncoder {
+    child: std::process::Child,
+    stdin: Option<std::process::ChildStdin>,
+    reader: Option<std::thread::JoinHandle<std::io::Result<Vec<u8>>>>,
+    fed: Vec<f32>,
+}
 
-/// The prepared encoding when `samples` is the audio it was made from, or
-/// that audio followed only by sound without a voice (the click of the key
-/// that stops the dictation). Any voiced sound after it, a soft word too,
-/// means the audio is encoded again. Used once.
-fn reuse(slot: &mut Option<(Vec<f32>, Upload)>, samples: &[f32]) -> Option<Upload> {
-    let fits = slot.as_ref().is_some_and(|(s, _)| {
-        samples.starts_with(s) && (samples.len() == s.len() || super::dsp::voiced_frames(&samples[s.len()..]) == 0)
-    });
-    if fits {
-        slot.take().map(|(_, u)| u)
-    } else {
-        None
+impl StreamEncoder {
+    pub fn start(ffmpeg: &std::path::Path) -> std::io::Result<Self> {
+        use std::io::Read;
+        use std::process::{Command, Stdio};
+        let rate = super::dsp::RATE.to_string();
+        let mut cmd = Command::new(ffmpeg);
+        cmd.args(["-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", &rate, "-ac", "1", "-i", "pipe:0"])
+            .args(["-c:a", "libopus", "-b:a", OPUS_BITRATE, "-application", "voip", "-f", "ogg", "pipe:1"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        let mut child = cmd.spawn()?;
+        let stdin = child.stdin.take();
+        let mut stdout = child.stdout.take().expect("piped stdout");
+        // Drained all along, so a full pipe never stalls the encoder.
+        let reader = std::thread::Builder::new().name("ct-opus-out".into()).spawn(move || {
+            let mut buf = Vec::new();
+            stdout.read_to_end(&mut buf).map(|_| buf)
+        })?;
+        Ok(Self { child, stdin, reader: Some(reader), fed: Vec::new() })
+    }
+
+    /// The samples encoded so far.
+    pub fn fed(&self) -> &[f32] {
+        &self.fed
+    }
+
+    pub fn feed(&mut self, samples: &[f32]) -> std::io::Result<()> {
+        use std::io::Write;
+        let stdin = self.stdin.as_mut().ok_or_else(|| std::io::Error::other("encoder closed"))?;
+        stdin.write_all(&pcm16(samples))?;
+        self.fed.extend_from_slice(samples);
+        Ok(())
+    }
+
+    /// Feed `rest`, end the input and return the whole Ogg file. Bounded by
+    /// `limit`: a stuck ffmpeg is killed.
+    pub fn finish(mut self, rest: &[f32], limit: Duration) -> std::io::Result<Vec<u8>> {
+        self.feed(rest)?;
+        drop(self.stdin.take());
+        let deadline = std::time::Instant::now() + limit;
+        let status = loop {
+            if let Some(st) = self.child.try_wait()? {
+                break st;
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "streamed ffmpeg did not finish"));
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        };
+        let out = self
+            .reader
+            .take()
+            .expect("reader")
+            .join()
+            .map_err(|_| std::io::Error::other("stdout reader panicked"))??;
+        if !status.success() || out.is_empty() {
+            return Err(std::io::Error::other(format!("streamed ffmpeg exited with {status}")));
+        }
+        Ok(out)
     }
 }
 
-/// Encode `samples` now (blocking, off the stop path) so the upload at the
-/// stop can skip it when the audio is still the same.
-pub fn prepare(samples: Vec<f32>) {
-    let upload = encode_upload(&samples);
-    *PREPARED.lock() = Some((samples, upload));
+impl Drop for StreamEncoder {
+    fn drop(&mut self) {
+        // Still running when not finished: a dictation that ended another way.
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
 }
 
-/// Drop the prepared encoding (its dictation ended).
-pub fn forget_prepared() {
-    PREPARED.lock().take();
+/// 16-bit little-endian samples, rounded like the WAV upload.
+fn pcm16(samples: &[f32]) -> Vec<u8> {
+    samples.iter().flat_map(|s| ((s.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16).to_le_bytes()).collect()
+}
+
+/// Whether a stream that got `fed` can finish `audio`: it must have started
+/// and `audio` must begin with exactly what it got.
+fn resumes(fed: &[f32], audio: &[f32]) -> bool {
+    !fed.is_empty() && audio.starts_with(fed)
+}
+
+/// The current dictation's stream, if one runs.
+static STREAM: parking_lot::Mutex<Option<StreamEncoder>> = parking_lot::Mutex::new(None);
+/// Which dictation may feed the stream: a feed that arrives after its
+/// dictation ended must not start an encoder nobody will finish.
+static STREAM_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A new dictation's stream: ends any other and returns the ticket its
+/// feeds carry.
+pub fn stream_begin() -> u64 {
+    forget_stream();
+    STREAM_GEN.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Bring the stream up to `settled` (the settled trimmed audio so far):
+/// starts it on the first speech, feeds what is new, and starts over when
+/// the trim changed under it (the room got louder, a new chunk began).
+/// Blocking (pipe writes): call off the dictation loop.
+pub fn stream_feed(ticket: u64, settled: &[f32]) {
+    if settled.is_empty() {
+        return;
+    }
+    let mut slot = STREAM.lock();
+    if ticket != STREAM_GEN.load(std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    if slot.as_ref().is_some_and(|e| !settled.starts_with(e.fed())) {
+        slot.take();
+    }
+    if slot.is_none() {
+        let Some(ffmpeg) = crate::recording::tools::get().map(|t| t.ffmpeg) else { return };
+        match StreamEncoder::start(&ffmpeg) {
+            Ok(e) => *slot = Some(e),
+            Err(e) => {
+                log::warn!("groq: could not start the streamed encoder: {e}");
+                return;
+            }
+        }
+    }
+    let enc = slot.as_mut().expect("just set");
+    let from = enc.fed().len();
+    if let Err(e) = enc.feed(&settled[from..]) {
+        log::warn!("groq: streamed encoder stopped: {e}");
+        slot.take();
+    }
+}
+
+/// End the current dictation's stream (its audio was sent another way).
+pub fn forget_stream() {
+    let mut slot = STREAM.lock();
+    STREAM_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    slot.take();
+}
+
+/// The stream's Ogg file for `audio`, when it was fed the start of it.
+async fn finish_stream(audio: &[f32]) -> Option<Upload> {
+    let enc = STREAM.lock().take().filter(|e| resumes(e.fed(), audio))?;
+    let rest = audio[enc.fed().len()..].to_vec();
+    let secs = audio.len() as f32 / super::dsp::RATE as f32;
+    match tokio::task::spawn_blocking(move || enc.finish(&rest, encode_timeout(secs))).await {
+        Ok(Ok(ogg)) => Some(Upload { bytes: ogg, name: "audio.ogg", mime: "audio/ogg" }),
+        Ok(Err(e)) => {
+            log::warn!("groq: streamed encoding failed, encoding again: {e}");
+            None
+        }
+        Err(_) => None,
+    }
 }
 
 async fn encode_upload_async(samples16k: &[f32]) -> Upload {
@@ -344,7 +482,7 @@ pub async fn transcribe(samples16k: &[f32], model: &str, language: &str, prompt:
     let key = crate::secrets::groq_key().ok_or_else(missing_key)?;
     let secs = samples16k.len() as f32 / super::dsp::RATE as f32;
     let t0 = std::time::Instant::now();
-    let ready = reuse(&mut PREPARED.lock(), samples16k);
+    let ready = finish_stream(samples16k).await;
     let prepared = ready.is_some();
     let audio = match ready {
         Some(a) => a,
@@ -409,56 +547,30 @@ pub async fn transcribe_file_raw(path: &std::path::Path, model: &str, language: 
 mod tests {
     use super::*;
 
-    fn upload(tag: u8) -> Upload {
-        Upload { bytes: vec![tag], name: "audio.ogg", mime: "audio/ogg" }
+    #[test]
+    fn a_stream_is_used_only_for_audio_that_starts_with_what_it_got() {
+        let fed = [0.1f32, 0.2];
+        assert!(resumes(&fed, &[0.1, 0.2, 0.3]), "the rest is fed at the stop");
+        assert!(resumes(&fed, &[0.1, 0.2]), "nothing left to feed");
+        assert!(!resumes(&fed, &[0.1, 0.25, 0.3]), "the trim changed: encode it all");
+        assert!(!resumes(&fed, &[0.1]), "the stop sends less than was fed");
+        assert!(!resumes(&[], &[0.1]), "nothing streamed yet");
     }
 
     #[test]
-    fn prepared_audio_is_used_only_for_the_same_samples() {
-        let mut slot = Some((vec![0.1f32, 0.2, 0.3], upload(7)));
-        assert!(reuse(&mut slot, &[0.1, 0.2]).is_none(), "different audio is encoded again");
-        assert!(slot.is_some(), "a miss keeps what was prepared");
-        let got = reuse(&mut slot, &[0.1, 0.2, 0.3]).expect("same audio reuses the encoding");
-        assert_eq!(got.bytes, vec![7]);
-        assert!(slot.is_none(), "a prepared encoding is used once");
-        assert!(reuse(&mut None, &[0.1]).is_none());
-    }
-
-    fn tone(secs: f32, freq: f32) -> Vec<f32> {
-        let rate = crate::dictation::dsp::RATE as f32;
-        (0..(secs * rate) as usize).map(|i| 0.2 * (i as f32 * freq * std::f32::consts::TAU / rate).sin()).collect()
-    }
-
-    /// 20 ms of pitchless noise, like the key that stops the dictation.
-    fn click() -> Vec<f32> {
-        let mut x = 12345u32;
-        (0..320)
-            .map(|_| {
-                x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-                ((x >> 16) as f32 / 32768.0 - 1.0) * 0.08
-            })
-            .collect()
-    }
-
-    #[test]
-    fn a_key_click_after_the_pause_keeps_the_prepared_audio() {
-        let prepared = tone(1.0, 200.0);
-        let mut stop = prepared.clone();
-        stop.extend(vec![0.0f32; 3200]);
-        stop.extend(click());
-        stop.extend(vec![0.0f32; 3200]);
-        let mut slot = Some((prepared.clone(), upload(9)));
-        assert_eq!(reuse(&mut slot, &stop).expect("only a click came after the pause").bytes, vec![9]);
-    }
-
-    #[test]
-    fn a_word_after_the_pause_is_encoded_again() {
-        let prepared = tone(1.0, 200.0);
-        let mut stop = prepared.clone();
-        stop.extend(vec![0.0f32; 3200]);
-        stop.extend(tone(0.3, 180.0).iter().map(|v| v * 0.1));
-        let mut slot = Some((prepared, upload(9)));
-        assert!(reuse(&mut slot, &stop).is_none(), "a soft last word must reach Groq");
+    fn opus_streamed_in_pieces_is_a_whole_ogg_file() {
+        // Uses a local ffmpeg when one is present (dev machines); skipped otherwise.
+        let Some(ffmpeg) = std::env::var_os("LIGHTSPER_TEST_FFMPEG") else { return };
+        let samples: Vec<f32> = (0..16_000 * 6).map(|i| (i as f32 * 0.05).sin() * 0.3).collect();
+        let mut enc = StreamEncoder::start(std::path::Path::new(&ffmpeg)).unwrap();
+        enc.feed(&samples[..20_000]).unwrap();
+        enc.feed(&samples[20_000..50_000]).unwrap();
+        assert_eq!(enc.fed().len(), 50_000);
+        let ogg = enc.finish(&samples[50_000..], Duration::from_secs(5)).unwrap();
+        let whole = to_opus(std::path::Path::new(&ffmpeg), &super::super::dsp::wav_bytes(&samples)).unwrap();
+        assert_eq!(&ogg[..4], b"OggS");
+        let diff = (ogg.len() as f64 - whole.len() as f64).abs() / whole.len() as f64;
+        assert!(diff < 0.1, "streamed {} vs whole {}", ogg.len(), whole.len());
     }
 
     #[test]
