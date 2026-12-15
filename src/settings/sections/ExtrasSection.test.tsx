@@ -152,6 +152,17 @@ describe("ExtrasSection", () => {
     expect(save).toHaveBeenLastCalledWith({ transcription: { soundEffects: false } });
   });
 
+  it("explains sound effects so nobody has to guess what they do or where the audio goes", async () => {
+    await show();
+    const text = row(SOUND).textContent ?? "";
+    expect(text).toContain("no se escribe: se guarda como un audio aparte");
+    expect(text).toContain("Soltalo y seguí hablando.");
+    expect(text).toContain("con [sonido 1] en el lugar del sonido");
+    expect(text).toContain("El audio se pega solo en apps que aceptan archivos, como WhatsApp, Discord o el correo");
+    expect(text).toContain("«Pegar en el campo donde estabas»");
+    expect(text).toContain("Cada sonido dura hasta 30 segundos.");
+  });
+
   it("shows the user's real shortcuts as keys", async () => {
     await show();
     expect(row(AUTO).querySelector(".facts [aria-label='Alt + Shift + Espacio']")).not.toBeNull();
