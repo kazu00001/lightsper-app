@@ -298,6 +298,46 @@ pub fn deliver(text: &str, target: Option<&Target>, auto_copy: bool, auto_paste:
     Outcome::None.into()
 }
 
+/// Whether a dictation's sound clips are pasted as files before its text:
+/// only when there are some and the text itself is pasted into a window.
+pub(crate) fn pastes_files(files: usize, auto_paste: bool, has_target: bool) -> bool {
+    files > 0 && auto_paste && has_target
+}
+
+/// Time the target gets to read the pasted files before the clipboard
+/// changes again (apps read it asynchronously after Ctrl+V).
+const FILES_SETTLE: Duration = Duration::from_millis(450);
+
+/// Like `deliver`, but first pastes the dictation's sound clips as files
+/// (attachments in chat apps), then the text. The user's clipboard is put
+/// back before the text goes out, so `deliver` restores it afterwards.
+/// When the files cannot be pasted the text still is. Blocking (sleeps).
+pub fn deliver_with_files(
+    text: &str,
+    files: &[std::path::PathBuf],
+    target: Option<&Target>,
+    auto_copy: bool,
+    auto_paste: bool,
+    on_sent: impl FnOnce(),
+) -> Delivery {
+    if let Some(t) = target.filter(|t| pastes_files(files.len(), auto_paste, true) && !platform::input_blocked(t.hwnd)) {
+        let snapshot = platform::clipboard_snapshot();
+        match platform::clipboard_set_files(files, None, true) {
+            Ok(()) if focus_target(t) => {
+                platform::send_paste();
+                std::thread::sleep(FILES_SETTLE);
+                log::info!("paste: {} sound file(s) sent before the text", files.len());
+            }
+            Ok(()) => log::warn!("paste: target not reachable, sound files not pasted"),
+            Err(e) => log::warn!("paste: could not put the sound files on the clipboard: {e}"),
+        }
+        if let Some(snap) = snapshot {
+            let _ = platform::clipboard_restore(&snap);
+        }
+    }
+    deliver(text, target, auto_copy, auto_paste, on_sent)
+}
+
 /// Paste `text` over the selection of `target` ("Editar con la voz") and put
 /// the clipboard back as it was. Unlike `deliver`, the text is never left on
 /// the clipboard: when the paste cannot be sent, nothing changes and the
@@ -621,6 +661,14 @@ mod uia {
 #[cfg(test)]
 mod restore_tests {
     use super::*;
+
+    #[test]
+    fn sound_files_are_pasted_only_into_a_target_with_auto_paste() {
+        assert!(pastes_files(2, true, true));
+        assert!(!pastes_files(0, true, true));
+        assert!(!pastes_files(2, false, true));
+        assert!(!pastes_files(2, true, false));
+    }
 
     fn win(hwnd: isize, app: bool, fullscreen: bool, monitor: isize) -> Option<platform::WindowInfo> {
         Some(platform::WindowInfo { hwnd, app, fullscreen, monitor })

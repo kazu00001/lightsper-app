@@ -1050,8 +1050,13 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
                 }
             }
         };
+        let files = std::mem::take(&mut S.lock().sound_files);
         let delivered = tokio::task::spawn_blocking(move || {
-            let delivered = paste::deliver(&text, target.as_ref(), cfg.auto_copy, pastes(cfg.auto_paste, send), on_sent);
+            let delivered = if files.is_empty() {
+                paste::deliver(&text, target.as_ref(), cfg.auto_copy, pastes(cfg.auto_paste, send), on_sent)
+            } else {
+                paste::deliver_with_files(&text, &files, target.as_ref(), cfg.auto_copy, pastes(cfg.auto_paste, send), on_sent)
+            };
             if presses_enter(send, delivered.outcome) {
                 paste::send_enter();
             }
