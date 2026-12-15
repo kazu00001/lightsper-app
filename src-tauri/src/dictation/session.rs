@@ -138,6 +138,9 @@ struct Inner {
     send: bool,
     /// "Editar con la voz": what this session's dictation rewrites.
     editing: Option<Editing>,
+    /// Sound-effect clips of the dictation being delivered, pasted before
+    /// its text.
+    sound_files: Vec<std::path::PathBuf>,
 }
 
 /// The selection a voice edit rewrites, and the window it was copied from.
@@ -163,6 +166,7 @@ static S: Lazy<Mutex<Inner>> = Lazy::new(|| {
         held: false,
         send: false,
         editing: None,
+        sound_files: Vec::new(),
     })
 });
 
@@ -848,10 +852,11 @@ fn save_session(app: &AppHandle, sid: &str, pcm: &[f32], status_: &str) -> AppRe
 
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]
-async fn finalize(app: AppHandle, gen: u64, sid: String, kind: Kind, pcm: Vec<f32>, cut: usize, uploader: Option<Uploader>, cfg: Transcription, transcribe: bool, _sounds: super::sounds::SoundTake) {
+async fn finalize(app: AppHandle, gen: u64, sid: String, kind: Kind, pcm: Vec<f32>, cut: usize, uploader: Option<Uploader>, cfg: Transcription, transcribe: bool, sounds: super::sounds::SoundTake) {
     let t0 = Instant::now();
     let duration_ms = (pcm.len() as u64 * 1000 / RATE as u64) as i64;
     let pcm = Arc::new(pcm);
+    let mut sound_files = Vec::new();
     // "Editar con la voz": this dictation is the instruction for a selection.
     let selection = {
         let s = S.lock();
@@ -869,6 +874,19 @@ async fn finalize(app: AppHandle, gen: u64, sid: String, kind: Kind, pcm: Vec<f3
             Ok(Err(e)) => Err(e),
             Err(e) => Err(AppError::internal(e)),
         }
+    } else if !sounds.is_empty() {
+        if let Some(u) = uploader {
+            u.abort();
+        }
+        groq::forget_prepared();
+        let res = around_sounds(&app, &sid, kind, &pcm, &sounds, &cfg).await.map(|(text, files)| {
+            sound_files = files;
+            Some(text)
+        });
+        if let Err(e) = save.await.map_err(AppError::internal).and_then(|r| r) {
+            log::warn!("dictation: could not keep audio: {e}");
+        }
+        res
     } else if is_silent_recording(&pcm) {
         if let Some(u) = uploader {
             u.abort();
@@ -925,7 +943,51 @@ async fn finalize(app: AppHandle, gen: u64, sid: String, kind: Kind, pcm: Vec<f3
         (Some(selection), Ok(Some(instruction))) => edit::rewrite(&selection, Some(instruction)).await.map(Some),
         (_, result) => result,
     };
+    {
+        let mut s = S.lock();
+        if s.gen == gen {
+            s.sound_files = sound_files;
+        }
+    }
     complete(&app, gen, result).await;
+}
+
+/// A dictation with sound effects: each spoken piece between the sounds is
+/// transcribed on its own (in parallel) and the sounds become markers in the
+/// text and WAV files. AI polish is skipped: it could rewrite the markers.
+async fn around_sounds(app: &AppHandle, sid: &str, kind: Kind, pcm: &Arc<Vec<f32>>, sounds: &super::sounds::SoundTake, cfg: &Transcription) -> AppResult<(String, Vec<std::path::PathBuf>)> {
+    let voice = voice_commands_for(kind, cfg.voice_commands);
+    let jobs = super::sounds::pieces(pcm.len(), &sounds.marks).into_iter().map(|r| {
+        let (app, pcm, cfg) = (app.clone(), pcm.clone(), cfg.clone());
+        async move {
+            if r.is_empty() {
+                return Ok(None);
+            }
+            let text = transcribe_all(&app, &pcm[r], &cfg)
+                .await
+                .and_then(|t| finish_text(&app, &t))
+                .and_then(|t| clean_end(t, kind == Kind::Folder))
+                .and_then(|t| dictation_text(t, voice));
+            match text {
+                Ok(t) => Ok(Some(t)),
+                Err(e) if e.code == "no_speech" => Ok(None),
+                Err(e) => Err(e),
+            }
+        }
+    });
+    let texts = futures_util::future::join_all(jobs).await.into_iter().collect::<AppResult<Vec<_>>>()?;
+    let lang = crate::settings::get(app).ui_language;
+    let text = super::sounds::join(&texts, &lang);
+    let dir = crate::paths::temp_dir(app).join(format!("sounds-{sid}"));
+    std::fs::create_dir_all(&dir).map_err(AppError::internal)?;
+    let mut files = Vec::with_capacity(sounds.clips.len());
+    for (i, clip) in sounds.clips.iter().enumerate() {
+        let path = dir.join(super::sounds::clip_name(&lang, i + 1));
+        std::fs::write(&path, dsp::wav_bytes_at(clip, sounds.rate)).map_err(AppError::internal)?;
+        files.push(path);
+    }
+    log::info!("dictation: {} sound effect(s) around {} piece(s)", files.len(), texts.len());
+    Ok((text, files))
 }
 
 /// Apply a transcription result to the session (and paste for the folder).

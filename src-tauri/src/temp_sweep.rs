@@ -54,7 +54,7 @@ fn is_hyphenated_id(s: &str) -> bool {
 /// this kind of entry?
 fn is_leftover_shape(name: &str, kind: EntryKind) -> bool {
     match kind {
-        EntryKind::Dir => name.strip_prefix("replay-").is_some_and(is_simple_id),
+        EntryKind::Dir => name.strip_prefix("replay-").is_some_and(is_simple_id) || name.strip_prefix("sounds-").is_some_and(is_hyphenated_id),
         EntryKind::File => {
             let wav_id = |prefix: &str| name.strip_prefix(prefix).and_then(|r| r.strip_suffix(".wav"));
             wav_id("mic-").is_some_and(is_simple_id)
@@ -152,6 +152,7 @@ mod tests {
     fn swept_patterns() -> Vec<(String, EntryKind)> {
         vec![
             (format!("replay-{HEX}"), EntryKind::Dir),
+            (format!("sounds-{UUID}"), EntryKind::Dir),
             (format!("mic-{HEX}.wav"), EntryKind::File),
             (format!("voice-{HEX}.wav"), EntryKind::File),
             (format!("conv-{UUID}.wav"), EntryKind::File),
