@@ -283,53 +283,94 @@ static STREAM_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 /// A new dictation's stream: ends any other and returns the ticket its
 /// feeds carry.
 pub fn stream_begin() -> u64 {
-    forget_stream();
-    STREAM_GEN.load(std::sync::atomic::Ordering::SeqCst)
+    let mut slot = STREAM.lock();
+    let ticket = STREAM_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    let old = slot.take();
+    drop(slot);
+    drop(old); // killed outside the lock
+    ticket
+}
+
+fn current(ticket: u64) -> bool {
+    ticket == STREAM_GEN.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// Bring the stream up to `settled` (the settled trimmed audio so far):
 /// starts it on the first speech, feeds what is new, and starts over when
 /// the trim changed under it (the room got louder, a new chunk began).
+/// A small feed happens under the lock; starting over (a new ffmpeg fed all
+/// the audio) happens outside it, so the stop never waits for it.
 /// Blocking (pipe writes): call off the dictation loop.
 pub fn stream_feed(ticket: u64, settled: &[f32]) {
     if settled.is_empty() {
         return;
     }
-    let mut slot = STREAM.lock();
-    if ticket != STREAM_GEN.load(std::sync::atomic::Ordering::SeqCst) {
-        return;
-    }
-    if slot.as_ref().is_some_and(|e| !settled.starts_with(e.fed())) {
-        slot.take();
-    }
-    if slot.is_none() {
-        let Some(ffmpeg) = crate::recording::tools::get().map(|t| t.ffmpeg) else { return };
-        match StreamEncoder::start(&ffmpeg) {
-            Ok(e) => *slot = Some(e),
-            Err(e) => {
-                log::warn!("groq: could not start the streamed encoder: {e}");
-                return;
+    let stale = {
+        let mut slot = STREAM.lock();
+        if !current(ticket) {
+            return;
+        }
+        let fits = slot.as_ref().is_some_and(|e| settled.starts_with(e.fed()));
+        if fits {
+            let enc = slot.as_mut().expect("checked");
+            let from = enc.fed().len();
+            match enc.feed(&settled[from..]) {
+                Ok(()) => return,
+                Err(e) => log::warn!("groq: streamed encoder stopped: {e}"),
             }
         }
+        slot.take()
+    };
+    drop(stale);
+    let Some(ffmpeg) = crate::recording::tools::get().map(|t| t.ffmpeg) else { return };
+    let mut enc = match StreamEncoder::start(&ffmpeg) {
+        Ok(e) => e,
+        Err(e) => {
+            log::warn!("groq: could not start the streamed encoder: {e}");
+            return;
+        }
+    };
+    if enc.feed(settled).is_err() {
+        return;
     }
-    let enc = slot.as_mut().expect("just set");
-    let from = enc.fed().len();
-    if let Err(e) = enc.feed(&settled[from..]) {
-        log::warn!("groq: streamed encoder stopped: {e}");
-        slot.take();
+    let mut slot = STREAM.lock();
+    if current(ticket) && slot.is_none() {
+        *slot = Some(enc);
     }
+    // Otherwise `enc` is dropped (killed) after the lock is released.
+}
+
+/// The dictation stopped: its stream is kept for the upload, but no more
+/// audio is fed and no new encoder starts for it.
+pub fn stream_seal() {
+    let _slot = STREAM.lock();
+    STREAM_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// End the current dictation's stream (its audio was sent another way).
 pub fn forget_stream() {
     let mut slot = STREAM.lock();
     STREAM_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    slot.take();
+    let old = slot.take();
+    drop(slot);
+    drop(old);
 }
 
 /// The stream's Ogg file for `audio`, when it was fed the start of it.
 async fn finish_stream(audio: &[f32]) -> Option<Upload> {
-    let enc = STREAM.lock().take().filter(|e| resumes(e.fed(), audio))?;
+    // Taken only for the audio it was fed: a chunk sent mid-dictation, or
+    // a retry, leaves the dictation's stream alone.
+    let enc = {
+        let mut slot = STREAM.lock();
+        match slot.as_ref() {
+            Some(e) if resumes(e.fed(), audio) => slot.take(),
+            Some(e) => {
+                log::info!("groq: streamed audio does not match ({:.1}s fed), encoding it all", e.fed().len() as f32 / super::dsp::RATE as f32);
+                None
+            }
+            None => None,
+        }
+    }?;
     let rest = audio[enc.fed().len()..].to_vec();
     let secs = audio.len() as f32 / super::dsp::RATE as f32;
     match tokio::task::spawn_blocking(move || enc.finish(&rest, encode_timeout(secs))).await {

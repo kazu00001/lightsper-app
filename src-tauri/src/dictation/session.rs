@@ -616,6 +616,7 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
         }
         match msg {
             Ok(Ctl::Stop { transcribe }) => {
+                groq::stream_seal();
                 capture::end();
                 take_block(&mut sounds, &mut rs, &mut pcm);
                 if sounds.holding() {
@@ -762,6 +763,9 @@ struct Streamer {
 
 impl Streamer {
     const EVERY: Duration = Duration::from_millis(250);
+    /// No streaming past this much audio since the last chunk: without
+    /// chunk uploads a long dictation would trim and copy it all each tick.
+    const MAX_TAIL: usize = 60 * RATE as usize;
 
     fn new(on: bool) -> Self {
         Self { on, ticket: groq::stream_begin(), last: Instant::now(), busy: Arc::new(AtomicBool::new(false)) }
@@ -772,6 +776,13 @@ impl Streamer {
             return;
         }
         self.last = Instant::now();
+        if pcm.len().saturating_sub(cut) > Self::MAX_TAIL {
+            // Encoded at the stop, as before streaming.
+            self.on = false;
+            groq::forget_stream();
+            log::info!("groq: over a minute without a chunk, the upload is encoded at the stop");
+            return;
+        }
         self.busy.store(true, Ordering::SeqCst);
         let (tail, busy, ticket) = (pcm[cut.min(pcm.len())..].to_vec(), self.busy.clone(), self.ticket);
         let _ = std::thread::Builder::new().name("ct-groq-stream".into()).spawn(move || {
@@ -1577,6 +1588,7 @@ pub fn cancel(app: &AppHandle) -> bool {
     let (gen, sid, was_transcribing, keep) = {
         let mut s = S.lock();
         let Some(_) = state::next(s.phase, Cmd::Cancel) else { return false };
+        groq::forget_stream();
         let was_transcribing = s.phase == Phase::Transcribing;
         let elapsed = s.clock.elapsed(Instant::now());
         // A long recording is not thrown away: the bubble offers "Deshacer".
