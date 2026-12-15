@@ -743,7 +743,7 @@ export function ExtrasSection() {
           glyph: G.wave,
           text: "Cuando hacés silencio, Lightsper termina el dictado y pega el texto. No hace falta volver a apretar el atajo.",
           facts: [{ kind: "key", content: <>Dictar <Keycaps accel={h.dictation} size="s" /></> }],
-          steps: [<>Apretá <Keycaps accel={h.dictation} size="s" /> y hablá.</>, "Hacé silencio el tiempo que elijas.", "Se corta solo y el texto se pega donde estabas."],
+          steps: [<>Apretá <Keycaps accel={h.dictation} size="s" /> y hablá.</>, "Quedate callado el tiempo que elegiste en «Cortar después de».", "Se corta solo y el texto se pega donde estabas."],
           note: "Con música o voces de fondo puede no darse cuenta del silencio. En ese caso, apretá el atajo para terminar como siempre.",
           on: autoOn,
           set: (on) => sv.save({ transcription: { autoStopSecs: on ? AUTO_STOP_DEFAULT : 0 } }),
@@ -833,7 +833,7 @@ export function ExtrasSection() {
           id: "sound",
           title: "Sonidos en el dictado",
           glyph: G.sound,
-          text: "Mientras dictás, mantené apretado un atajo y hacé un sonido. Se pega el texto con una marca donde iba el sonido, y el sonido como archivo de audio.",
+          text: "Sirve para mandar un sonido junto con lo que decís: una alarma, un ruido, un instrumento. Mientras dictás, mantenés apretado un atajo, y lo que suena en ese momento no se escribe: se guarda como un audio aparte.",
           facts: [
             {
               kind: "key",
@@ -841,10 +841,15 @@ export function ExtrasSection() {
             },
           ],
           steps: [
-            "Empezá a dictar como siempre.",
-            h.soundEffect ? <>Mantené apretado <Keycaps accel={h.soundEffect} size="s" /> y hacé el sonido.</> : "Mantené apretado el atajo de sonido y hacé el sonido.",
-            "Al terminar se pega el texto con la marca [sonido 1] y el archivo de audio.",
+            <>Empezá a dictar como siempre, con <Keycaps accel={h.dictation} size="s" />.</>,
+            h.soundEffect ? (
+              <>Cuando suene lo que querés mandar, mantené apretado <Keycaps accel={h.soundEffect} size="s" />. Soltalo y seguí hablando.</>
+            ) : (
+              "Cuando suene lo que querés mandar, mantené apretado el atajo de sonido. Soltalo y seguí hablando."
+            ),
+            "Terminá el dictado: se pega el audio y después el texto, con [sonido 1] en el lugar del sonido.",
           ],
+          note: "El audio se pega solo en apps que aceptan archivos, como WhatsApp, Discord o el correo. En un editor de texto queda solo el texto. Necesita «Pegar en el campo donde estabas» prendido en Transcripción. Cada sonido dura hasta 30 segundos.",
           on: t.soundEffects,
           set: (soundEffects) => sv.save({ transcription: { soundEffects } }),
           options: (
