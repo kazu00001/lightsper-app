@@ -206,6 +206,9 @@ pub struct Hotkeys {
     /// Voice-edit hotkey; registered only when `transcription.voice_edit`
     /// is on.
     pub voice_edit: String,
+    /// Sound-effect hotkey: held during a dictation, the audio becomes an
+    /// attachment instead of text. Empty by default; the user sets it.
+    pub sound_effect: String,
     /// Plain PrintScreen opens CaptionTool capture (Windows snip stays on Win+Shift+S).
     pub print_screen_takeover: bool,
 }
@@ -220,6 +223,7 @@ impl Default for Hotkeys {
             replay: "Alt+Shift+KeyB".into(),
             dictate_send: "Alt+Shift+KeyE".into(),
             voice_edit: "Alt+Shift+KeyM".into(),
+            sound_effect: String::new(),
             print_screen_takeover: false,
         }
     }
@@ -1062,6 +1066,13 @@ mod tests {
             s.transcription.auto_stop_secs = v;
             assert_eq!(s.normalized().transcription.auto_stop_secs, 0.0);
         }
+    }
+
+    #[test]
+    fn the_sound_effect_hotkey_starts_empty() {
+        assert_eq!(Settings::default().hotkeys.sound_effect, "");
+        let s = parse(r#"{"hotkeys":{"soundEffect":"F9"}}"#).unwrap();
+        assert_eq!(s.hotkeys.sound_effect, "F9");
     }
 
     #[test]

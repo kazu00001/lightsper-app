@@ -30,6 +30,9 @@ pub enum Action {
     DictateSend,
     /// Optional ("Editar con la voz"): registered only while it is on.
     VoiceEdit,
+    /// Held during a dictation: that audio becomes an attachment. Always
+    /// listed; it ships with no shortcut, so it registers only once set.
+    SoundEffect,
 }
 
 impl Action {
@@ -45,6 +48,7 @@ impl Action {
         if s.transcription.voice_edit {
             all.push(Action::VoiceEdit);
         }
+        all.push(Action::SoundEffect);
         all
     }
 
@@ -57,6 +61,7 @@ impl Action {
             Action::Replay => "grabación hacia atrás",
             Action::DictateSend => "dictar y enviar",
             Action::VoiceEdit => "editar con la voz",
+            Action::SoundEffect => "efecto de sonido",
         }
     }
 
@@ -69,6 +74,7 @@ impl Action {
             Action::Replay => h.replay.clone(),
             Action::DictateSend => h.dictate_send.clone(),
             Action::VoiceEdit => h.voice_edit.clone(),
+            Action::SoundEffect => h.sound_effect.clone(),
         }
     }
 
@@ -81,6 +87,7 @@ impl Action {
             Action::Replay => "replay",
             Action::DictateSend => "dictateSend",
             Action::VoiceEdit => "voiceEdit",
+            Action::SoundEffect => "soundEffect",
         }
     }
 }
@@ -474,6 +481,12 @@ fn times_hold(hold_to_talk: bool, action: Action) -> bool {
 /// A hotkey went down at `at`. With "Mantener apretado para hablar" on, the
 /// dictation hotkeys also time the press; everything else runs its action.
 fn pressed(app: &AppHandle, action: Action, at: Instant) {
+    if action == Action::SoundEffect {
+        log::info!("hotkey: {action:?} down");
+        #[cfg(feature = "dictation")]
+        crate::dictation::sound_key(app, true);
+        return;
+    }
     #[cfg(feature = "dictation")]
     if times_hold(crate::dictation::holds_to_talk(), action) {
         log::info!("hotkey: {action:?} (hold to talk)");
@@ -495,6 +508,11 @@ fn released(app: &AppHandle, shortcut: &Shortcut) {
 
 /// The hotkey of `action` went up (from a worker thread).
 fn released_action(app: &AppHandle, action: Action) {
+    if action == Action::SoundEffect {
+        #[cfg(feature = "dictation")]
+        crate::dictation::sound_key(app, false);
+        return;
+    }
     #[cfg(feature = "dictation")]
     if times_hold(crate::dictation::holds_to_talk(), action) {
         crate::dictation::hold_key(app, false, Instant::now(), action == Action::DictateSend);
@@ -514,6 +532,8 @@ pub fn run(app: &AppHandle, action: Action) {
         Action::Replay => crate::recording::replay_save(app),
         Action::DictateSend => dictate_send(app),
         Action::VoiceEdit => voice_edit(app),
+        // Works on press and release (see `pressed`), never as a one-shot.
+        Action::SoundEffect => {}
     }
 }
 
@@ -920,18 +940,32 @@ mod tests {
     #[test]
     fn dictate_send_is_registered_only_while_it_is_on() {
         let mut s = Settings::default();
-        assert_eq!(Action::active(&s), Action::ALL.to_vec());
+        assert_eq!(Action::active(&s), [Action::ALL.as_slice(), &[Action::SoundEffect]].concat());
         s.transcription.dictate_and_send = true;
-        assert_eq!(Action::active(&s), [Action::ALL.as_slice(), &[Action::DictateSend]].concat());
+        assert_eq!(Action::active(&s), [Action::ALL.as_slice(), &[Action::DictateSend, Action::SoundEffect]].concat());
+    }
+
+    #[test]
+    fn an_empty_sound_effect_hotkey_is_not_registered() {
+        let mut s = Settings::default();
+        assert!(Action::active(&s).contains(&Action::SoundEffect));
+        assert!(!to_register(&Action::active(&s), &s.hotkeys, false).iter().any(|(a, _)| *a == Action::SoundEffect));
+        s.hotkeys.sound_effect = "F9".into();
+        assert!(to_register(&Action::active(&s), &s.hotkeys, false).iter().any(|(a, k)| *a == Action::SoundEffect && k == "F9"));
+    }
+
+    #[test]
+    fn the_sound_effect_key_is_never_timed_as_hold_to_talk() {
+        assert!(!times_hold(true, Action::SoundEffect));
     }
 
     #[test]
     fn voice_edit_is_registered_only_while_it_is_on() {
         let mut s = Settings::default();
         s.transcription.voice_edit = true;
-        assert_eq!(Action::active(&s), [Action::ALL.as_slice(), &[Action::VoiceEdit]].concat());
+        assert_eq!(Action::active(&s), [Action::ALL.as_slice(), &[Action::VoiceEdit, Action::SoundEffect]].concat());
         s.transcription.dictate_and_send = true;
-        assert_eq!(Action::active(&s), [Action::ALL.as_slice(), &[Action::DictateSend, Action::VoiceEdit]].concat());
+        assert_eq!(Action::active(&s), [Action::ALL.as_slice(), &[Action::DictateSend, Action::VoiceEdit, Action::SoundEffect]].concat());
     }
 
     #[test]
