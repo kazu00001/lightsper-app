@@ -1,6 +1,7 @@
 //! Power levels (Apariencia › Consumo): what each level keeps loaded and how
 //! soon a hidden page lets go of its resources. Every feature works in every
-//! level; the levels only trade speed of a first open for memory.
+//! level, and no level makes a window slower to open: the lighter ones save
+//! by dropping costly motion and letting unused resources go sooner.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
@@ -12,8 +13,9 @@ pub enum Level {
     Normal,
     /// "Liviano": no costly motion; hidden pages rest sooner.
     Light,
-    /// "Ultra ahorro": Liviano, and only the tray, dictation and the capture
-    /// overlays stay loaded; the rest is built on use and closed after it hides.
+    /// "Ultra ahorro": Liviano, and the local model is let go sooner. Every
+    /// window a hotkey or a click opens stays loaded (resting while hidden):
+    /// building one on use made its first open perceptibly slower.
     Saver,
 }
 
@@ -43,16 +45,6 @@ pub fn level() -> Level {
     }
 }
 
-/// Windows that "Ultra ahorro" does not keep loaded: each is built on use
-/// and closed after it hides. Each one gets what it missed once its page
-/// loads (the toast queues, the recording pages and the panel ask for their
-/// state). The tray, dictation and the capture overlays stay: a capture
-/// sends its picture once, so its overlay must already be listening. User
-/// windows (Settings, the recorder, trimmers) already close for good.
-pub fn on_demand(label: &str) -> bool {
-    matches!(label, "toast" | "clipboard" | "recbar" | "recframe" | "recclicks")
-}
-
 /// Windows built on use in every level: the recording bar, frame and click
 /// rings are needed only while recording, and a toast only for a moment.
 /// Each loaded page is a process of its own (tens of MB, more for the
@@ -79,8 +71,12 @@ pub fn hidden_grace(l: Level, label: &str) -> Duration {
 }
 
 /// A hidden window is closed (its page and renderer freed) instead of rested.
-pub fn closes_when_hidden(l: Level, label: &str) -> bool {
-    always_on_demand(label) || (l == Level::Saver && on_demand(label))
+/// Only the windows built on use in every level: one a hotkey opens (the
+/// clipboard panel) rests instead, since rebuilding it took 217 ms against
+/// 15 ms for a rested one (measured on 0.6.6). User windows (Settings, the
+/// recorder, trimmers) close for good on their own.
+pub fn closes_when_hidden(_l: Level, label: &str) -> bool {
+    always_on_demand(label)
 }
 
 /// The close may happen now: a running recording keeps its bar, frame and
@@ -121,13 +117,15 @@ mod tests {
     }
 
     #[test]
-    fn only_the_tray_dictation_and_capture_stay_loaded_in_ultra_ahorro() {
-        for l in ["toast", "clipboard", "recbar", "recframe", "recclicks"] {
-            assert!(on_demand(l), "{l}");
+    fn the_clipboard_panel_stays_loaded_in_every_level() {
+        // Built on use it took 217 ms to show instead of 15 ms (measured on
+        // 0.6.6): a memory cut may never add a wait. It rests while hidden.
+        for l in [Level::Normal, Level::Light, Level::Saver] {
+            assert!(preloads(l, "clipboard"), "{l:?}");
+            assert!(!closes_when_hidden(l, "clipboard"), "{l:?}");
+            assert!(!may_close_now(l, "clipboard", false), "{l:?}");
         }
-        for l in ["tray", "dictation", "capture-0", "capture-3", "settings", "shelf", "recorder", "onboarding", "trimmer-ab12cd34"] {
-            assert!(!on_demand(l), "{l}");
-        }
+        assert_eq!(hidden_grace(Level::Saver, "clipboard"), Duration::from_secs(5));
     }
 
     #[test]
@@ -135,9 +133,7 @@ mod tests {
         assert_eq!(hidden_grace(Level::Normal, "dictation"), Duration::from_secs(20));
         assert_eq!(hidden_grace(Level::Normal, "clipboard"), Duration::from_secs(20));
         assert_eq!(hidden_grace(Level::Light, "clipboard"), Duration::from_secs(5));
-        // Closed rather than rested: a little longer, so using it twice in a
-        // row does not rebuild it.
-        assert_eq!(hidden_grace(Level::Saver, "clipboard"), Duration::from_secs(30));
+        assert_eq!(hidden_grace(Level::Saver, "tray"), Duration::from_secs(5));
     }
 
     #[test]
@@ -152,8 +148,8 @@ mod tests {
     }
 
     #[test]
-    fn ultra_ahorro_closes_hidden_on_demand_windows_and_nothing_else() {
-        assert!(closes_when_hidden(Level::Saver, "clipboard"));
+    fn only_the_windows_built_on_use_are_closed_when_hidden() {
+        assert!(closes_when_hidden(Level::Saver, "toast"));
         assert!(!closes_when_hidden(Level::Saver, "capture-1"));
         assert!(!closes_when_hidden(Level::Saver, "dictation"));
         assert!(!closes_when_hidden(Level::Saver, "tray"));
@@ -168,15 +164,15 @@ mod tests {
             assert!(!may_close_now(Level::Saver, l, true), "{l}");
         }
         assert!(may_close_now(Level::Saver, "toast", true));
-        assert!(!may_close_now(Level::Light, "clipboard", false));
     }
 
     #[test]
-    fn startup_preloads_on_demand_windows_except_in_ultra_ahorro() {
-        assert!(preloads(Level::Normal, "clipboard"));
-        assert!(preloads(Level::Light, "clipboard"));
-        assert!(!preloads(Level::Saver, "clipboard"));
-        assert!(preloads(Level::Saver, "dictation"));
+    fn startup_preloads_every_window_not_built_on_use() {
+        for l in [Level::Normal, Level::Light, Level::Saver] {
+            for label in ["tray", "dictation", "capture-0", "clipboard"] {
+                assert!(preloads(l, label), "{l:?} {label}");
+            }
+        }
     }
 
     #[test]

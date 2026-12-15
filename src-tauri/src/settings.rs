@@ -161,8 +161,8 @@ pub struct Appearance {
     pub mode: String,
     /// Consumo: "normal" (Completo) | "light" (Liviano: no frame loops, live
     /// meters, looping animations or blur; hidden pages rest sooner) |
-    /// "saver" (Ultra ahorro: Liviano, and only the tray and dictation stay
-    /// loaded). See `crate::power`.
+    /// "saver" (Ultra ahorro: Liviano, and the local model is let go
+    /// sooner). See `crate::power`.
     pub power: String,
 }
 
