@@ -113,6 +113,8 @@ export function App() {
   // The island draws the raw level itself: only the folders ease it.
   const easesFolder = useRef(true);
   const [delivery, setDelivery] = useState<DeliveryOutcome | null>(null);
+  // The sound-effect hotkey is held: that audio becomes an attachment.
+  const [sound, setSound] = useState(false);
   const [deliveryReason, setDeliveryReason] = useState<DeliveryReason | null>(null);
   const [details, setDetails] = useState(false);
   const prev = useRef<DictationPhase | null>(null);
@@ -192,6 +194,7 @@ export function App() {
         setLevel(v);
         easeFolder(v, LEVEL_QUIET_MS);
       }),
+      on<boolean>(EV.sound, setSound),
       on<DeliveryEvent>(EV.delivery, (e) => {
         setDelivery(e.outcome);
         setDeliveryReason(e.note ?? null);
@@ -273,6 +276,12 @@ export function App() {
     void getCurrentWindow().startDragging().catch(() => {});
   };
 
+  const soundEl = sound && phase === "recording" && (
+    <p className="dw-sound" role="status">
+      Grabando sonido
+    </p>
+  );
+
   const bubbleEl = bubble && (
     <Bubble
       key={bubble.key}
@@ -320,6 +329,7 @@ export function App() {
             void getCurrentWindow().startDragging().catch(() => {});
           }}
         />
+        {soundEl}
         {bubbleEl}
       </div>
     );
@@ -328,6 +338,7 @@ export function App() {
   return (
     <div ref={rootRef} className={`dw ${phase === "idle" && !exiting ? "ct-hidden" : ""}`} data-phase={phase} data-pos={ap.controlsPosition}>
       {bubbleEl}
+      {soundEl}
       <div className="dw-stage">
         <div className="dw-folder" onPointerDown={startDrag} title="Arrastrá para mover">
           <Folder model={model} color={ap.folderColor} scale={ap.folderScale} motion={ap.papersMotion} state={pose} level={folderLevel} />

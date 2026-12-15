@@ -63,6 +63,8 @@ export interface Settings {
     replay: string;
     dictateSend: string;
     voiceEdit: string;
+    /** Held during a dictation: that audio is pasted as a file. Empty = off. */
+    soundEffect: string;
     printScreenTakeover: boolean;
   };
   capture: {
@@ -201,7 +203,7 @@ export interface LogLine {
   message: string;
 }
 
-export type HotkeyAction = "dictation" | "capture" | "record" | "clipboard" | "replay" | "dictateSend" | "voiceEdit";
+export type HotkeyAction = "dictation" | "capture" | "record" | "clipboard" | "replay" | "dictateSend" | "voiceEdit" | "soundEffect";
 
 export interface HotkeyCheck {
   ok: boolean;

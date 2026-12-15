@@ -129,3 +129,14 @@ describe("dictation window: the folder's voice level", () => {
     expect(folderLevel()).toBeLessThan(0.2);
   });
 });
+
+describe("dictation window, a sound effect being recorded", () => {
+  it("says so while the sound key is held, and stops saying it on release", () => {
+    act(() => listeners.get("dictation:state")!(recording));
+    expect(host.textContent).not.toContain("Grabando sonido");
+    act(() => listeners.get("dictation:sound")!(true));
+    expect(host.textContent).toContain("Grabando sonido");
+    act(() => listeners.get("dictation:sound")!(false));
+    expect(host.textContent).not.toContain("Grabando sonido");
+  });
+});

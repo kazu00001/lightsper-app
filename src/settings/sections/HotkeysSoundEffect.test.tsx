@@ -1,0 +1,74 @@
+// "Atajos": the sound effect hotkey is always listed and ships empty, so the
+// person picks their own combination.
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const hook = vi.hoisted(() => ({ useSectionSave: vi.fn() }));
+const api = vi.hoisted(() => ({ hotkeys: { status: vi.fn() }, settingsApi: { defaults: vi.fn() } }));
+vi.mock("../useSectionSave", () => hook);
+vi.mock("../../shared/api", () => api);
+const nav = vi.hoisted(() => ({ goToSection: vi.fn() }));
+vi.mock("../nav", () => nav);
+vi.mock("../parts", () => ({ Notice: () => null, SectionHeader: () => null, isBusy: () => false, useAppStatus: () => null }));
+vi.mock("../HotkeyField", () => ({
+  HotkeyField: (p: { action: string; value: string; defaultAccel?: string }) => (
+    <span data-action={p.action} data-default={p.defaultAccel ?? ""}>
+      {p.value}
+    </span>
+  ),
+}));
+
+const HOTKEYS = {
+  dictation: "Alt+Shift+Space",
+  capture: "Alt+Shift+KeyS",
+  record: "Alt+Shift+KeyR",
+  clipboard: "Alt+Shift+KeyV",
+  replay: "Alt+Shift+KeyB",
+  dictateSend: "Alt+Shift+KeyE",
+  voiceEdit: "Alt+Shift+KeyM",
+  soundEffect: "",
+  printScreenTakeover: false,
+};
+
+let root: Root;
+let host: HTMLDivElement;
+
+beforeEach(() => {
+  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  vi.resetAllMocks();
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+async function show(soundEffect: string): Promise<void> {
+  const settings = { hotkeys: { ...HOTKEYS, soundEffect }, transcription: { holdToTalk: false, dictateAndSend: false, voiceEdit: false } };
+  hook.useSectionSave.mockReturnValue({ settings, state: "saved", error: null, save: vi.fn(), track: vi.fn() });
+  api.hotkeys.status.mockResolvedValue({ paused: false });
+  api.settingsApi.defaults.mockResolvedValue({ hotkeys: HOTKEYS });
+  const { HotkeysSection } = await import("./Hotkeys");
+  await act(async () => root.render(<HotkeysSection />));
+}
+
+const field = () => host.querySelector<HTMLElement>('[data-action="soundEffect"]');
+
+describe("HotkeysSection, the sound effect hotkey", () => {
+  it("is listed with no combination and nothing to restore", async () => {
+    await show("");
+    expect(host.textContent).toContain("Efecto de sonido");
+    expect(host.textContent).toContain("Mantenelo apretado mientras dictás para grabar un sonido.");
+    expect(field()!.textContent).toBe("");
+    expect(field()!.dataset.default).toBe("");
+  });
+
+  it("shows the combination the person chose", async () => {
+    await show("F9");
+    expect(field()!.textContent).toBe("F9");
+  });
+});
