@@ -34,12 +34,13 @@ jobs:
         with:
           workspaces: src-tauri
 
-      # rust-cache prunes target/sherpa-onnx-prebuilt (the downloaded native
-      # library) but keeps the sherpa-onnx-sys build-script fingerprint, so a
-      # restored cache skips the download and linking fails with LNK1181.
-      # Dropping the fingerprint makes the build script fetch it again.
+      # rust-cache prunes the files under target/sherpa-onnx-prebuilt (the
+      # downloaded native library) but keeps its lib folder and the
+      # sherpa-onnx-sys build-script fingerprint. The build script then sees
+      # the folder, skips the download and linking fails with LNK1181.
+      # Dropping both makes the build script fetch the library again.
       - name: Refetch the sherpa-onnx native library
-        run: rm -rf src-tauri/target/*/build/sherpa-onnx-sys-* src-tauri/target/*/.fingerprint/sherpa-onnx-sys-*
+        run: rm -rf src-tauri/target/sherpa-onnx-prebuilt src-tauri/target/*/build/sherpa-onnx-sys-* src-tauri/target/*/.fingerprint/sherpa-onnx-sys-*
 
       - run: npm ci
 
