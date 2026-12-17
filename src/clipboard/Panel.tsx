@@ -123,13 +123,18 @@ export function Panel() {
   // Latest list and selection, for refreshes that run outside a render.
   const live = useRef<{ view: View | null; selected: number }>({ view: null, selected: 0 });
   live.current = { view, selected };
+  // Bumped by every reset (open and hide). A hidden window runs no animation
+  // frames, so a scroll queued by a copy made while hidden would only run
+  // right after the next open and pull the list away from its newest row.
+  const showing = useRef(0);
 
   /** Selection index after `next` replaced the shown rows: follow the item. */
   const followSelection = useCallback((next: ClipRow[]) => {
     const { view: v, selected: s } = live.current;
     const id = v?.items[s]?.id ?? null;
     const idx = selectionAfterRefresh(id, s, next);
-    if (idx !== s) requestAnimationFrame(() => reveal(idx));
+    const epoch = showing.current;
+    if (idx !== s) requestAnimationFrame(() => epoch === showing.current && reveal(idx));
     return idx;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -210,6 +215,7 @@ export function Panel() {
     setError(null);
     setFullTexts({});
     hoverGate.current.reset();
+    showing.current++;
     if (listRef.current) listRef.current.scrollTop = 0;
     setScrollTop(0);
     if (defaultView.current) {

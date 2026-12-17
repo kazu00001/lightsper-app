@@ -6,12 +6,26 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClipRow } from "./types";
 
+/** Handlers the panel registers, so a test can fire window and backend events. */
+const bus = vi.hoisted(() => ({
+  window: new Map<string, () => void>(),
+  rpc: new Map<string, () => void>(),
+}));
+
 vi.mock("@tauri-apps/api/webviewWindow", () => ({
-  getCurrentWebviewWindow: () => ({ listen: () => Promise.resolve(() => {}) }),
+  getCurrentWebviewWindow: () => ({
+    listen: (name: string, fn: () => void) => {
+      bus.window.set(name, fn);
+      return Promise.resolve(() => bus.window.delete(name));
+    },
+  }),
 }));
 
 vi.mock("../shared/rpc", () => ({
-  on: () => () => {},
+  on: (name: string, fn: () => void) => {
+    bus.rpc.set(name, fn);
+    return () => bus.rpc.delete(name);
+  },
   call: () => Promise.resolve(true),
 }));
 
@@ -435,6 +449,32 @@ describe("Panel back to Todos", () => {
     expect(host.querySelector<HTMLInputElement>(".cb-search input")!.value).toBe("");
     expect(host.querySelectorAll(".cb-row").length).toBe(2);
     expect(host.querySelector(".cb-empty")).toBeNull();
+  });
+});
+
+describe("Panel opening after copies made while it was hidden", () => {
+  it("shows the newest copy at the top, not scrolled down to the row that was selected before", async () => {
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(300);
+    // A hidden window runs no animation frames: they wait until it shows.
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => frames.push(cb));
+    const old = Array.from({ length: 30 }, (_, i) => row({ id: `old${i}`, text: `viejo ${i}` }));
+    state.items = old;
+    await mount();
+
+    // Ten copies while the panel is hidden push the old first row to row 11.
+    state.items = [...Array.from({ length: 10 }, (_, i) => row({ id: `new${9 - i}`, text: `nuevo ${9 - i}` })), ...old];
+    const { EV_CHANGED } = await import("./api");
+    await act(async () => bus.rpc.get(EV_CHANGED)!());
+
+    await act(async () => bus.window.get("popup:opened")!());
+    await act(async () => {
+      while (frames.length) frames.shift()!(0);
+    });
+
+    const list = host.querySelector<HTMLElement>(".cb-list")!;
+    expect(list.scrollTop).toBe(0);
+    expect(host.querySelector('[role="option"][aria-selected="true"] .cb-row__text')?.textContent).toBe("nuevo 9");
   });
 });
 
