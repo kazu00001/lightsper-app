@@ -13,7 +13,7 @@ try { input = JSON.parse(readFileSync(0, "utf8") || "{}"); } catch { /* no input
 const root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
 const stateFile = join(root, ".claude", ".stop-check.json");
 
-const run = (cmd) => spawnSync(cmd, { cwd: root, shell: true, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+const run = (cmd, cwd = root) => spawnSync(cmd, { cwd, shell: true, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 const git = (args) => {
   const r = run(`git ${args}`);
   return r.status === 0 ? r.stdout : null;
@@ -50,10 +50,13 @@ if (!rust && !ts) { save(); process.exit(0); } // only docs or task logs changed
 
 const checks = [];
 if (ts) checks.push("npm run typecheck", "npx vitest run");
-if (rust) checks.push("cargo test --lib --manifest-path src-tauri/Cargo.toml");
+// Cargo reads .cargo/config.toml from its working directory up: run it inside
+// src-tauri so the short target-dir applies (the repo path is too long for MSVC).
+if (rust) checks.push({ cmd: "cargo test --lib", cwd: join(root, "src-tauri") });
 
-for (const cmd of checks) {
-  const r = run(cmd);
+for (const check of checks) {
+  const { cmd, cwd } = typeof check === "string" ? { cmd: check, cwd: root } : check;
+  const r = run(cmd, cwd);
   if (r.status !== 0) {
     const out = `${r.stdout ?? ""}\n${r.stderr ?? ""}`.trim().split("\n").slice(-60).join("\n");
     process.stderr.write(`Check failed: ${cmd}\n\n${out}\n\nFix it and run the check again before you finish.\n`);
