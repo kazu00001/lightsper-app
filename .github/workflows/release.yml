@@ -22,6 +22,18 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Full history and branches, so the next step can see main.
+          fetch-depth: 0
+
+      # Releases ship only from main: stop before anything is built or signed
+      # when the tag points at a commit main doesn't contain.
+      - name: Tag is on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "::error::Tag $GITHUB_REF_NAME is not on main. Releases ship only from main."
+            exit 1
+          }
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
