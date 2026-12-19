@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildFeed, changelogEntry, compareVersions, missingAssets, needsShell, notesFromEntry, stampChangelogDate, parseArgs, preflightProblems, targetDirFromMetadata, unexpectedDirtyFiles } from "./release-lib.mjs";
 
 const entry = { version: "0.2.0", date: "2026-12-01", items: [{ title: "Uno", body: "Primero." }] };
-const ok = { porcelain: "", ghAuthOk: true, tagExists: false, remoteTagExists: false, currentVersion: "0.1.7", keyExists: true, version: "0.2.0", changelogEntry: entry };
+const ok = { porcelain: "", ghAuthOk: true, tagExists: false, remoteTagExists: false, currentVersion: "0.1.7", keyExists: true, version: "0.2.0", changelogEntry: entry, branch: "main" };
 
 describe("parseArgs", () => {
   it("reads version, notes and flags", () => {
@@ -36,6 +36,16 @@ describe("preflightProblems", () => {
   it("lists each problem", () => {
     const p = preflightProblems({ ...ok, porcelain: " M a.ts", ghAuthOk: false, tagExists: true, remoteTagExists: true, keyExists: false, changelogEntry: null });
     expect(p).toHaveLength(5);
+  });
+  it("refuses to release from any branch but main", () => {
+    expect(preflightProblems({ ...ok, branch: "feat/improvement-sweep" })).toEqual([
+      "Releases ship only from main, and you are on feat/improvement-sweep. Run `git switch main` first.",
+    ]);
+  });
+  it("refuses to release from a detached HEAD", () => {
+    expect(preflightProblems({ ...ok, branch: "" })).toEqual([
+      "Releases ship only from main, and you are not on any branch. Run `git switch main` first.",
+    ]);
   });
   it("requires a higher version", () => {
     expect(preflightProblems({ ...ok, version: "0.1.7" })).toHaveLength(1);

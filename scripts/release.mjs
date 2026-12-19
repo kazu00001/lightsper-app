@@ -3,7 +3,7 @@
 //
 //   npm run release -- 0.2.0 "What changed, in one or two lines" [--promote] [--push] [--skip-checks]
 //
-// 1. Preflight, before any file changes: clean tree, gh auth, tag free, key
+// 1. Preflight, before any file changes: on main, clean tree, gh auth, tag free, key
 //    present, version higher, tests + typecheck pass (--skip-checks skips the last).
 // 2. Sets the version in package.json, src-tauri/Cargo.toml and tauri.conf.json.
 // 3. Builds the installer WITHOUT the signing key, then signs it in a separate step.
@@ -58,6 +58,7 @@ const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 const problems = preflightProblems({
   version,
   currentVersion: pkg.version,
+  branch: out("git", ["branch", "--show-current"]).trim(),
   porcelain: out("git", ["status", "--porcelain"]),
   ghAuthOk: succeeds("gh", ["auth", "status"]),
   tagExists: out("git", ["tag", "--list", tag]).trim() !== "",
