@@ -4,3 +4,6 @@ src-tauri/target/
 src-tauri/gen/
 .secrets/
 *.log
+.claude/.stop-check.json
+.claude/settings.local.json
+CLAUDE.local.md
