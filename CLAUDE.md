@@ -2,7 +2,7 @@
 - Install: npm ci
 - Typecheck: npm run typecheck
 - Tests: npx vitest run (one file: npx vitest run path/to/file.test.tsx)
-- Rust tests: cargo test --lib --manifest-path src-tauri/Cargo.toml
+- Rust tests: cd src-tauri && cargo test --lib (run from src-tauri so its .cargo/config.toml target-dir applies; from the repo root the build lands in src-tauri/target and the linker fails on the long path)
 - CI builds the Windows installer on every push. Check a branch with `gh run list --branch <branch>` and read failures with `gh run view <id> --log-failed`.
 
 # Gotchas
