@@ -54,6 +54,8 @@ export function compareVersions(a, b) {
  */
 export function preflightProblems(facts) {
   const problems = [];
+  if (facts.branch !== "main")
+    problems.push(`Releases ship only from main, and you are ${facts.branch ? `on ${facts.branch}` : "not on any branch"}. Run \`git switch main\` first.`);
   const dirty = unexpectedDirtyFiles(facts.porcelain ?? "");
   if (dirty.length) problems.push(`Working tree is not clean: ${dirty.join(", ")}`);
   if (!facts.ghAuthOk) problems.push("`gh` is not authenticated (run `gh auth login`).");
