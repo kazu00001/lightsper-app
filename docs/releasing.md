@@ -2,13 +2,15 @@
 
 Installed copies of Lightsper check for updates when they open and every 5 minutes. The user chooses when to install, and the installer runs silently. They read `latest.json` from the latest release of the public repo [kazu00001/lightsper](https://github.com/kazu00001/lightsper). The code stays in the private repo `kazu00001/lightsper-app`.
 
+Releases ship only from `main`: tag a commit on `main`, and run the release script with `main` checked out.
+
 Releases are always created as **drafts**: installed apps ignore drafts, so nothing reaches users until the draft is published.
 
 ## Flow A: from CI (preferred)
 
 1. Bump the version in `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` (and `Cargo.lock`) and commit.
 2. Tag and push: `git tag -a v0.2.0 -m "What changed, in one or two lines"` then `git push origin main v0.2.0`.
-3. `.github/workflows/release.yml` checks that the tag matches the versions, runs typecheck and tests, builds the installer **without** the signing key, signs it in a separate step, and creates a draft release in `kazu00001/lightsper`.
+3. `.github/workflows/release.yml` first stops if the tag points at a commit that is not on `main`. Then it checks that the tag matches the versions, runs typecheck and tests, builds the installer **without** the signing key, signs it in a separate step, and creates a draft release in `kazu00001/lightsper`.
 4. Check the draft's assets (installer, `.sig`, `Lightsper-setup.exe`, `latest.json`), then publish it: `gh release edit v0.2.0 --repo kazu00001/lightsper --draft=false`.
 
 ### Secrets to add (repo `lightsper-app` > Settings > Secrets and variables > Actions)
@@ -24,6 +26,8 @@ If the release for the tag already exists in `kazu00001/lightsper` (Flow B publi
 The workflow was written without being run: expect to fix small things on the first tag. Test it first with a throwaway tag such as `v0.0.0-ci-test` (the version check will fail early, which at least proves the trigger).
 
 ## Flow B: from this machine
+
+Run it on `main` (`git switch main`), so the tag it pushes is on `main`. The CI release run that follows the push stops for a tag outside `main`, but the script itself does not check the branch, so a release made from another branch would already be published by then.
 
 ```powershell
 npm run release -- 0.2.0 ["release notes"] [--promote] [--push] [--skip-checks]
