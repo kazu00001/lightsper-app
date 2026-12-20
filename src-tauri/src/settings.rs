@@ -14,7 +14,7 @@ use tokio::sync::watch;
 
 use crate::error::{AppError, AppResult};
 
-pub const SETTINGS_VERSION: u32 = 4;
+pub const SETTINGS_VERSION: u32 = 5;
 pub const EVENT_CHANGED: &str = "settings:changed";
 
 // ---------------------------------------------------------------- schema ----
@@ -387,13 +387,13 @@ impl Default for ClipboardSettings {
 #[serde(default, rename_all = "camelCase")]
 pub struct AppSettings {
     pub autostart: bool,
-    /// Optional: "Pausar atajos" entry in the tray menu.
+    /// "Pausar atajos" entry in the tray menu: on by default, can be turned off.
     pub pause_hotkeys_menu: bool,
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
-        Self { autostart: true, pause_hotkeys_menu: false }
+        Self { autostart: true, pause_hotkeys_menu: true }
     }
 }
 
@@ -604,6 +604,9 @@ pub fn parse(body: &str) -> anyhow::Result<Settings> {
 ///   default, so turn it on once for files saved before it existed.
 /// - v2 → v3: the island replaces the dictation folder, so move every file
 ///   saved before it to the island once (the folder models stay selectable).
+/// - v3 → v4: sound effects become optional; a shortcut chosen before keeps them on.
+/// - v4 → v5: the tray's "Pausar atajos" entry becomes on by default, so turn
+///   it on once for files saved while it was off by default.
 fn migrate(mut raw: Value) -> Value {
     let version = raw.get("version").and_then(Value::as_u64).unwrap_or(0);
     if version < 2 {
@@ -628,6 +631,11 @@ fn migrate(mut raw: Value) -> Value {
                     t.insert("soundEffects".into(), Value::Bool(true));
                 }
             }
+        }
+    }
+    if version < 5 {
+        if let Some(a) = raw.get_mut("app").and_then(Value::as_object_mut) {
+            a.insert("pauseHotkeysMenu".into(), Value::Bool(true));
         }
     }
     raw
@@ -1172,7 +1180,19 @@ mod tests {
         assert!(!s.capture.video_click_highlight);
         assert!(!s.capture.video_gif_export);
         assert!(!s.clipboard.quick_paste_numbers);
-        assert!(!s.app.pause_hotkeys_menu);
+    }
+
+    #[test]
+    fn the_hotkeys_pause_entry_is_on_by_default_and_turned_on_once_for_older_files() {
+        assert!(Settings::default().app.pause_hotkeys_menu, "on by default");
+        assert!(parse("{}").unwrap().app.pause_hotkeys_menu);
+        // Saved off by an older version, when the entry was off by default: on once.
+        let older = parse(r#"{"version":4,"app":{"autostart":false,"pauseHotkeysMenu":false}}"#).unwrap();
+        assert!(older.app.pause_hotkeys_menu);
+        assert!(!older.app.autostart, "the other app settings stay as saved");
+        // Turned off after the switch: stays off.
+        let off = parse(r#"{"version":5,"app":{"pauseHotkeysMenu":false}}"#).unwrap();
+        assert!(!off.app.pause_hotkeys_menu);
     }
 
     #[test]
