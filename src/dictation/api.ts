@@ -3,6 +3,7 @@
 
 import { call } from "../shared/rpc";
 import type { DictationState } from "../shared/types";
+import type { Pace } from "./flow";
 import type { DeliveryOutcome, DeliveryReason } from "./logic";
 
 export const EV = {
@@ -24,6 +25,8 @@ export interface DeliveryEvent {
 export type RecorderTab = "record" | "file" | "pending";
 
 export const dictInternal = {
+  /** Log how smooth the island ran in the dictation that just ended. */
+  islandPace: (pace: Pace) => call<boolean>("dictation", "islandPace", { ...pace }),
   /** Keep the bubble open while the pointer is over it. */
   hold: (held: boolean) => call<boolean>("dictation", "hold", { held }),
   /** Error bubble "Reintentar": transcribe the kept audio again and paste. */

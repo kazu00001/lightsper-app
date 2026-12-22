@@ -136,3 +136,39 @@ export class Flow {
     return [...this.green];
   }
 }
+
+/** A frame later than this is one the eye sees as a stutter. */
+const LATE_MS = 50;
+
+export interface Pace {
+  frames: number;
+  late: number;
+  worstMs: number;
+}
+
+/** How evenly the frames of an animation came. */
+export class FramePace {
+  private last: number | null = null;
+  private frames = 0;
+  private late = 0;
+  private worst = 0;
+
+  frame(now: number): void {
+    if (this.last !== null) {
+      const gap = now - this.last;
+      this.frames++;
+      if (gap > LATE_MS) this.late++;
+      this.worst = Math.max(this.worst, gap);
+    }
+    this.last = now;
+  }
+
+  /** Frames stop while the page is hidden: the next one is not late. */
+  pause(): void {
+    this.last = null;
+  }
+
+  summary(): Pace | null {
+    return this.frames ? { frames: this.frames, late: this.late, worstMs: Math.round(this.worst) } : null;
+  }
+}

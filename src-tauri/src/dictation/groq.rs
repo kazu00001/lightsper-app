@@ -175,14 +175,15 @@ pub fn prewarm_encoder() {
 
 /// Ogg/Opus encoding that runs while the user speaks: one ffmpeg per
 /// dictation, fed the settled start of the trimmed audio as it grows (see
-/// `dsp::settled_trim`). At the stop only the last few hundred milliseconds
+/// `dsp::Taken`). At the stop only the last few hundred milliseconds
 /// are left to encode, instead of the whole dictation (~13 ms per second of
 /// speech plus ~50 ms to start ffmpeg).
 pub struct StreamEncoder {
     child: std::process::Child,
     stdin: Option<std::process::ChildStdin>,
     reader: Option<std::thread::JoinHandle<std::io::Result<Vec<u8>>>>,
-    fed: Vec<f32>,
+    /// What it was fed, and from which frames of the recording.
+    taken: super::dsp::Taken,
 }
 
 impl StreamEncoder {
@@ -209,20 +210,26 @@ impl StreamEncoder {
             let mut buf = Vec::new();
             stdout.read_to_end(&mut buf).map(|_| buf)
         })?;
-        Ok(Self { child, stdin, reader: Some(reader), fed: Vec::new() })
+        Ok(Self { child, stdin, reader: Some(reader), taken: Default::default() })
     }
 
-    /// The samples encoded so far.
-    pub fn fed(&self) -> &[f32] {
-        &self.fed
+    /// Feed what `raw` (the recording so far) has settled. False when what
+    /// was fed before no longer holds, or ffmpeg stopped: start over.
+    fn follow(&mut self, raw: &[f32], keep: &[bool]) -> bool {
+        let Some(new) = self.taken.grow(raw, keep) else { return false };
+        match self.feed(&new) {
+            Ok(()) => true,
+            Err(e) => {
+                log::warn!("groq: streamed encoder stopped: {e}");
+                false
+            }
+        }
     }
 
     pub fn feed(&mut self, samples: &[f32]) -> std::io::Result<()> {
         use std::io::Write;
         let stdin = self.stdin.as_mut().ok_or_else(|| std::io::Error::other("encoder closed"))?;
-        stdin.write_all(&pcm16(samples))?;
-        self.fed.extend_from_slice(samples);
-        Ok(())
+        stdin.write_all(&pcm16(samples))
     }
 
     /// Feed `rest`, end the input and return the whole Ogg file. Bounded by
@@ -268,12 +275,6 @@ fn pcm16(samples: &[f32]) -> Vec<u8> {
     samples.iter().flat_map(|s| ((s.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16).to_le_bytes()).collect()
 }
 
-/// Whether a stream that got `fed` can finish `audio`: it must have started
-/// and `audio` must begin with exactly what it got.
-fn resumes(fed: &[f32], audio: &[f32]) -> bool {
-    !fed.is_empty() && audio.starts_with(fed)
-}
-
 /// The current dictation's stream, if one runs.
 static STREAM: parking_lot::Mutex<Option<StreamEncoder>> = parking_lot::Mutex::new(None);
 /// Which dictation may feed the stream: a feed that arrives after its
@@ -295,33 +296,32 @@ fn current(ticket: u64) -> bool {
     ticket == STREAM_GEN.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// Bring the stream up to `settled` (the settled trimmed audio so far):
-/// starts it on the first speech, feeds what is new, and starts over when
-/// the trim changed under it (the room got louder, a new chunk began).
+/// Bring the stream up to `raw` (the recording since the last chunk): starts
+/// it on the first speech, feeds what is new and settled, and starts over
+/// when it lacks speech the trim now keeps, or a new chunk began.
 /// A small feed happens under the lock; starting over (a new ffmpeg fed all
 /// the audio) happens outside it, so the stop never waits for it.
 /// Blocking (pipe writes): call off the dictation loop.
-pub fn stream_feed(ticket: u64, settled: &[f32]) {
-    if settled.is_empty() {
-        return;
+pub fn stream_feed(ticket: u64, raw: &[f32]) {
+    // Outside the lock, which the stop takes too.
+    let keep = super::dsp::kept_frames(raw);
+    if keep.is_empty() {
+        return; // no speech yet
     }
     let stale = {
         let mut slot = STREAM.lock();
         if !current(ticket) {
             return;
         }
-        let fits = slot.as_ref().is_some_and(|e| settled.starts_with(e.fed()));
-        if fits {
-            let enc = slot.as_mut().expect("checked");
-            let from = enc.fed().len();
-            match enc.feed(&settled[from..]) {
-                Ok(()) => return,
-                Err(e) => log::warn!("groq: streamed encoder stopped: {e}"),
-            }
+        if slot.as_mut().is_some_and(|e| e.follow(raw, &keep)) {
+            return;
         }
         slot.take()
     };
     drop(stale);
+    if super::dsp::Taken::default().grow(raw, &keep).is_none_or(|new| new.is_empty()) {
+        return; // no settled speech yet
+    }
     let Some(ffmpeg) = crate::recording::tools::get().map(|t| t.ffmpeg) else { return };
     let mut enc = match StreamEncoder::start(&ffmpeg) {
         Ok(e) => e,
@@ -330,7 +330,7 @@ pub fn stream_feed(ticket: u64, settled: &[f32]) {
             return;
         }
     };
-    if enc.feed(settled).is_err() {
+    if !enc.follow(raw, &keep) {
         return;
     }
     let mut slot = STREAM.lock();
@@ -356,23 +356,21 @@ pub fn forget_stream() {
     drop(old);
 }
 
-/// The stream's Ogg file for `audio`, when it was fed the start of it.
-async fn finish_stream(audio: &[f32]) -> Option<Upload> {
+/// The stream's Ogg file for the trim (`keep`) of `raw`, when what it was fed
+/// holds all the speech at the start of it.
+async fn finish_stream(raw: &[f32], keep: &[bool]) -> Option<Upload> {
     // Taken only for the audio it was fed: a chunk sent mid-dictation, or
     // a retry, leaves the dictation's stream alone.
-    let enc = {
+    let (enc, rest) = {
         let mut slot = STREAM.lock();
-        match slot.as_ref() {
-            Some(e) if resumes(e.fed(), audio) => slot.take(),
-            Some(e) => {
-                log::info!("groq: streamed audio does not match ({:.1}s fed), encoding it all", e.fed().len() as f32 / super::dsp::RATE as f32);
-                None
-            }
-            None => None,
-        }
-    }?;
-    let rest = audio[enc.fed().len()..].to_vec();
-    let secs = audio.len() as f32 / super::dsp::RATE as f32;
+        let Some(rest) = slot.as_ref()?.taken.rest(raw, keep) else {
+            let fed = slot.as_ref().map_or(0, |e| e.taken.audio().len());
+            log::info!("groq: streamed audio does not match ({:.1}s fed), encoding it all", fed as f32 / super::dsp::RATE as f32);
+            return None;
+        };
+        (slot.take()?, rest)
+    };
+    let secs = (enc.taken.audio().len() + rest.len()) as f32 / super::dsp::RATE as f32;
     match tokio::task::spawn_blocking(move || enc.finish(&rest, encode_timeout(secs))).await {
         Ok(Ok(ogg)) => Some(Upload { bytes: ogg, name: "audio.ogg", mime: "audio/ogg" }),
         Ok(Err(e)) => {
@@ -519,11 +517,16 @@ async fn send_body(key: &str, audio: Upload, fields: Vec<(&'static str, String)>
 }
 
 /// Transcribe 16 kHz mono samples. One quick retry on transient failures.
-pub async fn transcribe(samples16k: &[f32], model: &str, language: &str, prompt: Option<&str>) -> AppResult<String> {
+/// `source`: the recording `samples16k` was trimmed from and the frames kept
+/// (`dsp::kept_frames`), to reuse what was encoded while speaking.
+pub async fn transcribe(samples16k: &[f32], source: Option<(&[f32], &[bool])>, model: &str, language: &str, prompt: Option<&str>) -> AppResult<String> {
     let key = crate::secrets::groq_key().ok_or_else(missing_key)?;
     let secs = samples16k.len() as f32 / super::dsp::RATE as f32;
     let t0 = std::time::Instant::now();
-    let ready = finish_stream(samples16k).await;
+    let ready = match source {
+        Some((raw, keep)) => finish_stream(raw, keep).await,
+        None => None,
+    };
     let prepared = ready.is_some();
     let audio = match ready {
         Some(a) => a,
@@ -589,16 +592,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_stream_is_used_only_for_audio_that_starts_with_what_it_got() {
-        let fed = [0.1f32, 0.2];
-        assert!(resumes(&fed, &[0.1, 0.2, 0.3]), "the rest is fed at the stop");
-        assert!(resumes(&fed, &[0.1, 0.2]), "nothing left to feed");
-        assert!(!resumes(&fed, &[0.1, 0.25, 0.3]), "the trim changed: encode it all");
-        assert!(!resumes(&fed, &[0.1]), "the stop sends less than was fed");
-        assert!(!resumes(&[], &[0.1]), "nothing streamed yet");
-    }
-
-    #[test]
     fn opus_streamed_in_pieces_is_a_whole_ogg_file() {
         // Uses a local ffmpeg when one is present (dev machines); skipped otherwise.
         let Some(ffmpeg) = std::env::var_os("LIGHTSPER_TEST_FFMPEG") else { return };
@@ -606,7 +599,6 @@ mod tests {
         let mut enc = StreamEncoder::start(std::path::Path::new(&ffmpeg)).unwrap();
         enc.feed(&samples[..20_000]).unwrap();
         enc.feed(&samples[20_000..50_000]).unwrap();
-        assert_eq!(enc.fed().len(), 50_000);
         let ogg = enc.finish(&samples[50_000..], Duration::from_secs(5)).unwrap();
         let whole = to_opus(std::path::Path::new(&ffmpeg), &super::super::dsp::wav_bytes(&samples)).unwrap();
         assert_eq!(&ogg[..4], b"OggS");
