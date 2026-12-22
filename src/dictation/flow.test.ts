@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Envelope, Flow, VoiceTrigger, rimPoint } from "./flow";
+import { Envelope, Flow, FramePace, VoiceTrigger, rimPoint } from "./flow";
 
 describe("rimPoint", () => {
   it("starts at the top centre and runs clockwise", () => {
@@ -77,5 +77,28 @@ describe("Flow", () => {
     f.base = 0.85;
     f.tick(16);
     expect(Math.min(...f.greens())).toBeGreaterThanOrEqual(0.85);
+  });
+});
+
+describe("FramePace", () => {
+  it("counts the frames, the late ones and the longest wait", () => {
+    const p = new FramePace();
+    for (const t of [0, 16, 33, 50, 130, 146, 200]) p.frame(t);
+    expect(p.summary()).toEqual({ frames: 6, late: 2, worstMs: 80 });
+  });
+  it("does not count the time the page was hidden as a late frame", () => {
+    const p = new FramePace();
+    p.frame(0);
+    p.frame(16);
+    p.pause();
+    p.frame(9000);
+    p.frame(9016);
+    expect(p.summary()).toEqual({ frames: 2, late: 0, worstMs: 16 });
+  });
+  it("has nothing to say without two frames", () => {
+    const p = new FramePace();
+    expect(p.summary()).toBeNull();
+    p.frame(5);
+    expect(p.summary()).toBeNull();
   });
 });

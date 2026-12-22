@@ -263,3 +263,23 @@ describe("Island", () => {
     expect(island().getAttribute("aria-hidden")).toBe("true");
   });
 });
+
+describe("Island frame pace", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("reports how smooth it ran once, when the dictation is gone", async () => {
+    stubCanvas();
+    let next: FrameRequestCallback = () => {};
+    vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((f) => ((next = f), 1));
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    const onPace = vi.fn();
+    await show({ state: "listening", onPace });
+    for (const t of [16, 32, 132]) next(t);
+    await show({ state: "transcribing", onPace });
+    next(148);
+    expect(onPace).not.toHaveBeenCalled();
+    await show({ state: "idle", onPace });
+    expect(onPace).toHaveBeenCalledTimes(1);
+    expect(onPace).toHaveBeenCalledWith({ frames: 3, late: 1, worstMs: 100 });
+  });
+});
