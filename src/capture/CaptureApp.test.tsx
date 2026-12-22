@@ -183,7 +183,7 @@ describe("overlay parked small while hidden", () => {
       image: [1200, 800],
       sourceName: "foto.png",
       scale: 2,
-      monitors: [{ index: 0, name: "Pantalla", primary: true, width: VW * 2, height: VH * 2 }],
+      monitors: [{ index: 0, name: "Pantalla", primary: true, x: 0, y: 0, width: VW * 2, height: VH * 2 }],
     });
     const sel = host.querySelector<HTMLElement>(".cap-sel")!;
     expect(pos(sel)).toEqual({ x: EDITOR_SEL.x, y: EDITOR_SEL.y });
@@ -333,8 +333,8 @@ describe("video monitor picker", () => {
       framePath: null,
       monitorCount: 2,
       monitors: [
-        { index: 0, name: "A", primary: true, width: 1920, height: 1080 },
-        { index: 1, name: "B", primary: false, width: 1080, height: 1920 },
+        { index: 0, name: "A", primary: true, x: 0, y: 0, width: 1920, height: 1080 },
+        { index: 1, name: "B", primary: false, x: 1920, y: 0, width: 1080, height: 1920 },
       ],
     });
     const screens = host.querySelectorAll<HTMLElement>(".cap-monitor__screen");
@@ -342,6 +342,57 @@ describe("video monitor picker", () => {
     // The screen row is 84 px tall: a 9:16 screen is 47.25 px wide.
     expect(parseFloat(screens[1].style.maxWidth)).toBeCloseTo(47.25, 2);
     expect(parseFloat(screens[0].style.maxWidth)).toBeGreaterThan(132);
+  });
+
+  // The owner's desk: a small screen on the left, the main one on the right.
+  // As "Pantalla 1" the empty small one was recorded by mistake.
+  const DESK = {
+    mode: "video" as const,
+    image: null,
+    framePath: null,
+    monitorCount: 2,
+    monitors: [
+      { index: 1, name: "2460G4", primary: false, x: -1920, y: 237, width: 1920, height: 1080 },
+      { index: 0, name: "Mi monitor", primary: true, x: 0, y: 0, width: 3440, height: 1440 },
+    ],
+  };
+  const choices = () => [...host.querySelectorAll<HTMLButtonElement>(".cap-monitor")];
+  const hover = (el: Element, type: "pointerover" | "pointerout") =>
+    act(async () => void el.dispatchEvent(new MouseEvent(type, { bubbles: true, relatedTarget: document.body })));
+
+  it("puts the screen you are on first and says where the other one is", async () => {
+    await begin(DESK);
+    expect(choices().map((c) => c.querySelector(".cap-monitor__name")!.textContent)).toEqual(["Esta pantallaprincipal", "La otra pantallaa la izquierda"]);
+    await act(async () => choices()[0].click());
+    expect(rpc.calls.find((c) => c.method === "pickVideo")?.args).toEqual({ gen: 1, monitor: 0, rect: null, fullScreen: true });
+  });
+
+  it("tells every screen which one is pointed at, and when none is", async () => {
+    await begin(DESK);
+    await hover(choices()[1], "pointerover");
+    expect(rpc.calls.filter((c) => c.method === "aim").map((c) => c.args)).toEqual([{ gen: 1, monitor: 1 }]);
+    await hover(choices()[1], "pointerout");
+    expect(rpc.calls.filter((c) => c.method === "aim").at(-1)?.args).toEqual({ gen: 1, monitor: null });
+  });
+
+  it("lights this screen's edge while it is the one pointed at", async () => {
+    await begin(DESK);
+    const aim = (monitor: number | null, gen = 1) => act(async () => void listeners.get("capture:aim")!({ gen, monitor }));
+    // The mouse is here, so its edge is lit; not while the other one is pointed at.
+    expect(host.querySelector(".is-hover")).toBeTruthy();
+    expect(host.querySelector(".cap-aim")).toBeNull();
+    await aim(1);
+    expect(host.querySelector(".cap-aim")).toBeNull();
+    expect(host.querySelector(".is-hover")).toBeNull();
+    await aim(0);
+    expect(host.querySelector(".cap-aim")).toBeTruthy();
+    await aim(null);
+    expect(host.querySelector(".cap-aim")).toBeNull();
+    await aim(0, 99);
+    expect(host.querySelector(".cap-aim")).toBeNull();
+    await aim(0);
+    await begin(DESK);
+    expect(host.querySelector(".cap-aim")).toBeNull();
   });
 });
 
