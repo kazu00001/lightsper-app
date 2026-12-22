@@ -230,6 +230,7 @@ pub fn has_speech(samples16k: &[f32]) -> bool {
 /// Remove leading/trailing silence (keeping 200 ms of padding) and shorten
 /// internal pauses to at most 400 ms. Returns an empty buffer when nothing
 /// sounds like speech.
+#[cfg(test)]
 pub fn trim_silence(samples16k: &[f32]) -> Vec<f32> {
     pick(samples16k, 0, &kept_frames(samples16k))
 }
