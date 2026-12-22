@@ -322,6 +322,7 @@ export function App() {
           level={level}
           delivery={delivery}
           scale={ap.islandScale}
+          onPace={(p) => void dictInternal.islandPace(p).catch(() => {})}
           onStop={() => void dictation.stop()}
           onPause={() => void dictation.pause()}
           onResume={() => void dictation.resume()}

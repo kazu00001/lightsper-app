@@ -13,7 +13,7 @@ import { Check, Mic, MicOff, Pause, Play, Square, X } from "lucide-react";
 import { useEffect, useRef, type CSSProperties } from "react";
 import { isLowPower, lessMotion } from "../shared/motion";
 import { formatDuration } from "../shared/ui";
-import { Envelope, Flow, VoiceTrigger, rimPoint } from "./flow";
+import { Envelope, Flow, FramePace, VoiceTrigger, rimPoint, type Pace } from "./flow";
 import type { FolderVisualState } from "./Folder";
 import type { DeliveryOutcome } from "./logic";
 import "./island.css";
@@ -33,6 +33,8 @@ export interface IslandProps {
   onDragStart?: () => void;
   /** Size chosen in Apariencia (`islandScale`), 1 = full size. */
   scale?: number;
+  /** How smooth the light ran, once it is gone (not in Liviano: no loop). */
+  onPace?: (pace: Pace) => void;
 }
 
 /** Island size range. Below 85 % its text and keys stop being legible; above
@@ -71,14 +73,14 @@ function doneText(d: DeliveryOutcome | null): string {
   return "Listo";
 }
 
-export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPause, onResume, onMute, onDragStart, scale }: IslandProps) {
+export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPause, onResume, onMute, onDragStart, scale, onPace }: IslandProps) {
   const shown = state !== "idle";
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const barsRef = useRef<HTMLSpanElement>(null);
   // The loop reads the latest props without restarting.
-  const live = useRef({ state, level, muted });
-  live.current = { state, level, muted };
+  const live = useRef({ state, level, muted, onPace });
+  live.current = { state, level, muted, onPace };
   // Low power redraws on these changes only (the level is not one of them).
   const stillKey = isLowPower() ? `${state}|${muted}` : "";
 
@@ -127,7 +129,9 @@ export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPau
     // the same one again leaves the canvas alone (the voice bars still move).
     let drawn: { phase: FolderVisualState | null; steady: number; light: number[]; green: number[] } | null = null;
 
+    const pace = new FramePace();
     const frame = (now: number) => {
+      if (!still) pace.frame(now);
       const dt = Math.min(50, now - last);
       last = now;
       const s = live.current;
@@ -210,6 +214,8 @@ export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPau
     const restored = () => {
       drawn = null;
     };
+    const hidden = () => pace.pause();
+    document.addEventListener("visibilitychange", hidden);
     canvas.addEventListener("contextrestored", restored);
     if (still) {
       frame(performance.now());
@@ -219,6 +225,9 @@ export function Island({ state, elapsedMs, muted, level, delivery, onStop, onPau
       cancelAnimationFrame(raf);
       box.removeEventListener("transitionend", resized);
       canvas.removeEventListener("contextrestored", restored);
+      document.removeEventListener("visibilitychange", hidden);
+      const ran = pace.summary();
+      if (ran) live.current.onPace?.(ran);
     };
   }, [shown, stillKey]);
 
