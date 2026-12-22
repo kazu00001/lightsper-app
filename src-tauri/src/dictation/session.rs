@@ -333,13 +333,15 @@ fn engine_ready(app: &AppHandle, cfg: &Transcription) -> AppResult<()> {
 /// for the first chunk), used only to keep a very short chunk in its language.
 async fn transcribe_chunk(app: &AppHandle, samples: Vec<f32>, before: &[f32], cfg: &Transcription, prompt: Option<String>) -> AppResult<String> {
     let trim = cfg.trim_silence;
-    let audio = tokio::task::spawn_blocking(move || {
+    // `source`: the untrimmed audio and the frames kept of it.
+    let (audio, source) = tokio::task::spawn_blocking(move || {
         if trim {
-            dsp::trim_silence(&samples)
+            let keep = dsp::kept_frames(&samples);
+            (dsp::pick(&samples, 0, &keep), Some((samples, keep)))
         } else if dsp::has_speech(&samples) {
-            samples
+            (samples, None)
         } else {
-            Vec::new()
+            (Vec::new(), None)
         }
     })
     .await
@@ -354,7 +356,8 @@ async fn transcribe_chunk(app: &AppHandle, samples: Vec<f32>, before: &[f32], cf
             local::transcribe(app, &audio, &cfg.language, prompt.as_deref()).await?
         }
     } else {
-        groq::transcribe(&audio, &cfg.groq_model, &cfg.language, prompt.as_deref()).await?
+        let source = source.as_ref().map(|(raw, keep)| (&raw[..], &keep[..]));
+        groq::transcribe(&audio, source, &cfg.groq_model, &cfg.language, prompt.as_deref()).await?
     };
     Ok(dict::strip_hallucination(&text))
 }
@@ -786,7 +789,7 @@ impl Streamer {
         self.busy.store(true, Ordering::SeqCst);
         let (tail, busy, ticket) = (pcm[cut.min(pcm.len())..].to_vec(), self.busy.clone(), self.ticket);
         let _ = std::thread::Builder::new().name("ct-groq-stream".into()).spawn(move || {
-            groq::stream_feed(ticket, &dsp::settled_trim(&tail));
+            groq::stream_feed(ticket, &tail);
             busy.store(false, Ordering::SeqCst);
         });
     }

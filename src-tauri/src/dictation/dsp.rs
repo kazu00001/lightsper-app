@@ -231,6 +231,11 @@ pub fn has_speech(samples16k: &[f32]) -> bool {
 /// internal pauses to at most 400 ms. Returns an empty buffer when nothing
 /// sounds like speech.
 pub fn trim_silence(samples16k: &[f32]) -> Vec<f32> {
+    pick(samples16k, 0, &kept_frames(samples16k))
+}
+
+/// The 20 ms frames `trim_silence` keeps; empty when nothing sounds like speech.
+pub fn kept_frames(samples16k: &[f32]) -> Vec<bool> {
     const PAD: usize = 10; // frames (200 ms)
     let voiced: Vec<bool> = speech_frames(samples16k).collect();
     if !enough_speech(&voiced) {
@@ -243,11 +248,14 @@ pub fn trim_silence(samples16k: &[f32]) -> Vec<f32> {
         let b = (i + PAD + 1).min(n);
         keep[a..b].iter_mut().for_each(|k| *k = true);
     }
-    let mut out = Vec::with_capacity(samples16k.len());
-    for (i, chunk) in samples16k.chunks(FRAME).enumerate() {
-        if keep[i] {
-            out.extend_from_slice(chunk);
-        }
+    keep
+}
+
+/// The samples of the frames marked in `keep`, which starts at frame `from`.
+pub fn pick(samples16k: &[f32], from: usize, keep: &[bool]) -> Vec<f32> {
+    let mut out = Vec::new();
+    for (chunk, _) in samples16k.chunks(FRAME).skip(from).zip(keep).filter(|(_, k)| **k) {
+        out.extend_from_slice(chunk);
     }
     out
 }
@@ -257,14 +265,60 @@ pub fn trim_silence(samples16k: &[f32]) -> Vec<f32> {
 /// a frame's voice check reads the next frame, whose samples may be partial.
 const UNSETTLED_FRAMES: usize = 12;
 
-/// The start of `trim_silence(samples16k)` that more audio cannot change
-/// while the room's noise level holds (in a quiet room the thresholds sit at
-/// their floors): what can be encoded while the user is still speaking.
-/// The stop checks the final trim really starts with it before using it.
-pub fn settled_trim(samples16k: &[f32]) -> Vec<f32> {
-    let mut t = trim_silence(samples16k);
-    t.truncate(t.len().saturating_sub(UNSETTLED_FRAMES * FRAME));
-    t
+/// What was already taken from a recording that is still growing: a decision
+/// (kept or not) for each of its first frames, and the samples kept.
+#[derive(Default)]
+pub struct Taken {
+    frames: Vec<bool>,
+    audio: Vec<f32>,
+}
+
+impl Taken {
+    pub fn audio(&self) -> &[f32] {
+        &self.audio
+    }
+
+    /// Whether this was taken from `raw` and holds every frame of `keep` (the
+    /// trim of `raw`) it has decided on: no speech is missing. It may hold a
+    /// little more silence, since the noise measured changes as the user speaks.
+    fn holds(&self, raw: &[f32], keep: &[bool]) -> bool {
+        let n = self.frames.len();
+        !self.audio.is_empty()
+            && raw.len() >= n * FRAME
+            && keep.len() >= n
+            && self.frames.iter().zip(keep).all(|(taken, kept)| *taken || !kept)
+            && pick(raw, 0, &self.frames) == self.audio
+    }
+
+    /// Take what `raw` (the recording so far, `keep` its `kept_frames`) has
+    /// settled since the last time and return it; None when what was taken no longer holds and it
+    /// has to start over.
+    pub fn grow(&mut self, raw: &[f32], keep: &[bool]) -> Option<Vec<f32>> {
+        if !self.frames.is_empty() && !self.holds(raw, keep) {
+            return None;
+        }
+        let from = self.frames.len();
+        let settled = keep.len().saturating_sub(UNSETTLED_FRAMES);
+        if settled <= from {
+            return Some(Vec::new());
+        }
+        let new = &keep[from..settled];
+        let samples = pick(raw, from, new);
+        if self.audio.is_empty() && samples.is_empty() {
+            return Some(samples);
+        }
+        self.frames.extend_from_slice(new);
+        self.audio.extend_from_slice(&samples);
+        Some(samples)
+    }
+
+    /// What is left to send after this at the stop, when what was taken can
+    /// be sent in place of the start of the trim (`keep`) of `raw`. Not when
+    /// it goes on after the last word: the model hears "Yeah" in a breath.
+    pub fn rest(&self, raw: &[f32], keep: &[bool]) -> Option<Vec<f32>> {
+        let ends_in_time = self.frames.iter().rposition(|t| *t) <= keep.iter().rposition(|k| *k);
+        (ends_in_time && self.holds(raw, keep)).then(|| pick(raw, self.frames.len(), &keep[self.frames.len()..]))
+    }
 }
 
 /// Chunking policy for streaming/long audio (sample counts at 16 kHz).
@@ -476,8 +530,33 @@ pub fn read_wav(path: &std::path::Path) -> anyhow::Result<Vec<f32>> {
 mod tests {
     use super::*;
 
+    /// Feeds `x` as the dictation loop does (every 250 ms), starting over
+    /// when told to. Returns what was taken and how many times it restarted.
+    fn take_live(x: &[f32]) -> (Taken, usize) {
+        let (mut taken, mut restarts) = (Taken::default(), 0);
+        for end in (4000..=x.len()).step_by(4000) {
+            let keep = kept_frames(&x[..end]);
+            if taken.grow(&x[..end], &keep).is_none() {
+                restarts += 1;
+                taken = Taken::default();
+                taken.grow(&x[..end], &keep);
+            }
+        }
+        (taken, restarts)
+    }
+
+    /// Room noise with the given RMS (a fixed pseudo-random sequence).
+    fn room_noise(secs: f32, rms: f32, seed: &mut u32) -> Vec<f32> {
+        (0..(secs * RATE as f32) as usize)
+            .map(|_| {
+                *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                ((*seed >> 8) as f32 / 8_388_608.0 - 1.0) * rms * 1.732
+            })
+            .collect()
+    }
+
     #[test]
-    fn later_audio_never_changes_the_settled_start_of_the_trim() {
+    fn in_a_quiet_room_what_was_taken_live_is_exactly_the_trim() {
         // Phrases, pauses and a soft voiced word, in a quiet room.
         let quiet = |secs: f32| vec![0.0005f32; (secs * RATE as f32) as usize];
         let mut x = quiet(0.4);
@@ -487,16 +566,102 @@ mod tests {
         x.extend(quiet(0.5));
         x.extend(tone(0.8, 0.2, 220.0, RATE));
         x.extend(quiet(0.3));
-        let full = trim_silence(&x);
-        let mut settled_any = false;
-        for end in (1..=x.len()).step_by(1237) {
-            let settled = settled_trim(&x[..end]);
-            assert!(full.starts_with(&settled), "audio up to {end} settled on something the stop does not send");
-            settled_any |= !settled.is_empty();
+        let (taken, restarts) = take_live(&x);
+        assert_eq!(restarts, 0);
+        let rest = taken.rest(&x, &kept_frames(&x)).expect("reusable");
+        assert!(rest.len() <= 12 * FRAME + 4000, "only the end is left");
+        assert_eq!([taken.audio(), &rest[..]].concat(), trim_silence(&x));
+    }
+
+    /// A dictation of about 8 s: phrases of syllables that swell and fade,
+    /// with short pauses, over a room with noise.
+    fn spoken(case: u32, room: f32, voice: f32) -> Vec<f32> {
+        let mut seed = 1000 + case * 7919;
+        let mut dice = case.wrapping_mul(2_654_435_761) | 1;
+        let mut roll = move || {
+            dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (dice >> 16) as f32 / 65_536.0
+        };
+        let mut x = room_noise(0.1 + 0.3 * roll(), room, &mut seed);
+        while x.len() < 8 * RATE as usize {
+            for _ in 0..(3 + (roll() * 8.0) as usize) {
+                let secs = 0.12 + 0.15 * roll();
+                let amp = voice * 10f32.powf(-1.3 * roll());
+                let n = (secs * RATE as f32) as usize;
+                let hz = 110.0 + 60.0 * roll();
+                let v = tone(secs, amp, hz, RATE);
+                let r = room_noise(secs, room, &mut seed);
+                x.extend(v.iter().zip(r).enumerate().map(|(i, (v, r))| r + v * (std::f32::consts::PI * i as f32 / n as f32).sin()));
+            }
+            x.extend(room_noise(0.15 + 0.7 * roll(), room, &mut seed));
         }
-        assert!(settled_any, "speech settles while it is spoken");
-        let at_stop = settled_trim(&x);
-        assert!(full.starts_with(&at_stop) && full.len() - at_stop.len() <= 12 * FRAME, "only the last 240 ms are left");
+        x
+    }
+
+    #[test]
+    fn a_noisy_room_keeps_what_was_taken_live_with_barely_more_silence() {
+        // The noise measured changes as the user speaks, so a few frames
+        // taken live are not in the final trim: no speech is missing.
+        let (mut changed, mut extra, mut sent) = (0, 0, 0);
+        for (case, room) in (0..30).flat_map(|c| [(c, 0.0015), (c, 0.003)]) {
+            let x = spoken(case, room, 0.05);
+            let (taken, _) = take_live(&x);
+            let keep = kept_frames(&x);
+            let rest = taken.rest(&x, &keep);
+            assert!(rest.is_some(), "dictation {case} in a {room} room is encoded again");
+            let full = trim_silence(&x).len();
+            let got = taken.audio().len() + rest.unwrap().len();
+            changed += usize::from(got != full);
+            extra += got - full;
+            sent += full;
+        }
+        assert!(changed > 0, "the simulation covers trims that changed");
+        assert!(extra * 200 < sent, "{extra} samples of silence more in {sent}");
+    }
+
+    #[test]
+    fn audio_taken_live_is_never_reused_when_speech_is_missing_from_it() {
+        // A loud room at first hides a soft word; once the room is quiet the
+        // word counts as speech, so what was taken lacks it.
+        let mut seed = 5;
+        let mut x = tone(0.5, 0.2, 200.0, RATE);
+        x.extend(room_noise(1.5, 0.004, &mut seed));
+        let soft = x.len();
+        x.extend(tone(0.4, 0.012, 180.0, RATE));
+        x.extend(room_noise(1.0, 0.004, &mut seed));
+        let mut taken = Taken::default();
+        taken.grow(&x, &kept_frames(&x)).expect("first take");
+        x.extend(room_noise(6.0, 0.0003, &mut seed));
+        let keep = kept_frames(&x);
+        assert!(keep[soft / FRAME + 5], "the soft word is speech in the end");
+        assert!(taken.rest(&x, &keep).is_none(), "the word would be lost");
+        assert!(taken.grow(&x, &keep).is_none(), "and the live take starts over");
+    }
+
+    #[test]
+    fn what_was_taken_from_other_audio_is_not_reused() {
+        let mut a = tone(2.0, 0.2, 200.0, RATE);
+        a.extend(vec![0.0005; 8000]);
+        let mut b = tone(2.0, 0.2, 230.0, RATE);
+        b.extend(vec![0.0005; 8000]);
+        let (taken, _) = take_live(&a);
+        assert!(taken.rest(&a, &kept_frames(&a)).is_some());
+        assert!(taken.rest(&b, &kept_frames(&b)).is_none(), "another chunk");
+        assert!(taken.rest(&a[..8000], &kept_frames(&a[..8000])).is_none(), "shorter than what was taken");
+        assert!(Taken::default().rest(&a, &kept_frames(&a)).is_none(), "nothing taken yet");
+    }
+
+    #[test]
+    fn a_breath_taken_live_after_the_last_word_is_not_sent() {
+        // The model writes "Yeah" for a breath at the end.
+        let x = tone(2.0, 0.2, 200.0, RATE);
+        let mut raw = x.clone();
+        raw.extend(vec![0.0005; 32_000]);
+        let keep = kept_frames(&raw);
+        let mut frames = keep[..keep.len() - UNSETTLED_FRAMES].to_vec();
+        *frames.last_mut().unwrap() = true;
+        let taken = Taken { audio: pick(&raw, 0, &frames), frames };
+        assert!(taken.rest(&raw, &keep).is_none());
     }
 
     #[test]
