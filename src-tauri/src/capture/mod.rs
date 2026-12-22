@@ -52,6 +52,7 @@ pub enum CaptureMode {
 const EV_BEGIN: &str = "capture:begin";
 const EV_END: &str = "capture:end";
 const EV_CLAIM: &str = "capture:claim";
+const EV_AIM: &str = "capture:aim";
 const HIDE_FALLBACK: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -368,6 +369,9 @@ struct MonitorChoice<'a> {
     index: usize,
     name: &'a str,
     primary: bool,
+    /// Place on the virtual desktop, so the picker can say on which side it is.
+    x: i32,
+    y: i32,
     /// Physical size, so the picker can draw each screen's shape.
     width: i32,
     height: i32,
@@ -408,7 +412,7 @@ fn begin_payload(s: &Session, v: &View, cursor: (i32, i32)) -> Value {
         monitor: v.monitor.index,
         monitor_name: &v.monitor.name,
         monitor_count: s.views.len(),
-        monitors: s.views.iter().map(|w| MonitorChoice { index: w.monitor.index, name: &w.monitor.name, primary: w.monitor.primary, width: w.monitor.rect.w, height: w.monitor.rect.h }).collect(),
+        monitors: s.views.iter().map(|w| MonitorChoice { index: w.monitor.index, name: &w.monitor.name, primary: w.monitor.primary, x: w.monitor.rect.x, y: w.monitor.rect.y, width: w.monitor.rect.w, height: w.monitor.rect.h }).collect(),
         primary: v.monitor.primary,
         scale: v.monitor.scale,
         image: has_image.then_some((v.src.w as u32, v.src.h as u32)),
@@ -766,6 +770,21 @@ pub async fn rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value
             }
             ok(true)
         }
+        // The "record a whole screen" panel points at a screen (or at none):
+        // every overlay hears it, and the one named lights its edge.
+        "aim" => {
+            #[derive(Deserialize)]
+            struct A {
+                gen: u64,
+                monitor: Option<usize>,
+            }
+            let a: A = args(a)?;
+            let all = with_session(a.gen, |s| Ok(s.views.iter().map(|v| v.monitor.index).collect::<Vec<_>>()))?;
+            for i in all {
+                let _ = app.emit_to(overlay::label(i).as_str(), EV_AIM, json!({ "gen": a.gen, "monitor": a.monitor }));
+            }
+            ok(true)
+        }
         // Failures seen by the overlay page, so they reach the log file (C9).
         "pageError" => {
             #[derive(Deserialize)]
@@ -1026,6 +1045,15 @@ mod tests {
         assert_eq!((owned.w, owned.h), (2, 2));
         assert_eq!(owned.bgra, copied.bgra);
         assert_eq!(&owned.bgra[..4], &[30, 20, 10, 40]);
+    }
+
+    // The picker says on which side each screen is, so it needs their places.
+    #[test]
+    fn begin_payload_says_where_each_monitor_is() {
+        let s = session(Vec::new());
+        let p = begin_payload(&s, &s.views[0], (0, 0));
+        assert_eq!(p["monitors"][1]["x"], 1920);
+        assert_eq!(p["monitors"][1]["y"], 0);
     }
 
     // Hotkey with the cursor on screen 1, selection on screen 2, Save
