@@ -62,7 +62,8 @@ pub async fn probe(path: PathBuf) -> AppResult<ProbeInfo> {
 }
 
 /// Cut `[start, end)` seconds, copy the clip and add it to the history.
-pub async fn trim(app: &AppHandle, path: PathBuf, start: f64, end: f64) -> AppResult<PathBuf> {
+/// `mute` leaves its sound out; the original file is never touched.
+pub async fn trim(app: &AppHandle, path: PathBuf, start: f64, end: f64, mute: bool) -> AppResult<PathBuf> {
     let tools = tools::get().ok_or_else(not_ready)?;
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || -> AppResult<PathBuf> {
@@ -73,6 +74,8 @@ pub async fn trim(app: &AppHandle, path: PathBuf, start: f64, end: f64) -> AppRe
         let plan = trim_plan::plan(duration, start, end).ok_or_else(|| {
             AppError::new("bad_range", "Elegí un tramo de al menos medio segundo.")
         })?;
+        let mute = mute && info.has_audio;
+        let has_audio = info.has_audio && !mute;
         let stem = path
             .file_stem()
             .map(|s| s.to_string_lossy().to_string())
@@ -81,15 +84,15 @@ pub async fn trim(app: &AppHandle, path: PathBuf, start: f64, end: f64) -> AppRe
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| crate::paths::videos_dir(&app));
-        let out = finish::unique(&dir.join(format!("{stem} (recorte).mp4")));
+        let out = finish::unique(&dir.join(format!("{stem} ({}).mp4", trim_plan::suffix(&plan, mute))));
         match &plan {
-            Plan::Whole => {
+            Plan::Whole if !mute => {
                 std::fs::copy(&path, &out)?;
             }
             p => {
                 let reencode = matches!(p, Plan::Reencode { .. });
                 cut_with_fallback(&out, tools.encoder, reencode, |encoder| {
-                    let argv = trim_plan::plan_args(p, &path, &out, encoder, info.fps);
+                    let argv = trim_plan::plan_args(p, &path, &out, encoder, info.fps, mute);
                     proc::run(
                         &tools.ffmpeg,
                         &argv,
@@ -121,11 +124,11 @@ pub async fn trim(app: &AppHandle, path: PathBuf, start: f64, end: f64) -> AppRe
                 &out2,
                 (info.width, info.height),
                 ((e - s) * 1000.0) as u64,
-                info.has_audio,
+                has_audio,
             );
             // "Guardar: guarda solo ese tramo, con su transcripción si tiene audio".
             // Only when "Voz de los videos" is on: it sends the audio to Groq.
-            if info.has_audio && crate::settings::get(&app).clipboard.transcribe_video_voice {
+            if has_audio && crate::settings::get(&app).clipboard.transcribe_video_voice {
                 finish::transcript(&app, &ffmpeg, &out2, &item.id, &out2, seq);
             }
         });

@@ -97,3 +97,17 @@ export const IconBin = () => (
     <path d="M3.5 5.5h13M8 5.5V4h4v1.5M5.5 5.5l.8 10.5h7.4l.8-10.5M8.5 9v4M11.5 9v4" />
   </svg>
 );
+
+export const IconSound = () => (
+  <svg {...base} aria-hidden>
+    <path d="M3.5 8v4h2.8L10 15.2V4.8L6.3 8z" />
+    <path d="M12.9 7.6a3.4 3.4 0 0 1 0 4.8M15 5.5a6.4 6.4 0 0 1 0 9" />
+  </svg>
+);
+
+export const IconMuted = () => (
+  <svg {...base} aria-hidden>
+    <path d="M3.5 8v4h2.8L10 15.2V4.8L6.3 8z" />
+    <path d="M13 8l4 4M17 8l-4 4" />
+  </svg>
+);
