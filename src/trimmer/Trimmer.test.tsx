@@ -108,14 +108,14 @@ describe("Trimmer readouts", () => {
 
 describe("Copiar como GIF (optional)", () => {
   it("is not offered while the option is off: the controls are the same as before", () => {
-    expect(buttons()).toEqual(["Reproducir el tramo", "Marcar inicio I", "Marcar fin O", "Guardar tramo"]);
+    expect(buttons()).toEqual(["Reproducir el tramo", "Quitar el sonido", "Marcar inicio I", "Marcar fin O", "Guardar tramo"]);
     expect(host.textContent).not.toContain("GIF");
   });
 
   it("shows a button next to Guardar tramo when the option is on", async () => {
     opts.gif = true;
     await render();
-    expect(buttons()).toEqual(["Reproducir el tramo", "Marcar inicio I", "Marcar fin O", "Copiar como GIF", "Guardar tramo"]);
+    expect(buttons()).toEqual(["Reproducir el tramo", "Quitar el sonido", "Marcar inicio I", "Marcar fin O", "Copiar como GIF", "Guardar tramo"]);
   });
 
   it("turns the chosen span into a GIF, copies it and says so", async () => {
@@ -383,5 +383,32 @@ describe("Dragging a trim handle", () => {
     await fire("pointerup", 50);
     await fire("pointermove", 80);
     expect(host.querySelector(".tr__mark")!.textContent).toBe("0:37.5");
+  });
+});
+
+describe("Quitar el sonido", () => {
+  const byLabel = (l: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${l}"]`);
+  const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.includes(text));
+  const trims = () => rpc.call.mock.calls.filter((c) => c[1] === "trim").map((c) => (c as unknown[])[2]);
+
+  it("saves with sound until it is turned off", async () => {
+    await act(async () => button("Guardar tramo")!.click());
+    expect(trims()).toEqual([{ path: VIDEO, start: 0, end: 75, mute: false }]);
+  });
+
+  it("silences the preview and saves without sound, and can be undone", async () => {
+    await act(async () => byLabel("Quitar el sonido")!.click());
+    expect(host.querySelector("video")!.muted).toBe(true);
+    await act(async () => button("Guardar sin sonido")!.click());
+    expect(trims()).toEqual([{ path: VIDEO, start: 0, end: 75, mute: true }]);
+    await act(async () => byLabel("Volver a poner el sonido")!.click());
+    expect(host.querySelector("video")!.muted).toBe(false);
+    expect(button("Guardar tramo")).toBeTruthy();
+  });
+
+  it("is not offered for a video that has no sound", async () => {
+    opts.probe = () => Promise.resolve({ durationMs: 75_000, width: 1280, height: 720, hasAudio: false });
+    await reopen();
+    expect(byLabel("Quitar el sonido")).toBeNull();
   });
 });
