@@ -12,7 +12,7 @@
 //!   (0..1), `dictation:recorder-tab` ("record" | "file" | "pending") → recorder
 //!
 //! Module-internal RPC methods (src/dictation/api.ts): `hold`, `release`,
-//! `retryLast`, `recorderStatus`, `recorderTab`.
+//! `retryLast`, `recorderStatus`, `recorderTab`, `islandPace`.
 
 mod autostop;
 mod capture;
@@ -307,6 +307,18 @@ pub async fn rpc(app: &AppHandle, _window: &WebviewWindow, method: &str, a: Valu
             ok(true)
         }
         "retryLast" => ok(session::retry_folder(&app)),
+        "islandPace" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Pace {
+                frames: u32,
+                late: u32,
+                worst_ms: u32,
+            }
+            let p = args::<Pace>(a)?;
+            log::info!("latency: dictation island {} frames, {} late, longest wait {}ms", p.frames, p.late, p.worst_ms);
+            ok(true)
+        }
         "openRecorder" => {
             open_recorder(&app);
             ok(true)
