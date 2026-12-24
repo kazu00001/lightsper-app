@@ -39,7 +39,10 @@ beforeEach(() => {
   host.id = "root";
   document.body.appendChild(host);
 });
-afterEach(() => {
+afterEach(async () => {
+  // Every mount reports ready in the end. Wait for it here, or a test that
+  // finishes sooner leaves its report to be counted by the next one.
+  await vi.waitFor(() => expect(api.app.windowReady).toHaveBeenCalled());
   host.remove();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(document, "fonts");
@@ -57,8 +60,7 @@ describe("mount", () => {
     await wait(40);
     expect(api.app.windowReady).not.toHaveBeenCalled();
     fontsDone();
-    await wait(10);
-    expect(api.app.windowReady).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(api.app.windowReady).toHaveBeenCalledTimes(1));
   });
 
   it("never holds a window hidden for slow fonts", async () => {
@@ -78,8 +80,7 @@ describe("mount", () => {
     expect(host.textContent).toBe("hola");
     expect(api.app.windowReady).not.toHaveBeenCalled();
     decodedDone();
-    await wait(10);
-    expect(api.app.windowReady).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(api.app.windowReady).toHaveBeenCalledTimes(1));
   });
 
   it("never holds a window hidden for a slow image decode", async () => {
