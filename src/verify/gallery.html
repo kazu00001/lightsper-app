@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="data:," />
+    <title>Lightsper preview</title>
+    <style>
+      body { margin: 0; padding: 20px; background: #202224; color: #e8e8e8; font: 14px/1.5 system-ui, sans-serif; }
+      main { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+      figure { margin: 0; }
+      figcaption { margin-bottom: 6px; }
+      figcaption a { color: inherit; }
+      iframe { display: block; border: 1px solid #44484c; background: #5b6670; }
+      .bad { color: #ff8a80; }
+    </style>
+  </head>
+  <body>
+    <p id="summary" role="status">Loading…</p>
+    <main id="scenes"></main>
+    <script type="module" src="./gallery.ts"></script>
+  </body>
+</html>
