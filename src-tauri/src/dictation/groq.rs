@@ -426,9 +426,23 @@ pub fn map_transport(e: &reqwest::Error) -> AppError {
     }
 }
 
-/// Errors worth one quick automatic retry.
-pub fn retryable(e: &AppError) -> bool {
-    matches!(e.code.as_str(), "offline" | "timeout" | "groq_unavailable")
+/// The longest a request waits by itself when Groq asks for a pause: longer
+/// than that, the user decides.
+const RETRY_AFTER_MAX: Duration = Duration::from_secs(8);
+
+/// How long to wait before the one automatic retry; `None` = none is worth
+/// it. `asked`: the pause Groq asked for (its `Retry-After`).
+fn retry_after(e: &AppError, asked: Option<Duration>) -> Option<Duration> {
+    match e.code.as_str() {
+        "offline" | "timeout" | "groq_unavailable" => Some(Duration::from_millis(400)),
+        "groq_rate_limit" => asked.filter(|d| *d <= RETRY_AFTER_MAX),
+        _ => None,
+    }
+}
+
+/// `Retry-After` in seconds ("2", "0.8"); a date is not worth parsing.
+fn parse_retry_after(value: &str) -> Option<Duration> {
+    value.trim().parse::<f32>().ok().filter(|s| s.is_finite() && *s >= 0.0).map(Duration::from_secs_f32)
 }
 
 pub fn parse_text(body: &str) -> AppResult<String> {
@@ -476,15 +490,7 @@ pub async fn transcribe_timed(samples16k: &[f32], model: &str, language: &str, p
     let secs = samples16k.len() as f32 / super::dsp::RATE as f32;
     let audio = encode_upload_async(samples16k).await;
     let fields = form_fields_timed(model, language, prompt);
-    let body = match send_body(&key, audio.clone(), fields.clone(), timeout_for(secs)).await {
-        Err(e) if retryable(&e) => {
-            log::warn!("groq: {} — retrying once", e.code);
-            tokio::time::sleep(Duration::from_millis(400)).await;
-            send_body(&key, audio, fields, timeout_for(secs)).await
-        }
-        r => r,
-    }?;
-    parse_segments(&body)
+    parse_segments(&send_retrying(&key, audio, fields, timeout_for(secs)).await?)
 }
 
 /// Request timeout: short for dictation clips (a stalled network must not keep
@@ -493,13 +499,23 @@ pub fn timeout_for(audio_secs: f32) -> Duration {
     Duration::from_secs_f32(6.0 + audio_secs / 3.0)
 }
 
-async fn send_once(key: &str, audio: Upload, fields: Vec<(&'static str, String)>, timeout: Duration) -> AppResult<String> {
-    parse_text(&send_body(key, audio, fields, timeout).await?)
+/// POST with one automatic retry when it can help; the raw 200 body.
+async fn send_retrying(key: &str, audio: Upload, fields: Vec<(&'static str, String)>, timeout: Duration) -> AppResult<String> {
+    let (e, asked) = match send_body(key, audio.clone(), fields.clone(), timeout).await {
+        Ok(body) => return Ok(body),
+        Err(failed) => failed,
+    };
+    let Some(wait) = retry_after(&e, asked) else { return Err(e) };
+    log::warn!("groq: {} — retrying once in {} ms", e.code, wait.as_millis());
+    tokio::time::sleep(wait).await;
+    send_body(key, audio, fields, timeout).await.map_err(|(e, _)| e)
 }
 
-/// POST one request; the raw 200 body.
-async fn send_body(key: &str, audio: Upload, fields: Vec<(&'static str, String)>, timeout: Duration) -> AppResult<String> {
-    let form = build_form(audio, fields)?;
+/// POST one request; the raw 200 body, or the error and the pause Groq asked
+/// for with it.
+async fn send_body(key: &str, audio: Upload, fields: Vec<(&'static str, String)>, timeout: Duration) -> Result<String, (AppError, Option<Duration>)> {
+    let transport = |e: reqwest::Error| (map_transport(&e), None);
+    let form = build_form(audio, fields).map_err(|e| (e, None))?;
     let resp = crate::net::client()
         .post(ENDPOINT)
         .bearer_auth(key)
@@ -507,11 +523,12 @@ async fn send_body(key: &str, audio: Upload, fields: Vec<(&'static str, String)>
         .timeout(timeout)
         .send()
         .await
-        .map_err(|e| map_transport(&e))?;
+        .map_err(transport)?;
     let status = resp.status().as_u16();
-    let body = resp.text().await.map_err(|e| map_transport(&e))?;
+    let asked = resp.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(parse_retry_after);
+    let body = resp.text().await.map_err(transport)?;
     if status != 200 {
-        return Err(map_status(status, &body));
+        return Err((map_status(status, &body), asked));
     }
     Ok(body)
 }
@@ -537,14 +554,7 @@ pub async fn transcribe(samples16k: &[f32], source: Option<(&[f32], &[bool])>, m
         log::warn!("groq: slow encode {encoded_ms} ms (ffmpeg started cold?)");
     }
     let fields = form_fields(model, language, prompt);
-    let res = match send_once(&key, audio.clone(), fields.clone(), timeout_for(secs)).await {
-        Err(e) if retryable(&e) => {
-            log::warn!("groq: {} — retrying once", e.code);
-            tokio::time::sleep(Duration::from_millis(400)).await;
-            send_once(&key, audio, fields, timeout_for(secs)).await
-        }
-        r => r,
-    };
+    let res = send_retrying(&key, audio, fields, timeout_for(secs)).await.and_then(|body| parse_text(&body));
     log::info!(
         "groq: {:.1}s audio ({kind}, {kb} KB, {} in {encoded_ms} ms) -> {} in {} ms",
         secs,
@@ -675,8 +685,20 @@ mod tests {
         assert_eq!(map_status(503, "").code, "groq_unavailable");
         assert_eq!(map_status(418, "x").code, "groq_error");
         assert!(map_status(500, "boom").detail.unwrap().contains("boom"));
-        assert!(retryable(&map_status(502, "")));
-        assert!(!retryable(&map_status(401, "")));
+        assert!(retry_after(&map_status(502, ""), None).is_some());
+        assert_eq!(retry_after(&map_status(401, ""), None), None);
+    }
+
+    // The free plan limits requests per minute and says when to come back,
+    // often in a second or two: that beat an error and a manual retry.
+    #[test]
+    fn a_short_pause_asked_by_groq_is_waited_and_a_long_one_is_not() {
+        let limited = map_status(429, "");
+        assert_eq!(retry_after(&limited, parse_retry_after("2")), Some(Duration::from_secs(2)));
+        assert_eq!(retry_after(&limited, parse_retry_after("55")), None);
+        assert_eq!(retry_after(&limited, None), None, "no pause given: the user decides");
+        assert_eq!(parse_retry_after("Wed, 21 Oct 2026 07:28:00 GMT"), None);
+        assert_eq!(parse_retry_after("-1"), None);
     }
 
     #[test]
@@ -717,7 +739,7 @@ mod tests {
             ] {
                 let kb = up.bytes.len() / 1024;
                 let t0 = std::time::Instant::now();
-                let text = rt.block_on(send_once(&key, up, fields.clone(), Duration::from_secs(30))).unwrap();
+                let text = rt.block_on(send_retrying(&key, up, fields.clone(), Duration::from_secs(30))).and_then(|b| parse_text(&b)).unwrap();
                 println!("round {round} {label} {kb} KB: {} ms | {text}", t0.elapsed().as_millis());
             }
         }
