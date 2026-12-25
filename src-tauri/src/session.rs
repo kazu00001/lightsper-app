@@ -54,6 +54,12 @@ mod tests {
         d
     }
 
+    /// Three lines of the toast hold about 135 characters (toast.css).
+    #[test]
+    fn the_crash_notice_fits_the_toast() {
+        assert!(NOTICE.chars().count() <= 135, "{}", NOTICE.chars().count());
+    }
+
     #[test]
     fn first_ever_start_does_not_notify_and_opens_the_session() {
         let d = scratch("first");

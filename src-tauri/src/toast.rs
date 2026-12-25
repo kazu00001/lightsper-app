@@ -4,7 +4,6 @@
 //! the monitor under the cursor. Excluded from captures and recordings.
 
 use serde::Serialize;
-use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::platform::{self, Rect};
@@ -12,13 +11,18 @@ use crate::winmgr::{self, WinOpts};
 
 pub const LABEL: &str = "toast";
 const W: f64 = 420.0;
-/// Tall enough for a two-line toast with its shadow (see the tests).
-const H: f64 = 84.0;
+/// Tall enough for a three-line toast with its shadow (see the tests).
+const H: f64 = 100.0;
 /// Gap between the bottom of the work area and the window.
-const BOTTOM: f64 = 22.0;
-static GEN: AtomicU64 = AtomicU64::new(0);
+const BOTTOM: f64 = 14.0;
 
-#[derive(Debug, Clone, Copy, Serialize, Default)]
+/// How long a notice stays: enough to be read, errors never too briefly.
+fn duration_ms(text: &str, kind: Kind) -> u64 {
+    let least = if matches!(kind, Kind::Error) { 3200 } else { 1600 };
+    (text.chars().count() as u64 * 60).clamp(least, 6000)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum Kind {
     #[default]
@@ -60,6 +64,74 @@ impl Pending {
     }
 }
 
+/// Who owns the window. An error on screen is not cut short: a later notice
+/// waits for it in one place (the latest error if any, else the latest notice).
+/// Success and info otherwise replace each other at once.
+#[derive(Default)]
+struct Screen {
+    /// The toast or countdown that owns the window.
+    id: u64,
+    /// The text of the error it shows.
+    error: Option<String>,
+    waiting: Option<(String, Kind)>,
+}
+
+/// What the end of a toast or countdown leads to.
+#[derive(Debug, PartialEq, Eq)]
+enum Finished {
+    /// Something else owns the window by now.
+    Stale,
+    Hide,
+    Next(String, Kind),
+}
+
+impl Screen {
+    /// The id to show this notice with, or `None` when it has to wait.
+    fn request(&mut self, text: &str, kind: Kind) -> Option<u64> {
+        if self.error.is_some() {
+            self.hold(text.to_string(), kind);
+            return None;
+        }
+        self.id += 1;
+        self.error = (kind == Kind::Error).then(|| text.to_string());
+        Some(self.id)
+    }
+
+    fn hold(&mut self, text: String, kind: Kind) {
+        if kind == Kind::Error || !matches!(self.waiting, Some((_, Kind::Error))) {
+            self.waiting = Some((text, kind));
+        }
+    }
+
+    /// The id of a countdown step (see `countdown_id`). A countdown never
+    /// waits; an error it covers is shown again once it ends.
+    fn count(&mut self, prev: Option<u64>) -> u64 {
+        if let Some(id) = countdown_id(prev, self.id) {
+            return id;
+        }
+        if let Some(text) = self.error.take() {
+            self.hold(text, Kind::Error);
+        }
+        self.id += 1;
+        self.id
+    }
+
+    fn finish(&mut self, id: u64) -> Finished {
+        if id != self.id {
+            return Finished::Stale;
+        }
+        self.error = None;
+        match self.waiting.take() {
+            Some((text, kind)) => Finished::Next(text, kind),
+            None => Finished::Hide,
+        }
+    }
+}
+
+/// Never held across a window call: those can wait for the main thread, which
+/// shows toasts too.
+static SCREEN: parking_lot::Mutex<Screen> = parking_lot::Mutex::new(Screen { id: 0, error: None, waiting: None });
+
 static PENDING: parking_lot::Mutex<Pending> = parking_lot::Mutex::new(Pending(Vec::new()));
 
 /// The toast page is listening: show what was asked for before that.
@@ -86,8 +158,8 @@ pub fn prewarm(app: &AppHandle) {
 
 /// Show a toast. Safe from any thread.
 pub fn show(app: &AppHandle, text: &str, kind: Kind) {
-    // Closed while hidden (built on use): built again, and the toast
-    // waits in the queue until its page is ready.
+    // Gone only if it was destroyed: built again, and the toast waits in the
+    // queue until its page is ready.
     if app.get_webview_window(LABEL).is_none() {
         prewarm(app);
     }
@@ -100,8 +172,8 @@ pub fn show(app: &AppHandle, text: &str, kind: Kind) {
         }
     }
     let Some(w) = app.get_webview_window(LABEL) else { return };
-    let id = GEN.fetch_add(1, Ordering::SeqCst) + 1;
-    let duration_ms = if matches!(kind, Kind::Error) { 3200 } else { 1600 };
+    let Some(id) = SCREEN.lock().request(text, kind) else { return };
+    let duration_ms = duration_ms(text, kind);
     place(&w);
     let _ = w.emit_to(LABEL, "toast:show", Payload { id, text, kind, duration_ms });
     platform::show_no_activate(&w);
@@ -109,16 +181,26 @@ pub fn show(app: &AppHandle, text: &str, kind: Kind) {
     tauri::async_runtime::spawn(async move {
         // Leave room for the page's exit fade (130 ms, toast.css) before hiding.
         tokio::time::sleep(std::time::Duration::from_millis(duration_ms + 260)).await;
-        if GEN.load(Ordering::SeqCst) == id {
-            if let Some(w) = app.get_webview_window(LABEL) {
-                crate::platform::hide_window(&w);
-            }
-        }
+        finish(&app, id);
     });
 }
 
-/// Build the toast page if it was let go (it is closed while
-/// hidden) and wait, up to `max`, until it listens. From a worker thread.
+/// The toast or countdown `id` is over: show what waited for it, else hide.
+fn finish(app: &AppHandle, id: u64) {
+    let next = SCREEN.lock().finish(id);
+    match next {
+        Finished::Stale => {}
+        Finished::Next(text, kind) => show(app, &text, kind),
+        Finished::Hide => {
+            if let Some(w) = app.get_webview_window(LABEL) {
+                platform::hide_window(&w);
+            }
+        }
+    }
+}
+
+/// Build the toast page if it is gone and wait, up to `max`, until it listens
+/// (it may be loading or reloading). From a worker thread.
 pub fn ensure_ready(app: &AppHandle, max: std::time::Duration) -> bool {
     if app.get_webview_window(LABEL).is_none() {
         prewarm(app);
@@ -166,13 +248,10 @@ pub fn countdown(app: &AppHandle, prev: Option<u64>, text: &str) -> Option<u64> 
         return None;
     }
     let w = app.get_webview_window(LABEL)?;
-    let id = match countdown_id(prev, GEN.load(Ordering::SeqCst)) {
-        Some(id) => id,
-        None => {
-            place(&w);
-            GEN.fetch_add(1, Ordering::SeqCst) + 1
-        }
-    };
+    let id = SCREEN.lock().count(prev);
+    if prev != Some(id) {
+        place(&w);
+    }
     let _ = w.emit_to(LABEL, "toast:show", Payload { id, text, kind: Kind::Info, duration_ms: COUNTDOWN_HOLD_MS });
     platform::show_no_activate(&w);
     Some(id)
@@ -180,14 +259,14 @@ pub fn countdown(app: &AppHandle, prev: Option<u64>, text: &str) -> Option<u64> 
 
 /// End a countdown at once, unless another toast took the window since.
 pub fn clear(app: &AppHandle, id: u64) {
-    if GEN.load(Ordering::SeqCst) != id {
+    if SCREEN.lock().id != id {
         return;
     }
     if let Some(w) = app.get_webview_window(LABEL) {
         // `durationMs: 0` tells the page to drop the pill right away.
         let _ = w.emit_to(LABEL, "toast:show", Payload { id, text: "", kind: Kind::Info, duration_ms: 0 });
-        crate::platform::hide_window(&w);
     }
+    finish(app, id);
 }
 
 pub fn success(app: &AppHandle, text: &str) {
@@ -201,6 +280,99 @@ pub fn error(app: &AppHandle, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_toast_stays_long_enough_to_be_read() {
+        assert_eq!(duration_ms("Copiado", Kind::Success), 1600);
+        assert_eq!(duration_ms("Copiado", Kind::Error), 3200);
+        assert_eq!(duration_ms(&"a".repeat(50), Kind::Info), 3000);
+        // Characters, not bytes.
+        assert_eq!(duration_ms(&"á".repeat(60), Kind::Success), 3600);
+        assert_eq!(duration_ms(&"a".repeat(300), Kind::Info), 6000);
+        assert_eq!(duration_ms(&"a".repeat(300), Kind::Error), 6000);
+    }
+
+    fn next(text: &str, kind: Kind) -> Finished {
+        Finished::Next(text.to_string(), kind)
+    }
+
+    #[test]
+    fn notices_replace_each_other_at_once_when_no_error_is_on_screen() {
+        let mut s = Screen::default();
+        let a = s.request("Copiado", Kind::Success).unwrap();
+        let b = s.request("Elemento fijado", Kind::Info).unwrap();
+        assert_eq!(s.finish(a), Finished::Stale);
+        assert_eq!(s.finish(b), Finished::Hide);
+    }
+
+    #[test]
+    fn an_info_waits_for_the_error_on_screen() {
+        let mut s = Screen::default();
+        let e = s.request("No se pudo guardar.", Kind::Error).unwrap();
+        assert_eq!(s.request("Listo", Kind::Info), None);
+        assert_eq!(s.finish(e), next("Listo", Kind::Info));
+        // The error is over: the next notice goes straight up.
+        assert!(s.request("Copiado", Kind::Success).is_some());
+    }
+
+    #[test]
+    fn an_error_waits_for_the_error_on_screen_and_beats_a_waiting_info() {
+        let mut s = Screen::default();
+        let e = s.request("uno", Kind::Error).unwrap();
+        assert_eq!(s.request("info", Kind::Info), None);
+        assert_eq!(s.request("dos", Kind::Error), None);
+        assert_eq!(s.request("otra info", Kind::Info), None);
+        assert_eq!(s.finish(e), next("dos", Kind::Error));
+    }
+
+    #[test]
+    fn only_the_latest_of_the_waiting_notices_is_kept() {
+        let mut s = Screen::default();
+        let e = s.request("uno", Kind::Error).unwrap();
+        s.request("primero", Kind::Info);
+        s.request("segundo", Kind::Success);
+        assert_eq!(s.finish(e), next("segundo", Kind::Success));
+    }
+
+    #[test]
+    fn an_error_after_an_info_replaces_it_at_once() {
+        let mut s = Screen::default();
+        let i = s.request("Listo", Kind::Info).unwrap();
+        let e = s.request("No se pudo guardar.", Kind::Error).unwrap();
+        assert_eq!(s.finish(i), Finished::Stale);
+        assert_eq!(s.finish(e), Finished::Hide);
+    }
+
+    #[test]
+    fn a_countdown_takes_over_an_error_and_shows_it_again_after() {
+        let mut s = Screen::default();
+        let e = s.request("No se pudo guardar.", Kind::Error).unwrap();
+        let c = s.count(None);
+        assert_ne!(c, e);
+        assert_eq!(s.count(Some(c)), c, "one pill for the whole countdown");
+        assert_eq!(s.finish(e), Finished::Stale);
+        assert_eq!(s.finish(c), next("No se pudo guardar.", Kind::Error));
+    }
+
+    #[test]
+    fn an_error_during_a_countdown_is_not_lost_to_the_next_step() {
+        let mut s = Screen::default();
+        let c = s.count(None);
+        s.request("No se pudo guardar.", Kind::Error).unwrap();
+        let c2 = s.count(Some(c));
+        assert_ne!(c2, c);
+        assert_eq!(s.finish(c2), next("No se pudo guardar.", Kind::Error));
+    }
+
+    #[test]
+    fn a_countdown_never_waits_and_nothing_stays_waiting_for_it() {
+        let mut s = Screen::default();
+        let c = s.count(None);
+        // Success feedback is not held back by a countdown.
+        let ok = s.request("Copiado", Kind::Success).unwrap();
+        assert_eq!(s.finish(c), Finished::Stale);
+        assert_eq!(s.finish(ok), Finished::Hide);
+    }
 
     #[test]
     fn pending_toasts_are_kept_until_the_page_is_ready() {
@@ -220,10 +392,10 @@ mod tests {
         assert_eq!(q.take_to_show().unwrap().0, "1 atajo no se activó");
     }
 
-    /// toast.css: a one-line pill is 44 px; two lines of 14.5 px at 1.3 line
+    /// toast.css: a one-line pill is 44 px; three lines of 14.5 px at 1.3 line
     /// height plus 6 px padding and 1 px borders on each side.
     const ONE_LINE: f64 = 44.0;
-    const TWO_LINES: f64 = 2.0 * 14.5 * 1.3 + 2.0 * 6.0 + 2.0;
+    const THREE_LINES: f64 = 3.0 * 14.5 * 1.3 + 2.0 * 6.0 + 2.0;
     /// The pill's `0 4px 10px` shadow reaches 14 px below it.
     const SHADOW: f64 = 14.0;
 
@@ -235,8 +407,8 @@ mod tests {
     }
 
     #[test]
-    fn a_two_line_toast_keeps_its_shadow_inside_the_window() {
-        assert!((H - TWO_LINES) / 2.0 >= SHADOW, "window {H} too short for {TWO_LINES}");
+    fn a_three_line_toast_keeps_its_shadow_inside_the_window() {
+        assert!((H - THREE_LINES) / 2.0 >= SHADOW, "window {H} too short for {THREE_LINES}");
     }
 
     /// S9: a countdown keeps one pill while it owns the window, and starts a

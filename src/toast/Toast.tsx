@@ -61,9 +61,11 @@ export function Toast() {
   return (
     <div className="toast-stage" aria-live={toast?.kind === "error" ? "assertive" : "polite"}>
       {toast && (
-        <div key={toast.id} className={`toast toast--${toast.kind} ${leaving ? "is-leaving" : ""}`}>
+        // No key: a new notice keeps the pill on screen (the entrance never
+        // restarts), and one that is leaving turns back from where it is.
+        <div className={`toast toast--${toast.kind} ${leaving ? "is-leaving" : ""}`}>
           {toast.kind === "error" && <CircleAlert className="toast__mark" size={17} strokeWidth={2} aria-hidden="true" />}
-          <span className="toast__text">{toast.text}</span>
+          <span key={toast.id} className="toast__text">{toast.text}</span>
         </div>
       )}
     </div>

@@ -101,11 +101,70 @@ pub fn turned_on(send: (bool, bool), edit: (bool, bool), sound: (bool, bool)) ->
     [(send, Action::DictateSend), (edit, Action::VoiceEdit), (sound, Action::SoundEffect)].into_iter().filter(|((before, now), _)| !before && *now).map(|(_, action)| action).collect()
 }
 
-/// shortcut id → action, for the currently registered set.
-static REGISTERED: Mutex<Option<HashMap<u32, Action>>> = Mutex::new(None);
+/// The shortcuts we hold in Windows, by id, each with the action a press runs.
+/// Kept so each can be released on its own: the plugin's `unregister_all`
+/// keeps its lock while it waits for the main thread, and a `WM_HOTKEY`
+/// dispatched there takes the same lock, which freezes the whole app.
+#[derive(Default)]
+struct Registry(HashMap<u32, (Shortcut, Option<Action>)>);
+
+impl Registry {
+    fn action(&self, id: u32) -> Option<Action> {
+        self.0.get(&id).and_then(|(_, a)| *a)
+    }
+
+    /// The actions whose hotkey answers.
+    fn actions(&self) -> Vec<Action> {
+        self.0.values().filter_map(|(_, a)| *a).collect()
+    }
+
+    fn add(&mut self, sc: Shortcut, action: Action) {
+        self.0.insert(sc.id(), (sc, Some(action)));
+    }
+
+    /// Stop answering every press and give back what has to be released.
+    fn retire(&mut self) -> Vec<Shortcut> {
+        self.0
+            .values_mut()
+            .map(|(sc, a)| {
+                *a = None;
+                *sc
+            })
+            .collect()
+    }
+
+    /// Windows let go of it. One that could not be released stays, so it is
+    /// tried again instead of being held for good.
+    fn released(&mut self, id: u32) {
+        self.0.remove(&id);
+    }
+
+    /// Kept but answering nothing (its release failed): ours to release later.
+    fn keep(&mut self, sc: Shortcut) {
+        self.0.entry(sc.id()).or_insert((sc, None));
+    }
+
+    /// Give a left-over shortcut to `action` without registering it again,
+    /// which Windows would refuse. False when it is not a left-over.
+    fn reclaim(&mut self, sc: Shortcut, action: Action) -> bool {
+        match self.0.get_mut(&sc.id()) {
+            Some((_, a @ None)) => {
+                *a = Some(action);
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Taken on the main thread by the hotkey handler: never held across a call
+/// into the shortcut plugin (those wait for the main thread).
+static REGISTERED: Mutex<Option<Registry>> = Mutex::new(None);
 static SUSPENDED: Mutex<bool> = Mutex::new(false);
 /// Serializes (re)registration: the settings watcher, the RPC and startup can
 /// all ask for it, and two runs interleaving would unregister each other's work.
+/// Held while the plugin waits for the main thread, so after start-up the main
+/// thread (the hotkey handler included) must never take it.
 static REGISTER_LOCK: Mutex<()> = Mutex::new(());
 /// Hotkeys that failed in the last registration, for the `status` RPC.
 static FAILED: Mutex<Vec<FailedHotkey>> = Mutex::new(Vec::new());
@@ -359,15 +418,13 @@ fn retry_failed(app: &AppHandle) -> Vec<Action> {
     let s = settings::get(app);
     let wanted = to_register(&Action::active(&s), &s.hotkeys, is_paused());
     let failed = FAILED.lock().clone();
-    let registered: Vec<Action> = REGISTERED.lock().as_ref().map(|m| m.values().copied().collect()).unwrap_or_default();
-    let gs = app.global_shortcut();
+    let registered = registry(|r| r.actions());
     let mut recovered = Vec::new();
     for (action, accel) in retry_candidates(&failed, &wanted, &registered) {
         let Ok(sc) = parse(&accel) else { continue };
-        if gs.register(sc).is_err() {
+        if register_one(app, sc, action).is_err() {
             continue;
         }
-        REGISTERED.lock().get_or_insert_with(HashMap::new).insert(sc.id(), action);
         FAILED.lock().retain(|f| f.action != action);
         log::info!("hotkey {action:?} {accel}: registered on a retry");
         recovered.push(action);
@@ -474,8 +531,34 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
+fn registry<T>(f: impl FnOnce(&mut Registry) -> T) -> T {
+    f(REGISTERED.lock().get_or_insert_with(Default::default))
+}
+
 fn registered_action(shortcut: &Shortcut) -> Option<Action> {
-    REGISTERED.lock().as_ref().and_then(|m| m.get(&shortcut.id()).copied())
+    registry(|r| r.action(shortcut.id()))
+}
+
+/// Register `sc` for `action`. Callers hold `REGISTER_LOCK`.
+fn register_one(app: &AppHandle, sc: Shortcut, action: Action) -> Result<(), tauri_plugin_global_shortcut::Error> {
+    if registry(|r| r.reclaim(sc, action)) {
+        return Ok(());
+    }
+    app.global_shortcut().register(sc)?;
+    registry(|r| r.add(sc, action));
+    Ok(())
+}
+
+/// Release every hotkey, one by one (see `Registry`). Callers hold
+/// `REGISTER_LOCK`.
+fn release_all(app: &AppHandle) {
+    let gs = app.global_shortcut();
+    for sc in registry(Registry::retire) {
+        match gs.unregister(sc) {
+            Ok(()) => registry(|r| r.released(sc.id())),
+            Err(e) => log::warn!("hotkey {}: not released: {e}", canonical(&sc)),
+        }
+    }
 }
 
 /// Whether a hotkey goes through "Mantener apretado para hablar" (its press
@@ -572,13 +655,10 @@ pub fn register_all(app: &AppHandle) -> Vec<(Action, Invalid)> {
 }
 
 fn register_all_locked(app: &AppHandle) -> Vec<(Action, Invalid)> {
-    let gs = app.global_shortcut();
-    let _ = gs.unregister_all();
+    release_all(app);
     held(Held::forget);
-    let mut map = HashMap::new();
     let mut errors = Vec::new();
     if *SUSPENDED.lock() {
-        *REGISTERED.lock() = Some(map);
         apply_lone(app, Vec::new());
         return errors;
     }
@@ -588,22 +668,34 @@ fn register_all_locked(app: &AppHandle) -> Vec<(Action, Invalid)> {
     let (regular, lone) = split_lone(to_register(&Action::active(&s), hk, paused));
     for (action, accel) in regular {
         match parse(&accel) {
-            Ok(sc) => match gs.register(sc) {
-                Ok(()) => {
-                    map.insert(sc.id(), action);
-                }
-                Err(e) => {
+            Ok(sc) => {
+                if let Err(e) = register_one(app, sc, action) {
                     log::warn!("hotkey {action:?} {accel}: {e}");
                     errors.push((action, invalid("in_use", "Otra app ya usa ese atajo.")));
                 }
-            },
+            }
             Err(e) => errors.push((action, e)),
         }
     }
-    *REGISTERED.lock() = Some(map);
     apply_print_screen(app, print_screen_wanted(hk, paused));
     apply_lone(app, lone);
     errors
+}
+
+/// The window that may have been editing a hotkey died or reloaded without its
+/// page running `resume`: bring the hotkeys back. Safe on the main thread,
+/// which must not wait for `REGISTER_LOCK`.
+pub fn editor_gone(app: &AppHandle, label: &str) {
+    if take_suspension(&mut SUSPENDED.lock(), label) {
+        let app = app.clone();
+        std::thread::spawn(move || register_all(&app));
+    }
+}
+
+/// Only Settings and the guide have hotkey fields. True (once) when the
+/// hotkeys were suspended and `label` is one of them.
+fn take_suspension(suspended: &mut bool, label: &str) -> bool {
+    matches!(label, "settings" | "onboarding") && std::mem::take(suspended)
 }
 
 /// Lone modifiers (Ctrl, Alt or Shift alone) cannot be registered with
@@ -781,13 +873,17 @@ fn holds_to_talk() -> bool {
 /// Try registering a shortcut that is not ours to see whether another app
 /// holds it. Leaves registrations as they were.
 fn in_use_by_other_app(app: &AppHandle, sc: Shortcut) -> bool {
+    // A registration running meanwhile would find the probe's copy taken.
+    let _serial = REGISTER_LOCK.lock();
     let gs = app.global_shortcut();
     if gs.is_registered(sc) {
         return false; // ours
     }
     match gs.register(sc) {
         Ok(()) => {
-            let _ = gs.unregister(sc);
+            if gs.unregister(sc).is_err() {
+                registry(|r| r.keep(sc));
+            }
             false
         }
         Err(_) => true,
@@ -894,8 +990,8 @@ pub async fn rpc(app: &AppHandle, method: &str, a: Value) -> AppResult<Value> {
             ok(crate::tray::set_hotkeys_paused(app, a.paused)?)
         }
         "status" => {
-            let errors = REGISTERED.lock().as_ref().map(|m| m.len()).unwrap_or(0);
-            ok(serde_json::json!({ "suspended": *SUSPENDED.lock(), "paused": is_paused(), "registered": errors, "failed": *FAILED.lock() }))
+            let registered = registry(|r| r.actions().len());
+            ok(serde_json::json!({ "suspended": *SUSPENDED.lock(), "paused": is_paused(), "registered": registered, "failed": *FAILED.lock() }))
         }
         _ => Err(AppError::unknown_method("hotkeys", method)),
     }
@@ -904,6 +1000,79 @@ pub async fn rpc(app: &AppHandle, method: &str, a: Value) -> AppResult<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sc(accel: &str) -> Shortcut {
+        parse(accel).unwrap()
+    }
+
+    #[test]
+    fn the_registry_gives_back_each_shortcut_to_release_one_by_one() {
+        let mut r = Registry::default();
+        r.add(sc("Alt+KeyZ"), Action::Dictation);
+        r.add(sc("Alt+KeyX"), Action::Capture);
+        assert_eq!(r.action(sc("Alt+KeyZ").id()), Some(Action::Dictation));
+        assert_eq!(r.actions().len(), 2);
+        let old = r.retire();
+        assert_eq!(old.len(), 2);
+        // Retired: a press that arrives while they are released does nothing.
+        assert_eq!(r.action(sc("Alt+KeyZ").id()), None);
+        assert!(r.actions().is_empty());
+        for s in old {
+            r.released(s.id());
+        }
+        assert!(r.retire().is_empty());
+    }
+
+    #[test]
+    fn a_shortcut_that_could_not_be_released_is_not_forgotten() {
+        let mut r = Registry::default();
+        r.add(sc("Alt+KeyZ"), Action::Dictation);
+        r.retire();
+        // No `released`: Windows still holds it for us.
+        assert_eq!(r.retire(), [sc("Alt+KeyZ")], "tried again next time");
+        assert!(r.reclaim(sc("Alt+KeyZ"), Action::Capture), "already ours: not registered twice");
+        assert_eq!(r.action(sc("Alt+KeyZ").id()), Some(Action::Capture));
+    }
+
+    #[test]
+    fn only_a_left_over_shortcut_can_be_reclaimed() {
+        let mut r = Registry::default();
+        assert!(!r.reclaim(sc("Alt+KeyZ"), Action::Capture), "not ours");
+        r.add(sc("Alt+KeyZ"), Action::Dictation);
+        // Two actions over one combination: the second is refused as before.
+        assert!(!r.reclaim(sc("Alt+KeyZ"), Action::Capture));
+        assert_eq!(r.action(sc("Alt+KeyZ").id()), Some(Action::Dictation));
+    }
+
+    #[test]
+    fn only_a_window_with_hotkey_fields_ends_their_suspension() {
+        let mut suspended = true;
+        assert!(!take_suspension(&mut suspended, "tray"));
+        assert!(suspended);
+        assert!(take_suspension(&mut suspended, "settings"));
+        assert!(!suspended);
+        assert!(!take_suspension(&mut suspended, "settings"), "nothing to resume");
+        suspended = true;
+        assert!(take_suspension(&mut suspended, "onboarding"));
+    }
+
+    /// Three lines of the toast hold about 135 characters (toast.css).
+    #[test]
+    fn every_hotkey_notice_fits_the_toast() {
+        let taken = || invalid("in_use", "x");
+        for a in [Action::Replay, Action::SoundEffect, Action::Record, Action::VoiceEdit] {
+            let mut hk = Hotkeys::default();
+            let mut texts = vec![startup_notice(&[(a, taken())]).unwrap(), startup_notice(&[(a, invalid("invalid", "x"))]).unwrap(), optional_notice(a, &[(a, taken())], &hk).unwrap()];
+            hk.replay = "F9".into();
+            hk.record = "F9".into();
+            hk.voice_edit = "F9".into();
+            hk.sound_effect = "F9".into();
+            texts.push(optional_notice(a, &[(a, taken())], &hk).unwrap());
+            for t in texts {
+                assert!(t.chars().count() <= 135, "{} {t}", t.chars().count());
+            }
+        }
+    }
 
     #[test]
     fn a_hotkey_still_held_is_not_pressed_again() {
