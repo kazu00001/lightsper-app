@@ -1,7 +1,7 @@
 // Recorder window: the live timer and its tags, the file tab copy, retries, and
 // tabs that keep their work while another one shows.
 
-import { act } from "react";
+import { act, Profiler } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DictationState } from "../shared/types";
@@ -152,6 +152,132 @@ describe("Recorder live tags", () => {
     expect(heardTags()).toEqual(["En pausa", "Silenciado"]);
     await emitState(state({ phase: "paused", elapsedMs: 5_000, sessionId: "s" }));
     expect(heardTags()).toEqual(["En pausa"]);
+  });
+});
+
+describe("Recorder state cues", () => {
+  const cue = () => host.querySelector('[role="tab"] [role="img"]');
+  const icon = () => host.querySelector(".rec-live__icon svg")!.getAttribute("class")!;
+
+  it("tells recording from paused by shape and name, not only by colour", async () => {
+    status.state = state({ phase: "recording", sessionId: "s" });
+    await render();
+    expect(cue()!.getAttribute("aria-label")).toBe("Grabando");
+    expect(cue()!.getAttribute("data-paused")).toBe("false");
+    expect(icon()).toContain("lucide-mic");
+    await emitState(state({ phase: "paused", sessionId: "s" }));
+    expect(cue()!.getAttribute("aria-label")).toBe("En pausa");
+    expect(cue()!.getAttribute("data-paused")).toBe("true");
+    expect(icon()).toContain("lucide-pause");
+    await emitState(state({ phase: "idle" }));
+    expect(cue()).toBeNull();
+  });
+});
+
+describe("Recorder level meter", () => {
+  const lvl = () => Number(host.querySelector<HTMLElement>(".rec-meter i")!.style.getPropertyValue("--lvl") || 0);
+  const hear = (v: number) => act(async () => rpc.handlers.get("dictation:recorder-level")!(v));
+  const wait = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
+  let commits = 0;
+
+  beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] }));
+  afterEach(() => vi.useRealTimers());
+
+  async function record() {
+    status.state = state({ phase: "recording", sessionId: "s" });
+    const { App } = await import("./App");
+    await act(async () =>
+      root.render(
+        <Profiler id="app" onRender={() => commits++}>
+          <App />
+        </Profiler>,
+      ),
+    );
+  }
+
+  it("rises fast, falls slowly, and draws without rendering the tab", async () => {
+    await record();
+    const rendered = commits;
+    await wait(50);
+    await hear(1);
+    const first = lvl();
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThan(1);
+    // No new reading for a steady voice: the meter still gets there.
+    await wait(1000);
+    expect(lvl()).toBeGreaterThan(0.98);
+    await hear(0);
+    await wait(100);
+    expect(lvl()).toBeGreaterThan(0.5);
+    await wait(5000);
+    expect(lvl()).toBeLessThan(0.01);
+    expect(commits).toBe(rendered);
+  });
+
+  it("eases to rest while muted or paused", async () => {
+    await record();
+    await hear(1);
+    await wait(2000);
+    await emitState(state({ phase: "recording", muted: true, sessionId: "s" }));
+    expect(lvl()).toBeGreaterThan(0.5);
+    await wait(5000);
+    expect(lvl()).toBeLessThan(0.01);
+    await emitState(state({ phase: "recording", sessionId: "s" }));
+    await wait(2000);
+    expect(lvl()).toBeGreaterThan(0.98);
+    await emitState(state({ phase: "paused", sessionId: "s" }));
+    await wait(5000);
+    expect(lvl()).toBeLessThan(0.01);
+  });
+});
+
+describe("Recorder notices", () => {
+  it("announces the transcription and the audio kept without one", async () => {
+    status.state = state({ phase: "transcribing", sessionId: "s" });
+    await render();
+    expect(shown().querySelector('[role="status"]')?.textContent).toBe("Transcribiendo…");
+    await emitState(state({ phase: "recording", sessionId: "s" }));
+    rpc.replies.recorderStop = () => Promise.resolve({ sessionId: "s", text: null, historyId: null });
+    await act(async () => host.querySelector<HTMLButtonElement>(".rec-live__actions .ct-split__main")!.click());
+    await emitState(state({ phase: "idle" }));
+    expect(shown().querySelector('.rec-notice[role="status"]')?.textContent).toBe("Audio guardado en Pendientes, sin transcribir.");
+  });
+
+  it("announces the error of a pending audio", async () => {
+    pending.list = [{ sessionId: "a", createdAt: Date.now(), durationMs: 4_000, error: null }];
+    const offline = await rpcError("offline", "Sin conexión.");
+    rpc.replies.retry = () => Promise.reject(offline);
+    await render();
+    await openTab("Pendientes");
+    await act(async () => buttonIn(shown(), "Transcribir")!.click());
+    expect(shown().querySelector('.rec-item [role="alert"]')?.textContent).toBe("Sin conexión.");
+  });
+});
+
+describe("Recorder pending list that cannot be read", () => {
+  const alert = () => shown().querySelector('.rec-notice--error[role="alert"]');
+
+  it("says so instead of an empty list, and reads it again", async () => {
+    rpc.replies.pendingList = () => Promise.reject(new Error("denied"));
+    await render();
+    await openTab("Pendientes");
+    expect(alert()!.textContent).toBe("No se pudieron leer los audios pendientes.Reintentar");
+    expect(shown().querySelector(".rec-empty")).toBeNull();
+    rpc.replies.pendingList = () => Promise.resolve([]);
+    await act(async () => buttonIn(alert()!, "Reintentar")!.click());
+    expect(alert()).toBeNull();
+    expect(shown().querySelector(".rec-empty p")?.textContent).toBe("No hay audios pendientes.");
+  });
+
+  it("keeps the list on screen when a refresh fails", async () => {
+    pending.list = [{ sessionId: "a", createdAt: Date.now(), durationMs: 4_000, error: null }];
+    await render();
+    await openTab("Pendientes");
+    rpc.replies.pendingList = () => Promise.reject(new Error("denied"));
+    await openTab("Grabar");
+    await openTab("Pendientes");
+    expect(shown().querySelectorAll(".rec-item")).toHaveLength(1);
+    expect(alert()).not.toBeNull();
   });
 });
 

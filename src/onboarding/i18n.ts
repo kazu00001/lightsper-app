@@ -48,7 +48,7 @@ const es = {
   engineGroq: "Groq, en la nube",
   engineGroqHint: "Rápido y preciso. Necesita una clave gratis e internet.",
   engineLocal: "Local, en tu PC",
-  engineLocalHint: "Sin internet: el audio no sale de tu computadora. Descarga un modelo una sola vez.",
+  engineLocalHint: "Sin internet: el audio no sale de tu PC. Se descarga un modelo una sola vez.",
   localModelName: "Lightsper Model",
   localModelHint: "Basado en Parakeet TDT v3 de NVIDIA, con la decodificación de Lightsper.",
   localSize: "unos 680 MB",
@@ -89,9 +89,9 @@ const es = {
   autoPaste: "Pegar en el campo donde estabas",
   autoCopy: "Además, copiar el texto al portapapeles",
 
-  autostartTitle: "Arranque con la computadora",
+  autostartTitle: "Arranque con la PC",
   autostartText: "Lightsper arranca oculta en la bandeja, así el atajo funciona desde que prendés la PC.",
-  autostart: "Iniciar con la computadora",
+  autostart: "Iniciar con la PC",
   autostartError: "No se pudo cambiar el inicio automático. Probalo después desde Configuración.",
 
   privacyTitle: "Tu privacidad",
@@ -100,7 +100,7 @@ const es = {
     "No hace falta una cuenta de Lightsper.",
     "Las capturas y los videos se procesan en tu PC.",
     "Si usás Groq, a la nube solo va el audio.",
-    "Con el motor local, nada sale de tu computadora.",
+    "Con el motor local, nada sale de tu PC.",
   ],
 
   doneTitle: "Listo para dictar",
