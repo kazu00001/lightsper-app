@@ -485,7 +485,7 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: rgba(29, 24, 20, 0.72);
+  background: rgba(20, 20, 23, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.2);
   color: var(--text);
 }

@@ -29,6 +29,9 @@ import "./panel.css";
 const PAGE = 120;
 /** Full texts kept for dragging long items: only the latest few. */
 const FULL_TEXT_CACHE = 3;
+/** The selection rests this long before a long text is fetched: a held arrow
+ *  would otherwise ship every full text it passes. */
+const FULL_TEXT_DELAY_MS = 150;
 const LIST_ID = "cb-list";
 
 /** `value`, delayed while it is being typed; an empty value applies at once. */
@@ -85,6 +88,8 @@ export function Panel() {
   // The input stays instant; the search runs once typing pauses.
   const query = useDebounced(typed, SEARCH_DEBOUNCE_MS);
   const [view, setView] = useState<View | null>(null);
+  // Only shown while there is no list at all (the first load failed).
+  const [loadFailed, setLoadFailed] = useState(false);
   const [selected, setSelected] = useState(0);
   const [armed, setArmed] = useState<string | null>(null);
   // Row-aligned (see rowAlignedScrollTop): scrolling re-renders per row.
@@ -115,6 +120,12 @@ export function Panel() {
   const reqId = useRef(0);
   const defaultView = useRef<View | null>(null);
   const loadingMore = useRef(false);
+  // Bumped whenever rows may have gone or the list was cut: a next page asked
+  // for before that is stale, and `pageRetry` asks for it again.
+  const stale = useRef(0);
+  const [pageRetry, setPageRetry] = useState(0);
+  // Latest background refresh wins.
+  const refreshId = useRef(0);
   const armTimer = useRef(0);
   const errTimer = useRef(0);
   const current = useRef({ filter, query });
@@ -154,12 +165,14 @@ export function Panel() {
         if (id !== reqId.current) return;
         const prev = live.current.view;
         const same = prev !== null && prev.filter === f && prev.query === q;
-        const v: View = { filter: f, query: q, ...res, items: same ? mergeFirstPage(prev.items, res.items) : res.items };
+        const v: View = { filter: f, query: q, ...res, items: same ? mergeFirstPage(prev.items, res.items, res.total, limit) : res.items };
         if (f === "all" && q === "") defaultView.current = v;
         setView(v);
         setSelected(same ? followSelection(v.items) : (s) => Math.min(s, Math.max(0, v.items.length - 1)));
       } catch (e) {
-        if (id === reqId.current) flashError(errorText(e));
+        if (id !== reqId.current) return;
+        setLoadFailed(true);
+        flashError(errorText(e));
       }
     },
     [flashError, followSelection],
@@ -168,11 +181,13 @@ export function Panel() {
   // Keep the default view ("Todos", no search) fresh even while hidden, so
   // opening the panel never waits for data.
   const refreshDefault = useCallback(async () => {
+    const id = ++refreshId.current;
     try {
-      const keep = Math.max(PAGE, defaultView.current?.items.length ?? 0);
-      const res = await listRows("all", "", 0, Math.min(keep, 500));
-      // Merge, never truncate: rows loaded below the refreshed page stay.
-      const items = mergeFirstPage(defaultView.current?.items ?? [], res.items);
+      const limit = Math.min(500, Math.max(PAGE, defaultView.current?.items.length ?? 0));
+      const res = await listRows("all", "", 0, limit);
+      if (id !== refreshId.current) return;
+      // Rows loaded beyond the refreshed window stay.
+      const items = mergeFirstPage(defaultView.current?.items ?? [], res.items, res.total, limit);
       defaultView.current = { filter: "all", query: "", ...res, items };
       const c = current.current;
       if (c.filter === "all" && c.query === "") {
@@ -200,6 +215,7 @@ export function Panel() {
   useEffect(
     () =>
       on(EV_CHANGED, () => {
+        stale.current++;
         void refreshDefault();
         const c = current.current;
         if (!(c.filter === "all" && c.query === "")) void load(c.filter, c.query, Math.min(500, Math.max(PAGE, shownCount.current)));
@@ -218,7 +234,11 @@ export function Panel() {
     showing.current++;
     if (listRef.current) listRef.current.scrollTop = 0;
     setScrollTop(0);
-    if (defaultView.current) {
+    stale.current++;
+    const kept = defaultView.current;
+    if (kept) {
+      // One page is enough to open with, and keeps later refreshes small.
+      if (kept.items.length > PAGE) defaultView.current = { ...kept, items: kept.items.slice(0, PAGE) };
       reqId.current++; // as in the filter/search effect: drop loads in flight
       setView(defaultView.current);
     }
@@ -232,6 +252,8 @@ export function Panel() {
     getCurrentWebviewWindow()
       .listen("popup:opened", () => {
         reset();
+        // The first load failed: opening tries again.
+        if (!defaultView.current) void load("all", "");
         setNow(Date.now());
         motion.open();
         inputRef.current?.focus();
@@ -249,7 +271,7 @@ export function Panel() {
       un?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reset]);
+  }, [reset, load]);
 
   // The panel hides on blur: leave it ready for the next open.
   useEffect(() => {
@@ -284,8 +306,10 @@ export function Panel() {
     if (!view || loadingMore.current || items.length >= total || range.end < items.length - 10) return;
     loadingMore.current = true;
     const { filter: f, query: q } = view;
+    const asked = stale.current;
     listRows(f, q, items.length, PAGE)
       .then((res) => {
+        if (asked !== stale.current) return;
         setView((v) => {
           if (!v || v.filter !== f || v.query !== q) return v;
           const known = new Set(v.items.map((i) => i.id));
@@ -298,17 +322,21 @@ export function Panel() {
       .catch(() => {})
       .finally(() => {
         loadingMore.current = false;
+        if (asked !== stale.current) setPageRetry((n) => n + 1);
       });
-  }, [range.end, items.length, total, view]);
+  }, [range.end, items.length, total, view, pageRetry]);
 
   // Long texts: fetch the full text on hover so dragging never drops data.
   useEffect(() => {
     if (!sel || !sel.truncated || fullTexts[sel.id] !== undefined) return;
     const id = sel.id;
-    clipInternal
-      .get(id)
-      .then((r) => setFullTexts((m) => boundedPut(m, id, r.text ?? "", FULL_TEXT_CACHE)))
-      .catch(() => {});
+    const t = window.setTimeout(() => {
+      clipInternal
+        .get(id)
+        .then((r) => setFullTexts((m) => boundedPut(m, id, r.text ?? "", FULL_TEXT_CACHE)))
+        .catch(() => {});
+    }, FULL_TEXT_DELAY_MS);
+    return () => window.clearTimeout(t);
   }, [sel, fullTexts]);
 
   const reveal = useCallback(
@@ -363,7 +391,14 @@ export function Panel() {
               break;
             }
             setArmed(null);
-            setView((v) => (v ? { ...v, items: v.items.filter((i) => i.id !== item.id), total: Math.max(0, v.total - 1) } : v));
+            // Gone from the shown and the kept list now, and from any answer
+            // that was asked for before this.
+            const without = (v: View) =>
+              v.items.some((i) => i.id === item.id) ? { ...v, items: v.items.filter((i) => i.id !== item.id), total: Math.max(0, v.total - 1) } : v;
+            stale.current++;
+            refreshId.current++;
+            if (defaultView.current) defaultView.current = without(defaultView.current);
+            setView((v) => (v ? without(v) : v));
             setSelected((s) => Math.max(0, Math.min(s, items.length - 2)));
             await clipboard.remove(item.id);
             break;
@@ -493,6 +528,7 @@ export function Panel() {
         key={it.id}
         item={it}
         index={i}
+        total={total}
         selected={i === selected}
         armed={armed === it.id}
         fullText={fullTexts[it.id]}
@@ -525,7 +561,8 @@ export function Panel() {
             aria-expanded="true"
             aria-controls={LIST_ID}
             aria-autocomplete="list"
-            aria-activedescendant={sel ? `cb-row-${sel.id}` : undefined}
+            // Only rows near the screen exist: never point at one that does not.
+            aria-activedescendant={sel && selected >= range.start && selected < range.end ? `cb-row-${sel.id}` : undefined}
             autoFocus
             spellCheck={false}
             placeholder={countAll > 0 ? `Buscar en ${countAll} ${countAll === 1 ? "elemento" : "elementos"}` : "Buscar"}
@@ -590,6 +627,14 @@ export function Panel() {
         <div key={view ? `${view.filter}\u0000${view.query}` : ""} className="cb-list__inner" style={{ height: range.total }}>
           {rows}
         </div>
+        {!view && loadFailed && (
+          <div className="cb-empty">
+            <strong>No se pudo cargar. Probá de nuevo.</strong>
+            <Button size="s" variant="secondary" onMouseDown={(e) => e.preventDefault()} onClick={() => void load(filter, query)}>
+              Reintentar
+            </Button>
+          </div>
+        )}
         {empty && (
           <div className="cb-empty">
             <strong>{empty.title}</strong>

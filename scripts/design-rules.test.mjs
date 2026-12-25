@@ -87,10 +87,6 @@ describe("dark surfaces", () => {
     "rgba(42,13,8", // the ink wells cut into the red stop key
     "rgba(110,80,30", // ruled lines on the realistic folder's cream paper
   ];
-  // TEMPORARY: the clipboard's video badge is fixed apart.
-  const PENDING = [
-    "rgba(29,24,20", // delete with .cb-tile__badge (clipboard/panel.css)
-  ];
 
   /** The colours written out in a value, with their channels. */
   const colours = (value) => [
@@ -111,7 +107,7 @@ describe("dark surfaces", () => {
         .flatMap(([, value]) => colours(value))
         // Dark, and red clearly above blue; black is no tint (shadows of light).
         .filter(({ rgb: [r, g, b] }) => Math.max(r, g, b) < 128 && r - b >= 5)
-        .filter(({ text }) => !ACCENTS.includes(text) && !PENDING.includes(text))
+        .filter(({ text }) => !ACCENTS.includes(text))
         .map(({ text }) => `${path} ${selector} ${text}`),
     );
     expect(warm).toEqual([]);
