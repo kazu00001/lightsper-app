@@ -119,4 +119,38 @@ describe("toast page", () => {
     expect(nearestLiveRegion()).toBe(stage);
     expect(stage.getAttribute("aria-live")).toBe("polite");
   });
+
+  // A notice that replaces another must not restart the entrance: the pill
+  // stays and only its words change.
+  it("swaps the words inside the pill already on screen", async () => {
+    const { Toast } = await import("./Toast");
+    await act(async () => root.render(<Toast />));
+    const show = (payload: unknown) => act(async () => handlers.get("toast:show")!({ payload }));
+    await show({ id: 8, text: "Copiado", kind: "success", durationMs: 1600 });
+    const pill = host.querySelector(".toast")!;
+    const words = host.querySelector(".toast__text")!;
+    await show({ id: 9, text: "Copiado", kind: "success", durationMs: 1600 });
+    expect(host.querySelector(".toast")).toBe(pill);
+    // A new node for the words, so the same text twice is still announced.
+    expect(host.querySelector(".toast__text")).not.toBe(words);
+  });
+
+  // Interrupting the exit turns the same pill back from where it is.
+  it("brings a leaving pill back instead of building another", async () => {
+    const { Toast } = await import("./Toast");
+    await act(async () => root.render(<Toast />));
+    const show = (payload: unknown) => act(async () => handlers.get("toast:show")!({ payload }));
+    vi.useFakeTimers();
+    try {
+      await show({ id: 10, text: "Copiado", kind: "success", durationMs: 1600 });
+      const pill = host.querySelector(".toast")!;
+      await act(async () => vi.advanceTimersByTime(1600));
+      expect(pill.classList.contains("is-leaving")).toBe(true);
+      await show({ id: 11, text: "Elemento fijado", kind: "success", durationMs: 1600 });
+      expect(host.querySelector(".toast")).toBe(pill);
+      expect(pill.classList.contains("is-leaving")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -83,6 +83,26 @@ pub fn apply_autostart(app: &AppHandle, enabled: bool) -> error::AppResult<()> {
     Ok(())
 }
 
+/// A piece of start-up work for the main thread.
+type Step = Box<dyn FnOnce() + Send>;
+
+/// Post each step once the one before it has run, so what reached the main
+/// loop meanwhile is handled in between. `post` returns false when the loop is
+/// gone. Not from the main thread: it waits for it.
+fn one_at_a_time(steps: Vec<Step>, mut post: impl FnMut(Step) -> bool) {
+    for step in steps {
+        let (done, ran) = std::sync::mpsc::channel::<()>();
+        let task: Step = Box::new(move || {
+            step();
+            let _ = done.send(());
+        });
+        // A dropped task drops `done`, which ends the wait too.
+        if !post(task) || ran.recv().is_err() {
+            break;
+        }
+    }
+}
+
 fn setup(app: &AppHandle) {
     let t0 = std::time::Instant::now();
     winmgr::mark_main_thread();
@@ -163,7 +183,7 @@ fn setup(app: &AppHandle) {
     // windows are built right after, one per main-loop turn in order of likely
     // use, so the tray answers while they load. A hotkey that fires before its
     // window exists builds it on demand. Settings is built on its first open.
-    // Windows built on use in every level (toasts, recording) are skipped.
+    // Windows built on use in every level (recording) are skipped.
     let level = power::level();
     tray::prewarm(app);
     if power::preloads(level, toast::LABEL) {
@@ -173,15 +193,18 @@ fn setup(app: &AppHandle) {
     // Each step keeps its background work (clipboard history, replay buffer)
     // and builds its windows only when the level preloads them.
     let warm: [fn(&AppHandle); 4] = [dictation::prewarm, capture::prewarm, clipboard::prewarm, recording::prewarm];
-    for (i, f) in warm.into_iter().enumerate() {
-        let h = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            f(&h);
-            if i == 3 {
-                log::info!("startup windows ready in {} ms", t0.elapsed().as_millis());
-            }
-        });
-    }
+    let mut steps: Vec<Step> = warm
+        .into_iter()
+        .map(|f| {
+            let h = app.clone();
+            Box::new(move || f(&h)) as Step
+        })
+        .collect();
+    steps.push(Box::new(move || log::info!("startup windows ready in {} ms", t0.elapsed().as_millis())));
+    // From a thread of its own: `run_on_main_thread` called on the main thread
+    // runs the task at once, which built every window before setup returned.
+    let h = app.clone();
+    std::thread::spawn(move || one_at_a_time(steps, |step| h.run_on_main_thread(step).is_ok()));
 
     let hidden_launch = std::env::args().any(|a| a == "--hidden");
     if !s.onboarding_done {
@@ -277,6 +300,11 @@ pub fn run() {
         .on_window_event(|window, event| match event {
             WindowEvent::Focused(focused) => winmgr::on_focus_changed(window, *focused),
             WindowEvent::CloseRequested { api, .. } => {
+                // Alt+F4 on a capture overlay cancels the capture instead of destroying it.
+                if capture::on_close_requested(window.app_handle(), window.label()) {
+                    api.prevent_close();
+                    return;
+                }
                 let busy = window.label() == "recorder" && dictation::is_busy(window.app_handle());
                 if hide_on_close(window.label(), busy) {
                     api.prevent_close();
@@ -293,6 +321,10 @@ pub fn run() {
             }
             WindowEvent::Destroyed => {
                 winmgr::forget_ready(window.label());
+                watchdog::forget(window.label());
+                // A page destroyed while editing a hotkey never resumes them.
+                hotkeys::editor_gone(window.app_handle(), window.label());
+                dictation::on_window_destroyed(window.app_handle(), window.label());
                 // A capture overlay closed after use is built again, tiny.
                 if window.label().starts_with("capture-") {
                     capture::rebuild_overlays_now(window.app_handle());
@@ -335,6 +367,29 @@ mod tests {
         assert!(!hide_on_close("recorder", false));
         assert!(hide_on_close("recorder", true));
         assert!(!hide_on_close("tray", true));
+    }
+
+    /// The next window is queued only once the one before it was built, so
+    /// what arrived meanwhile (a hotkey, a tray click) is answered first.
+    #[test]
+    fn startup_windows_are_queued_one_at_a_time() {
+        use std::sync::{mpsc, Arc};
+        let ran = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let (queue, main_loop) = mpsc::channel::<Step>();
+        let steps: Vec<Step> = (0..3)
+            .map(|i| {
+                let ran = ran.clone();
+                Box::new(move || ran.lock().push(i)) as Step
+            })
+            .collect();
+        let poster = std::thread::spawn(move || one_at_a_time(steps, |s| queue.send(s).is_ok()));
+        while let Ok(step) = main_loop.recv() {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            assert!(main_loop.try_recv().is_err(), "nothing else queued behind this one");
+            step();
+        }
+        poster.join().unwrap();
+        assert_eq!(*ran.lock(), [0, 1, 2]);
     }
 
     #[test]

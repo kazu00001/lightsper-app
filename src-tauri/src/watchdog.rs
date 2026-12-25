@@ -4,7 +4,7 @@
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 static LAST_PONG: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 static PING_SENT: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
@@ -13,6 +13,63 @@ static RELOADED_AT: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 const INTERVAL: Duration = Duration::from_secs(5);
 const HUNG_AFTER: Duration = Duration::from_secs(15);
 const RELOAD_GUARD: Duration = Duration::from_secs(30);
+
+/// A page that has not reported ready this long after it was built (or last
+/// reloaded) most likely never ran its script.
+const NOT_READY_AFTER: Duration = Duration::from_secs(20);
+/// Reloads spent on such a page, so a slow machine can never loop.
+const NOT_READY_RELOADS: u32 = 2;
+
+/// A window still waiting for its page's ready.
+#[derive(Clone, Copy)]
+struct NotReady {
+    since: Instant,
+    reloads: u32,
+}
+
+impl NotReady {
+    fn new(now: Instant) -> Self {
+        Self { since: now, reloads: 0 }
+    }
+
+    fn due(&self, now: Instant) -> bool {
+        self.reloads < NOT_READY_RELOADS && now.duration_since(self.since) >= NOT_READY_AFTER
+    }
+
+    fn reloaded(&mut self, now: Instant) {
+        self.since = now;
+        self.reloads += 1;
+    }
+}
+
+static NOT_READY: Mutex<Option<HashMap<String, NotReady>>> = Mutex::new(None);
+
+/// The window is gone: the next one under this label starts afresh.
+pub fn forget(label: &str) {
+    NOT_READY.lock().get_or_insert_with(HashMap::new).remove(label);
+}
+
+/// One tick of a window whose page may still be loading. Catches the page
+/// that never ran: the pings below only judge pages that did.
+fn check_ready(label: &str, w: &WebviewWindow, now: Instant) {
+    let due = {
+        let mut map = NOT_READY.lock();
+        let map = map.get_or_insert_with(HashMap::new);
+        if crate::winmgr::is_ready(label) {
+            map.remove(label);
+            return;
+        }
+        map.entry(label.to_string()).or_insert_with(|| NotReady::new(now)).due(now)
+    };
+    if due {
+        log::error!("watchdog: window '{label}' never reported ready — reloading");
+        if recover(w) {
+            if let Some(n) = NOT_READY.lock().get_or_insert_with(HashMap::new).get_mut(label) {
+                n.reloaded(now);
+            }
+        }
+    }
+}
 
 /// Whether a window counts as hung on this tick. Only a ping sent at least
 /// `HUNG_AFTER` ago that nothing answered since counts: a missing pong alone
@@ -67,11 +124,13 @@ fn begin_reload(label: &str) -> bool {
 /// The one recovery step for a page that is dead or hung, whoever noticed: the
 /// same 30 s guard, the same stamp and ping cleanup, then the reload. Returns
 /// whether it reloaded. No lock is held across the reload.
-pub fn recover<R: Runtime>(w: &WebviewWindow<R>) -> bool {
+pub fn recover(w: &WebviewWindow) -> bool {
     if !begin_reload(w.label()) {
         return false;
     }
     let _ = w.reload();
+    // The old page cannot ask for its hotkeys back any more.
+    crate::hotkeys::editor_gone(w.app_handle(), w.label());
     true
 }
 
@@ -96,9 +155,14 @@ pub fn start(app: &AppHandle) {
                 for (label, _) in app.webview_windows() {
                     pong(&label);
                 }
+                // The time asleep was not time to load.
+                for n in NOT_READY.lock().get_or_insert_with(HashMap::new).values_mut() {
+                    n.since = now;
+                }
                 continue;
             }
             for (label, w) in app.webview_windows() {
+                check_ready(&label, &w, now);
                 if !w.is_visible().unwrap_or(false) || !crate::winmgr::is_ready(&label) {
                     // Hidden pages may be throttled; only judge visible ones.
                     pong(&label);
@@ -150,6 +214,21 @@ mod tests {
         assert!(!hung(true, None, ago(now, 60), now));
         // Hidden/not-ready windows are never judged.
         assert!(!hung(false, ago(now, 20), None, now));
+    }
+
+    #[test]
+    fn a_page_that_never_reports_ready_is_reloaded_a_limited_number_of_times() {
+        let t0 = Instant::now();
+        let mut n = NotReady::new(t0);
+        assert!(!n.due(t0 + Duration::from_secs(19)));
+        assert!(n.due(t0 + Duration::from_secs(20)));
+        for i in 1..=NOT_READY_RELOADS {
+            let at = t0 + Duration::from_secs(40 * u64::from(i));
+            n.reloaded(at);
+            assert!(!n.due(at + Duration::from_secs(19)), "the fresh page gets its own time");
+            assert_eq!(n.due(at + Duration::from_secs(20)), i < NOT_READY_RELOADS);
+        }
+        assert!(!n.due(t0 + Duration::from_secs(100_000)), "never a loop");
     }
 
     #[test]
