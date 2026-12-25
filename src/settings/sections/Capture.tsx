@@ -5,6 +5,7 @@ import { app, recording } from "../../shared/api";
 import { orTell } from "../../shared/tell";
 import type { AudioSource, DeepPartial, Settings, ToolStatus } from "../../shared/types";
 import { Button, Keycaps, Segmented, Toggle } from "../../shared/ui";
+import { useRovingChoice } from "../../shared/ui/roving";
 import { CostNote, GROQ_COST } from "../CostNote";
 import { ColorField, DeviceSelect, Notice, ProgressBar, SectionHeader, useEvent } from "../parts";
 import { errorText, useSectionSave, type SectionSave } from "../useSectionSave";
@@ -26,7 +27,7 @@ const AUDIO_OPTIONS: { value: AudioSource; label: string }[] = [
 const HEAR: { value: AudioSource; name: string; say: string; icon: ReactNode }[] = [
   { value: "none", name: "Sin sonido", say: "Solo la imagen.", icon: <VolumeX size={20} /> },
   { value: "mic", name: "Tu voz", say: "El micrófono.", icon: <Mic size={20} /> },
-  { value: "system", name: "La computadora", say: "Lo que suena en la PC.", icon: <Monitor size={20} /> },
+  { value: "system", name: "La PC", say: "Lo que suena en la PC.", icon: <Monitor size={20} /> },
   {
     value: "both",
     name: "Las dos",
@@ -56,6 +57,7 @@ export function formatSecs(s: number): string {
 export function CaptureSection() {
   const sv = useSectionSave();
   const [tool, setTool] = useState<Tool>("capture");
+  const tools = useRovingChoice();
   const hk = sv.settings.hotkeys;
   const replayOn = sv.settings.replay.enabled;
 
@@ -90,7 +92,7 @@ export function CaptureSection() {
     <>
       <SectionHeader id="capture" save={sv} />
 
-      <div className="cv-tools" role="tablist" aria-label="Herramientas">
+      <div {...tools} className="cv-tools" role="tablist" aria-label="Herramientas">
         {tab("capture", "Captura", "Marcás un área y queda copiada.", hk.capture, <Camera size={18} />)}
         {tab("video", "Video", "Grabás la pantalla con tu voz.", hk.record, <Video size={18} />)}
         {tab("replay", "Hacia atrás", "Guarda lo que acaba de pasar.", hk.replay, <History size={18} />, replayOn ? "Prendida" : "Apagada")}
@@ -135,10 +137,11 @@ function Block({ title, children }: { title?: string; children: ReactNode }) {
 function CapturePanel({ sv }: { sv: SectionSave }) {
   const c = sv.settings.capture;
   const set = (p: DeepPartial<C>) => sv.save({ capture: p });
+  const after = useRovingChoice();
   return (
     <>
       <Block title="Al soltar el recuadro">
-        <div className="ap-picks cv-picks--after" role="radiogroup" aria-label="Al soltar el recuadro">
+        <div {...after} className="ap-picks cv-picks--after" role="radiogroup" aria-label="Al soltar el recuadro">
           <button type="button" role="radio" aria-checked={c.copyOnRelease} className="ap-pick" onClick={() => set({ copyOnRelease: true })}>
             <span className="ap-pick__art" aria-hidden="true">
               <span className="cv-scene">
@@ -205,10 +208,11 @@ function VideoPanel({ sv }: { sv: SectionSave }) {
   const c = sv.settings.capture;
   const cb = sv.settings.clipboard;
   const set = (p: DeepPartial<C>) => sv.save({ capture: p });
+  const hear = useRovingChoice();
   return (
     <>
       <Block title="Qué se escucha">
-        <div className="ap-picks cv-picks--hear" role="radiogroup" aria-label="Qué se escucha en el video">
+        <div {...hear} className="ap-picks cv-picks--hear" role="radiogroup" aria-label="Qué se escucha en el video">
           {HEAR.map((h) => (
             <button key={h.value} type="button" role="radio" aria-checked={c.videoAudio === h.value} className="ap-pick" onClick={() => set({ videoAudio: h.value })}>
               <span className="ap-pick__art cv-hear" aria-hidden="true">
@@ -227,7 +231,7 @@ function VideoPanel({ sv }: { sv: SectionSave }) {
               </Line>
             )}
             {hasSystem(c.videoAudio) && (
-              <Line icon={<Monitor size={16} />} title="Sonido de la computadora" hint="Los parlantes o auriculares cuyo sonido se graba.">
+              <Line icon={<Monitor size={16} />} title="Sonido de la PC" hint="Los parlantes o auriculares cuyo sonido se graba.">
                 <DeviceSelect kind="output" label="Salida de sonido" value={c.videoSystemDevice} onChange={(videoSystemDevice) => set({ videoSystemDevice })} />
               </Line>
             )}
@@ -367,7 +371,7 @@ function Replay({ sv }: { sv: SectionSave }) {
     }
     const poll = () => void recording.replayState().then(setState).catch(() => {});
     poll();
-    // Skip while Settings is hidden (it hides on close instead of unloading).
+    // Skip while Settings is not on screen (minimized).
     const id = window.setInterval(() => document.visibilityState === "visible" && poll(), 2000);
     return () => window.clearInterval(id);
   }, [r.enabled]);
@@ -437,7 +441,7 @@ function Replay({ sv }: { sv: SectionSave }) {
                 </Line>
               )}
               {hasSystem(r.audio) && !hasSystem(c.videoAudio) && (
-                <Line icon={<Monitor size={16} />} title="Sonido de la computadora" hint="La misma que usan los videos.">
+                <Line icon={<Monitor size={16} />} title="Sonido de la PC" hint="La misma que usan los videos.">
                   <DeviceSelect kind="output" label="Salida de sonido de la grabación hacia atrás" value={c.videoSystemDevice} onChange={(videoSystemDevice) => sv.save({ capture: { videoSystemDevice } })} />
                 </Line>
               )}

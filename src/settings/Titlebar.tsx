@@ -1,5 +1,5 @@
 // Custom window titlebar: drag region + own minimize / maximize / close.
-// Close hides the window (lib.rs HIDE_ON_CLOSE keeps settings prewarmed).
+// Close destroys the window (lib.rs): nothing on the page unmounts.
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Copy, Minus, Square, X } from "lucide-react";

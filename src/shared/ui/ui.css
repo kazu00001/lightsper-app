@@ -439,11 +439,6 @@
   background: color-mix(in srgb, var(--text) 28%, transparent);
   transition: background-color var(--dur) var(--ease-out);
 }
-.ct-toggle::after {
-  content: "";
-  position: absolute;
-  inset: -9px -4px;
-}
 .ct-toggle:hover:not(:disabled)::before {
   background: color-mix(in srgb, var(--text) 48%, transparent);
 }
@@ -1033,37 +1028,6 @@
   }
 }
 
-.ct-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 26px;
-  padding: 0 11px;
-  border-radius: 999px;
-  background: var(--well);
-  border: 1px solid var(--panel-border);
-  font-size: var(--fs-s);
-  font-weight: 600;
-  /* A state change recolors the pill over a lamp's time. */
-  transition: color var(--dur-lamp) var(--ease-out);
-}
-
-.ct-status--ready {
-  color: var(--st-ready);
-}
-.ct-status--recording {
-  color: var(--st-recording);
-}
-.ct-status--paused {
-  color: var(--st-paused);
-}
-.ct-status--transcribing {
-  color: var(--st-transcribing);
-}
-.ct-status--video {
-  color: var(--st-video);
-}
-
 @keyframes ct-blink {
   50% {
     opacity: 0.35;
@@ -1526,7 +1490,6 @@
     border-color: GrayText;
   }
 
-  .ct-status,
   .ct-keycaps kbd {
     border-color: CanvasText;
     background: Canvas;

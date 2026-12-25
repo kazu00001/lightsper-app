@@ -108,7 +108,7 @@ describe("Capturas y video: Video", () => {
     await show();
     await act(async () => tabs()[1].click());
     const hear = picks("Qué se escucha en el video");
-    expect(hear.map((b) => b.querySelector("b")?.textContent)).toEqual(["Sin sonido", "Tu voz", "La computadora", "Las dos"]);
+    expect(hear.map((b) => b.querySelector("b")?.textContent)).toEqual(["Sin sonido", "Tu voz", "La PC", "Las dos"]);
     expect(byText(hear, "Tu voz").getAttribute("aria-checked")).toBe("true");
     expect(host.querySelector("[data-device='Micrófono del video']")).not.toBeNull();
     expect(host.querySelector("[data-device='Salida de sonido']")).toBeNull();
