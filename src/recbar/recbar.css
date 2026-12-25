@@ -105,7 +105,6 @@
 .rb__lamp.is-shown {
   opacity: 1;
   transform: none;
-  transition-delay: 0.06s;
 }
 .rb__cell {
   display: inline-grid;
@@ -154,7 +153,6 @@
 .rb__hint.is-shown {
   opacity: 1;
   transform: none;
-  transition-delay: 0.06s;
 }
 
 /* ---- the transport: one sunken track; the chosen control is a lit pill ---- */
@@ -204,7 +202,7 @@
   transform: scale(0.86);
   transition:
     opacity 0.22s ease,
-    transform 0.38s var(--out);
+    transform 0.28s var(--out);
 }
 .rb__seg svg {
   width: 17px;
@@ -265,7 +263,7 @@
   transform: scale(0.6) rotate(-30deg);
   transition:
     opacity 0.16s ease,
-    transform 0.32s var(--out);
+    transform 0.28s var(--out);
 }
 .rb__swap > span.is-on {
   opacity: 1;
@@ -295,7 +293,7 @@
 }
 .rb__seg--draw.is-open .rb__grow-row {
   opacity: 1;
-  transition: opacity 0.26s ease 0.12s;
+  transition: opacity 0.22s ease;
 }
 
 /* ---- the drawing tools: they unfold the track, then each one rises in ---- */
@@ -319,19 +317,30 @@
   gap: 2px;
   width: max-content;
 }
+/* Transitions, so folding back halfway starts from where each tool is; the
+   last one lands 300 ms after the click. `translate` and `scale` leave
+   `transform` to the press. */
 .rb__drawer .rb__in {
   opacity: 0;
-  transition: opacity 0.12s ease;
+  translate: -10px;
+  scale: 0.92;
+  transition:
+    opacity 0.12s ease,
+    translate 0.12s ease,
+    scale 0.12s ease;
 }
 .rb__drawer.is-open .rb__in {
+  --wait: calc(var(--i, 0) * 12ms);
   opacity: 1;
-  animation: rb-unfold 0.44s var(--out) calc(0.07s + var(--i, 0) * 0.028s) backwards;
-}
-@keyframes rb-unfold {
-  from {
-    opacity: 0;
-    transform: translateX(-10px) scale(0.92);
-  }
+  translate: none;
+  scale: none;
+  transition:
+    opacity 0.2s ease var(--wait),
+    translate 0.2s var(--out) var(--wait),
+    scale 0.2s var(--out) var(--wait),
+    transform 0.12s var(--out),
+    background-color 0.2s ease,
+    color 0.25s ease;
 }
 .rb__tick {
   width: 1px;
@@ -359,6 +368,7 @@
   padding: 0 9px;
 }
 .rb__pen {
+  position: relative;
   width: 16px;
   height: 16px;
   padding: 0;
@@ -373,6 +383,13 @@
   transition:
     transform 0.2s var(--out),
     box-shadow 0.3s ease;
+}
+/* A 24 px target around the 16 px ink; neighbours' targets just touch. */
+.rb__pen::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
 }
 .rb__pen:hover:not(.is-on) {
   transform: scale(1.12);
@@ -405,7 +422,7 @@
     0 6px 14px -6px rgba(0, 0, 0, 0.9);
   transition:
     transform 0.16s var(--out),
-    opacity 0.35s ease;
+    opacity 0.3s ease;
 }
 .rb__ring {
   position: absolute;
@@ -422,7 +439,7 @@
   opacity: 0.35;
   /* A circle turning on itself: compositor-only, one steady speed. */
   animation: rb-turn 3.2s linear infinite paused;
-  transition: opacity 0.5s ease;
+  transition: opacity 0.3s ease;
 }
 .rb[data-look="rec"] .rb__ring {
   opacity: 1;
@@ -486,7 +503,7 @@
   transform: scale(0.7);
   transition:
     opacity 0.22s ease,
-    transform 0.4s var(--out);
+    transform 0.28s var(--out);
 }
 .rb__close > span {
   grid-area: 1 / 1;
@@ -494,7 +511,7 @@
   place-items: center;
   transition:
     opacity 0.18s ease,
-    transform 0.34s var(--out);
+    transform 0.28s var(--out);
 }
 /* The icons only: the countdown ring is an svg too and covers the button. */
 .rb__close > span svg {
@@ -582,8 +599,15 @@
   .rb__drawer {
     transition: none;
   }
-  .rb__ring,
-  .rb__drawer.is-open .rb__in {
+  .rb__ring {
     animation: none;
+  }
+  /* The tools fade in place. */
+  .rb__drawer .rb__in {
+    translate: none;
+    scale: none;
+  }
+  .rb__drawer.is-open .rb__in {
+    --wait: 0s;
   }
 }

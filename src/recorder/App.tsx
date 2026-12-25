@@ -6,7 +6,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Copy, FileAudio, FolderOpen, History, Mic, MicOff, Pause, Play, RotateCcw, Save, Square, Trash2, Upload, X } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { app, dictation } from "../shared/api";
 import { orTell } from "../shared/tell";
 import { useSettings } from "../shared/bootstrap";
@@ -15,6 +15,7 @@ import { keepSoundsAwake, playSound, warmUpSounds } from "../shared/sounds";
 import type { DictationPhase, DictationState, PendingAudio } from "../shared/types";
 import { Button, ConfirmButton, formatDuration, formatWhen, IconButton, SaveIndicator, Spinner, SplitButton, type SaveState } from "../shared/ui";
 import { dictInternal, EV, type RecorderTab } from "../dictation/api";
+import { Envelope } from "../dictation/flow";
 import { Digits } from "../recbar/Digits";
 import { useKeyThumb } from "../recbar/thumb";
 import { elapsedNow, soundFor } from "../dictation/logic";
@@ -101,6 +102,51 @@ function ResultEditor({ result, onRetry, retrying }: { result: Result; onRetry?:
   );
 }
 
+// -------------------------------------------------------- level meter ----
+
+/** The voice as the island and folders draw it (rises in ~45 ms, falls over
+ *  ~500 ms), written straight to the bar: 20 readings a second must not
+ *  render the whole tab. */
+function LevelMeter({ quiet }: { quiet: boolean }) {
+  const bar = useRef<HTMLElement>(null);
+  const resting = useRef(quiet);
+  resting.current = quiet;
+  const ease = useRef(() => {});
+  useEffect(() => {
+    const env = new Envelope();
+    let voice = 0;
+    let at = performance.now();
+    let timer = 0;
+    // Rust sends nothing while the level holds still, so it keeps stepping
+    // until it gets there.
+    const step = () => {
+      window.clearTimeout(timer);
+      const now = performance.now();
+      const target = resting.current ? 0 : voice;
+      // Capped: after a long steady stretch it must still ease, not jump.
+      const v = env.step(target, Math.min(64, now - at));
+      at = now;
+      bar.current?.style.setProperty("--lvl", v.toFixed(3));
+      if (Math.abs(v - target) > 0.005) timer = window.setTimeout(step, 50);
+    };
+    ease.current = step;
+    const off = on<number>(EV.recLevel, (v) => {
+      voice = v;
+      step();
+    });
+    return () => {
+      off();
+      window.clearTimeout(timer);
+    };
+  }, []);
+  useEffect(() => ease.current(), [quiet]);
+  return (
+    <div className="rec-meter" aria-hidden>
+      <i ref={bar} />
+    </div>
+  );
+}
+
 // --------------------------------------------------------- record tab ----
 
 /** What went wrong, and the recording "Reintentar" transcribes again: none
@@ -110,7 +156,7 @@ interface Failure {
   sessionId: string | null;
 }
 
-function RecordTab({ st, receivedAt, level, onRecordingStart }: { st: DictationState; receivedAt: number; level: number; onRecordingStart: () => void }) {
+function RecordTab({ st, receivedAt }: { st: DictationState; receivedAt: number }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Failure | null>(null);
   const [result, setResult] = useState<Result | null>(null);
@@ -142,7 +188,6 @@ function RecordTab({ st, receivedAt, level, onRecordingStart }: { st: DictationS
     setBusy(true);
     try {
       await dictation.recorderStart();
-      onRecordingStart();
     } catch (e) {
       // Refused (busy, an update installing): nothing was recorded.
       setError({ message: message(e), sessionId: null });
@@ -183,7 +228,9 @@ function RecordTab({ st, receivedAt, level, onRecordingStart }: { st: DictationS
     return (
       <section className="rec-live" data-phase={st.phase}>
         <div className="rec-live__time">
-          <i className="rec-live__dot" />
+          <span className="rec-live__icon" aria-hidden>
+            {st.phase === "paused" ? <Pause size={32} /> : <Mic size={32} />}
+          </span>
           {/* One flex item: the row's gap would split the digit cells. */}
           <span className="rec-live__clock">
             <Digits text={formatDuration(elapsed)} />
@@ -197,9 +244,7 @@ function RecordTab({ st, receivedAt, level, onRecordingStart }: { st: DictationS
             Silenciado
           </span>
         </div>
-        <div className="rec-meter" aria-hidden>
-          <i style={{ "--lvl": st.muted || st.phase === "paused" ? 0 : level } as CSSProperties} />
-        </div>
+        <LevelMeter quiet={st.muted || st.phase === "paused"} />
         <div className="rec-live__controls">
           <IconButton label={st.muted ? "Activar micrófono" : "Silenciar"} active={st.muted} onClick={() => void dictation.setMuted(!st.muted)}>
             {st.muted ? <MicOff size={18} /> : <Mic size={18} />}
@@ -236,7 +281,7 @@ function RecordTab({ st, receivedAt, level, onRecordingStart }: { st: DictationS
     return (
       <section className="rec-center">
         <Spinner size={28} />
-        <p>Transcribiendo…</p>
+        <p role="status">Transcribiendo…</p>
       </section>
     );
   }
@@ -251,7 +296,11 @@ function RecordTab({ st, receivedAt, level, onRecordingStart }: { st: DictationS
           <p className="rec-hint">Grabá, detené y transcribí. Nada se pega solo: editá y copiá cuando quieras.</p>
         </div>
       )}
-      {saved && <p className="rec-notice">{saved}</p>}
+      {saved && (
+        <p className="rec-notice" role="status">
+          {saved}
+        </p>
+      )}
       {notice && (
         <p className="rec-notice rec-notice--error" role="alert">
           {notice.message}
@@ -392,6 +441,8 @@ function listedOnly<T>(byId: Record<string, T>, list: PendingAudio[]): Record<st
 // Memoized for the same reason as FileTab.
 const PendingTab = memo(function PendingTab({ active, refreshKey }: { active: boolean; refreshKey: number }) {
   const [items, setItems] = useState<PendingAudio[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [results, setResults] = useState<Record<string, Result>>({});
@@ -401,16 +452,20 @@ const PendingTab = memo(function PendingTab({ active, refreshKey }: { active: bo
   useEffect(() => () => leaveTimers.current.forEach((t) => window.clearTimeout(t)), []);
 
   const load = useCallback(() => {
+    setLoading(true);
     void dictation
       .pendingList()
       .then((list) => {
+        setFailed(false);
         setItems(list);
         // A row that left the list (transcribed) takes its transcript and its
         // error along; if it comes back pending, it starts clean.
         setResults((m) => listedOnly(m, list));
         setErrors((m) => listedOnly(m, list));
       })
-      .catch(() => setItems([]));
+      // A list already on screen stays: "nothing pending" would be a lie.
+      .catch(() => setFailed(true))
+      .finally(() => setLoading(false));
   }, []);
   // Loaded each time the tab shows, and on each refresh while it shows.
   useEffect(() => {
@@ -458,7 +513,15 @@ const PendingTab = memo(function PendingTab({ active, refreshKey }: { active: bo
           Abrir carpeta
         </Button>
       </header>
-      {items === null ? (
+      {failed && (
+        <p className="rec-notice rec-notice--error" role="alert">
+          No se pudieron leer los audios pendientes.
+          <Button size="s" variant="ghost" icon={<RotateCcw size={13} />} onClick={load} loading={loading}>
+            Reintentar
+          </Button>
+        </p>
+      )}
+      {failed && !items?.length ? null : items === null ? (
         <div className="rec-center">
           <Spinner />
         </div>
@@ -490,7 +553,11 @@ const PendingTab = memo(function PendingTab({ active, refreshKey }: { active: bo
                   )}
                   <ConfirmButton label="Eliminar" icon={<Trash2 size={13} />} onConfirm={() => void remove(p.sessionId)} />
                 </div>
-                {errors[p.sessionId] && <p className="rec-notice rec-notice--error">{errors[p.sessionId]}</p>}
+                {errors[p.sessionId] && (
+                  <p className="rec-notice rec-notice--error" role="alert">
+                    {errors[p.sessionId]}
+                  </p>
+                )}
                 {result && <ResultEditor result={result} />}
               </li>
             );
@@ -514,7 +581,6 @@ export function App() {
   const [tab, setTab] = useState<RecorderTab>("record");
   const [st, setSt] = useState<DictationState>(IDLE);
   const [receivedAt, setReceivedAt] = useState(() => Date.now());
-  const [level, setLevel] = useState(0);
   const [pendingKey, setPendingKey] = useState(0);
   const prev = useRef<DictationPhase | null>(null);
   const tabWell = useRef<HTMLElement>(null);
@@ -544,7 +610,6 @@ export function App() {
       .catch(() => {});
     const offs = [
       on<DictationState>(EV.recState, apply),
-      on<number>(EV.recLevel, setLevel),
       on<RecorderTab>(EV.recTab, (t) => setTab(t)),
     ];
     return () => offs.forEach((f) => f());
@@ -571,7 +636,11 @@ export function App() {
               }}
             >
               {t.label}
-              {t.id === "record" && capturing && <i className="rec-tab__live" role="img" aria-label="Grabando" />}
+              {/* A lit line under the tab: whole while recording, broken
+                  like the pause mark while paused. */}
+              {t.id === "record" && capturing && (
+                <i className="rec-tab__line" data-paused={st.phase === "paused"} role="img" aria-label={st.phase === "paused" ? "En pausa" : "Grabando"} />
+              )}
             </button>
           ))}
         </nav>
@@ -593,7 +662,7 @@ export function App() {
           Showing it again replays its entrance. */}
       <main className="rec-body">
         <div hidden={tab !== "record"}>
-          <RecordTab st={st} receivedAt={receivedAt} level={level} onRecordingStart={() => setLevel(0)} />
+          <RecordTab st={st} receivedAt={receivedAt} />
         </div>
         <div hidden={tab !== "file"}>
           <FileTab active={tab === "file"} />

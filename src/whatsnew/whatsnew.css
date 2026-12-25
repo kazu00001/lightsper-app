@@ -165,12 +165,9 @@
 .wn-pill--rec {
   border-color: color-mix(in srgb, var(--st-recording) 45%, var(--panel-border));
 }
-.wn-rec-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--st-recording);
-  box-shadow: 0 0 10px var(--st-recording);
+.wn-rec-mic {
+  color: var(--st-recording);
+  filter: drop-shadow(0 0 4px var(--st-recording));
 }
 
 .wn-bars {
@@ -506,7 +503,7 @@
   animation: wn-in 240ms var(--ease-out) backwards;
 }
 .wn-art__inner {
-  animation-duration: 320ms;
+  animation-duration: 300ms;
 }
 [data-dir="-1"].wn-text,
 [data-dir="-1"].wn-art__inner {

@@ -136,19 +136,26 @@
   outline-offset: 1px;
   animation: ct-focus-in var(--dur) var(--ease-out);
 }
-.rec-tab__live {
+/* The recording tab's light: a line under its label. */
+.rec-tab__line {
   position: absolute;
-  top: 5px;
-  right: 4px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
+  left: 12px;
+  right: 12px;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 2px;
   background: var(--st-recording);
   box-shadow: 0 0 4px 1px rgba(255, 77, 61, 0.75);
-  /* Live lamp: lights up, then breathes slowly. */
+  /* Lights up, then breathes slowly. */
   animation:
     rec-lamp-on var(--dur) var(--ease-out) backwards,
     rec-breathe 2.4s ease-in-out var(--dur) infinite;
+}
+/* Paused: broken in two like the pause mark, and steady. */
+.rec-tab__line[data-paused="true"] {
+  background: linear-gradient(90deg, var(--st-paused) 38%, transparent 38% 62%, var(--st-paused) 62%);
+  box-shadow: none;
+  animation: none;
 }
 
 .rec-body {
@@ -283,23 +290,19 @@
 .rec-live[data-phase="paused"] .rec-live__time {
   color: var(--st-paused);
 }
-/* LED. */
-.rec-live__dot {
+/* The lit microphone, or the pause mark: shape and light tell the state. */
+.rec-live__icon {
+  display: grid;
   flex: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--st-recording);
-  box-shadow: var(--glow-red);
-  transition: background-color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
+  color: var(--st-recording);
+  transition: color var(--dur) var(--ease-out);
 }
-/* Live lamp: breathes slowly while recording; steady when paused. */
-.rec-live[data-phase="recording"] .rec-live__dot {
+/* Breathes slowly while recording; steady when paused. */
+.rec-live[data-phase="recording"] .rec-live__icon {
   animation: rec-breathe 1.8s ease-in-out infinite;
 }
-.rec-live[data-phase="paused"] .rec-live__dot {
-  background: var(--st-paused);
-  box-shadow: 0 0 8px 1px rgba(242, 193, 78, 0.6);
+.rec-live[data-phase="paused"] .rec-live__icon {
+  color: var(--st-paused);
 }
 /* Lamp label. */
 .rec-tag {
@@ -352,6 +355,7 @@
   box-shadow: 0 0 8px rgba(84, 224, 208, 0.45);
   transform-origin: 0 50%;
   transform: scaleX(var(--lvl, 0));
+  /* Bridges the 50 ms steps of the envelope (LevelMeter). */
   transition: transform 90ms linear;
 }
 .rec-meter::after {
@@ -663,11 +667,10 @@
     transform: translateY(6px);
   }
 }
-/* Small lamps: glow eases up when they light. */
+/* Small lamps fade up when they light. */
 @keyframes rec-lamp-on {
   from {
     opacity: 0;
-    box-shadow: none;
   }
 }
 @keyframes rec-breathe {
