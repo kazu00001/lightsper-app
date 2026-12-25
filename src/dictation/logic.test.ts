@@ -40,7 +40,10 @@ describe("elapsedNow", () => {
 describe("error bubble", () => {
   it("offers retry for transient errors and settings for setup errors", () => {
     expect(errorActions("offline")).toEqual({ retry: true, settings: false });
+    // A bad key: fix it, then retry the same audio.
     expect(errorActions("groq_key_missing")).toEqual({ retry: false, settings: true });
+    expect(errorActions("groq_key_invalid")).toEqual({ retry: true, settings: true });
+    expect(errorActions("mic_unavailable")).toEqual({ retry: false, settings: true });
     expect(errorActions("no_speech")).toEqual({ retry: false, settings: false });
     expect(errorActions("local_model_missing")).toEqual({ retry: false, settings: true });
     expect(errorActions(undefined)).toEqual({ retry: false, settings: false });

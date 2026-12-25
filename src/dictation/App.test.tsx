@@ -7,9 +7,12 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { playSound } from "../shared/sounds";
 import type { DictationState } from "../shared/types";
 
 const listeners = new Map<string, (p: unknown) => void>();
+/** Every call the page made to Rust, as "module.method". */
+const calls = vi.hoisted(() => [] as string[]);
 
 vi.mock("../shared/rpc", () => ({
   RpcError: class extends Error {},
@@ -18,7 +21,10 @@ vi.mock("../shared/rpc", () => ({
     return () => listeners.delete(event);
   },
   // The first state arrives as an event; every other call just succeeds.
-  call: (_mod: string, method: string) => (method === "state" ? new Promise(() => {}) : Promise.resolve(true)),
+  call: (mod: string, method: string, args?: { held?: boolean }) => {
+    calls.push(`${mod}.${method}${args?.held === undefined ? "" : `:${args.held}`}`);
+    return method === "state" ? new Promise(() => {}) : Promise.resolve(true);
+  },
 }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ onMoved: () => Promise.resolve(() => {}), startDragging: () => Promise.resolve() }),
@@ -26,7 +32,7 @@ vi.mock("@tauri-apps/api/window", () => ({
 vi.mock("../shared/sounds", () => ({ keepSoundsAwake: vi.fn(), playSound: vi.fn(), warmUpSounds: vi.fn() }));
 const settings = vi.hoisted(() => ({
   appearance: { folderModel: "edge", folderColor: null, folderScale: 1, papersMotion: "wave", controlsPosition: "right", islandScale: 1 },
-  sounds: {},
+  sounds: { enabled: true, pair: "original", volume: 0.5 },
 }));
 vi.mock("../shared/bootstrap", () => ({ useSettings: () => [settings, () => Promise.resolve()] }));
 
@@ -148,5 +154,91 @@ describe("dictation window, a sound label left over", () => {
     act(() => listeners.get("dictation:state")!({ ...recording, phase: "idle" }));
     act(() => listeners.get("dictation:state")!({ ...recording, sessionId: "s2" }));
     expect(host.textContent).not.toContain("Grabando sonido");
+  });
+});
+
+const state = (s: Partial<DictationState>) => act(() => listeners.get("dictation:state")!({ ...recording, ...s }));
+const press = (name: string) => act(() => [...host.querySelectorAll("button")].find((b) => b.textContent?.includes(name))!.click());
+
+describe("dictation window, the start sound", () => {
+  beforeEach(() => vi.mocked(playSound).mockClear());
+  const starts = () => vi.mocked(playSound).mock.calls.filter((c) => c[1]).length;
+
+  it("plays once, when the recording starts with the mic open", () => {
+    state({});
+    state({ micOpen: true });
+    state({ phase: "paused" });
+    state({});
+    expect(starts()).toBe(1);
+  });
+
+  it("waits for the mic to open, then plays once", () => {
+    state({ micOpen: false });
+    expect(starts()).toBe(0);
+    state({ micOpen: true });
+    state({ micOpen: true });
+    expect(starts()).toBe(1);
+  });
+
+  it("is not played for a dictation that ended before the mic opened", () => {
+    state({ micOpen: false });
+    state({ phase: "transcribing" });
+    state({ phase: "idle" });
+    expect(starts()).toBe(0);
+    // The stop sound stays as it was.
+    expect(playSound).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("dictation window, when the island is painted", () => {
+  let queue: FrameRequestCallback[] = [];
+  const frame = () => act(() => queue.splice(0).forEach((f) => f(0)));
+  const painted = () => calls.filter((c) => c === "dictation.islandPainted").length;
+  beforeEach(() => {
+    queue = [];
+    calls.length = 0;
+    vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((f) => queue.push(f));
+  });
+
+  it("reports it once per dictation, two frames after the recording state", () => {
+    state({});
+    expect(painted()).toBe(0);
+    frame();
+    expect(painted()).toBe(0);
+    frame();
+    expect(painted()).toBe(1);
+    state({ phase: "paused" });
+    state({});
+    frame();
+    frame();
+    expect(painted()).toBe(1);
+    state({ sessionId: "s2" });
+    frame();
+    frame();
+    expect(painted()).toBe(2);
+  });
+});
+
+describe("dictation window, fixing what an error asks for", () => {
+  const failed = (code: string): Partial<DictationState> => ({ phase: "error", error: { code, message: "Falló." } });
+  const leaveBubble = () => act(() => void host.querySelector(".dw-bubble")!.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: document.body })));
+  beforeEach(() => void (calls.length = 0));
+
+  it("keeps the bubble up for a bad key, so the dictation can be retried", () => {
+    state(failed("groq_key_invalid"));
+    press("Configuración");
+    leaveBubble();
+    expect(calls).toContain("app.openSettings");
+    expect(calls).toContain("dictation.hold:true");
+    expect(calls).not.toContain("dictation.hold:false");
+    expect(calls).not.toContain("dictation.dismiss");
+  });
+
+  it("closes the bubble as before when there is nothing to retry", () => {
+    state(failed("mic_unavailable"));
+    press("Configuración");
+    leaveBubble();
+    expect(calls).toContain("dictation.hold:false");
+    expect(calls).toContain("dictation.dismiss");
   });
 });

@@ -29,14 +29,46 @@ async function show(p: Partial<IslandProps>) {
 }
 const island = () => host.querySelector<HTMLElement>(".isl")!;
 
-// The light is drawn on a canvas; jsdom has none, so a stub context counts
-// the frames it draws (each one starts by clearing the canvas).
+// The light is drawn on a canvas; jsdom has none, so a stub context records
+// the pictures it draws (each one starts by clearing the canvas).
+type Segment = { x: number; color: string; width: number };
 function stubCanvas() {
-  let strokes = 0;
-  const ctx = new Proxy({}, { get: (_, k) => (k === "clearRect" ? () => void strokes++ : () => {}), set: () => true });
+  let draws = 0;
+  let picture: Segment[] = [];
+  const pen = { strokeStyle: "", lineWidth: 0 };
+  const calls: Record<string, (...a: number[]) => void> = {
+    clearRect: () => {
+      draws++;
+      picture = [];
+    },
+    moveTo: (x) => void picture.push({ x, color: pen.strokeStyle, width: pen.lineWidth }),
+  };
+  const ctx = new Proxy(pen, { get: (t, k) => (k in t ? t[k as keyof typeof t] : (calls[k as string] ?? (() => {}))) });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => ctx as unknown as CanvasRenderingContext2D);
-  return () => strokes;
+  return Object.assign(() => draws, {
+    /** Indexes of the segments lit enough to see (the dim rim is 1 px). */
+    lit: () => picture.flatMap((p, i) => (p.width > 1.3 ? [i] : [])),
+    picture: () => picture,
+    /** Leftmost point of the rim: the pill's edge plus the canvas margin. */
+    left: () => Math.min(...picture.map((p) => p.x)),
+  });
 }
+
+// Frames run on demand, 16 ms apart, so a test can count what each one draws.
+function frames() {
+  const queue: FrameRequestCallback[] = [];
+  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => queue.push(cb));
+  let t = 0;
+  return (n: number) => {
+    t = Math.max(t, performance.now());
+    for (let i = 0; i < n; i++) queue.shift()?.((t += 16));
+  };
+}
+
+/** How far each side of the pill is drawn in from the widest island, in px. */
+const inset = () => parseFloat(island().style.getPropertyValue("--isl-inset"));
+/** Canvas margin (6) plus half the rim line (0.75). */
+const RIM = 6.75;
 
 describe("Island light in Liviano", () => {
   afterEach(() => {
@@ -66,22 +98,15 @@ describe("Island light in Liviano", () => {
     expect(raf).not.toHaveBeenCalled();
   });
 
-  it("redraws the rim at the new width once the island has resized", async () => {
-    stubCanvas();
+  it("draws the rim at the new shape at once, with no morph", async () => {
+    const rim = stubCanvas();
     vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation(() => 1);
     document.documentElement.dataset.lite = "on";
-    let width = 272;
-    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(() => width);
-    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => 48);
     await show({ state: "listening" });
-    const rim = host.querySelector<HTMLCanvasElement>(".isl__rim")!;
-    const before = rim.style.width;
-    // The state changes first; the width follows with a short transition.
+    expect(rim.left()).toBeCloseTo(4 + RIM, 0);
     await show({ state: "transcribing" });
-    width = 196;
-    await act(async () => island().dispatchEvent(new Event("transitionend", { bubbles: true })));
-    expect(rim.style.width).not.toBe(before);
-    expect(parseFloat(rim.style.width) - parseFloat(before)).toBe(196 - 272);
+    expect(inset()).toBe(42);
+    expect(rim.left()).toBeCloseTo(42 + RIM, 0);
   });
 });
 
@@ -91,26 +116,9 @@ describe("Island light in Completo", () => {
     vi.unstubAllGlobals();
   });
 
-  // Frames run on demand, 16 ms apart, so a test can count what each one draws.
-  function frames() {
-    const queue: FrameRequestCallback[] = [];
-    vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => queue.push(cb));
-    let t = 0;
-    return (n: number) => {
-      t = Math.max(t, performance.now());
-      for (let i = 0; i < n; i++) queue.shift()?.((t += 16));
-    };
-  }
-  // jsdom lays nothing out: give the island its real size so the rim is stroked.
-  function sized() {
-    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(() => 272);
-    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => 48);
-  }
-
   it("leaves a still rim alone instead of drawing it again every frame", async () => {
     const draws = stubCanvas();
     const run = frames();
-    sized();
     await show({ state: "paused" });
     run(10);
     expect(draws()).toBe(1);
@@ -120,7 +128,6 @@ describe("Island light in Completo", () => {
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce"), media: q }));
     const draws = stubCanvas();
     const run = frames();
-    sized();
     await show({ state: "listening", level: 0.8 });
     const bar = () => parseFloat(host.querySelectorAll<HTMLElement>(".isl__bars i")[5].style.transform.replace("scaleY(", ""));
     run(1);
@@ -133,7 +140,6 @@ describe("Island light in Completo", () => {
   it("draws the rim again whenever what it shows changes", async () => {
     const draws = stubCanvas();
     const run = frames();
-    sized();
     await show({ state: "paused" });
     run(3);
     let before = draws();
@@ -157,13 +163,233 @@ describe("Island light in Completo", () => {
   it("draws the rim again when the browser hands back a blank canvas", async () => {
     const draws = stubCanvas();
     const run = frames();
-    sized();
     await show({ state: "paused" });
     run(3);
     const before = draws();
     host.querySelector(".isl__rim")!.dispatchEvent(new Event("contextrestored"));
     run(1);
     expect(draws()).toBe(before + 1);
+  });
+});
+
+describe("Island light after stop", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("is lit on the first frame after stop, with no dark gap", async () => {
+    const rim = stubCanvas();
+    const run = frames();
+    await show({ state: "listening" });
+    run(5);
+    expect(rim.lit()).toEqual([]);
+    await show({ state: "transcribing" });
+    run(1);
+    expect(rim.lit().length).toBeGreaterThan(0);
+  });
+
+  it("lets the pulses of the voice finish their run", async () => {
+    const rim = stubCanvas();
+    const run = frames();
+    await show({ state: "listening", level: 1 });
+    run(60);
+    // The voice pulse is well round the rim by now.
+    const far = Math.max(...rim.lit());
+    expect(far).toBeGreaterThan(20);
+    await show({ state: "transcribing" });
+    run(1);
+    expect(Math.max(...rim.lit())).toBeGreaterThanOrEqual(far);
+    // And the first working pulse leaves the top centre at the same time.
+    expect(Math.min(...rim.lit())).toBeLessThan(10);
+  });
+
+  it("starts a new dictation with a clean rim", async () => {
+    const rim = stubCanvas();
+    const run = frames();
+    await show({ state: "transcribing" });
+    run(30);
+    await show({ state: "listening" });
+    run(1);
+    expect(rim.lit()).toEqual([]);
+  });
+});
+
+describe("Island shape", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("comes in at the width of its state", async () => {
+    stubCanvas();
+    const run = frames();
+    await show({ state: "listening" });
+    run(1);
+    expect(inset()).toBe(4);
+  });
+
+  it("morphs in under 0.3 s, the rim on its edge at every frame", async () => {
+    const rim = stubCanvas();
+    const run = frames();
+    await show({ state: "listening" });
+    run(5);
+    await show({ state: "transcribing" });
+    const seen: number[] = [];
+    for (let i = 0; i < 19; i++) {
+      run(1);
+      seen.push(inset());
+      expect(rim.left()).toBeCloseTo(inset() + RIM, 0);
+    }
+    expect(seen[0]).toBeGreaterThan(4);
+    expect(seen[0]).toBeLessThan(42);
+    expect(seen).toEqual([...seen].sort((a, b) => a - b));
+    expect(seen[18]).toBe(42);
+  });
+
+  it("changes course from wherever it is, without a jump", async () => {
+    stubCanvas();
+    const run = frames();
+    await show({ state: "listening" });
+    run(5);
+    await show({ state: "transcribing" });
+    run(4);
+    const midway = inset();
+    expect(midway).toBeLessThan(42);
+    await show({ state: "done", delivery: "pasted" });
+    run(1);
+    expect(inset()).toBeGreaterThanOrEqual(midway);
+    expect(inset() - midway).toBeLessThan((66 - midway) / 2);
+    run(20);
+    expect(inset()).toBe(66);
+  });
+
+  it("never resizes the canvas while the pill changes width", async () => {
+    stubCanvas();
+    const run = frames();
+    const resized = vi.spyOn(HTMLCanvasElement.prototype, "width", "set");
+    await show({ state: "listening" });
+    run(3);
+    expect(resized).toHaveBeenCalledTimes(1);
+    // Widest state (280 x 48) plus the light's margin.
+    expect(resized).toHaveBeenCalledWith(292);
+    for (const state of ["paused", "listening", "transcribing", "done", "error"] as const) {
+      await show({ state, delivery: "pasted" });
+      run(8);
+    }
+    expect(resized).toHaveBeenCalledTimes(1);
+  });
+
+  it("sizes the canvas again when the zoom or the monitor's pixel ratio changes", async () => {
+    stubCanvas();
+    const run = frames();
+    const resized = vi.spyOn(HTMLCanvasElement.prototype, "width", "set");
+    await show({ state: "listening" });
+    run(2);
+    await show({ state: "listening", scale: 1.25 });
+    run(2);
+    expect(resized).toHaveBeenLastCalledWith(365);
+    // Dragged to a monitor at 200 %.
+    vi.stubGlobal("devicePixelRatio", 2);
+    run(2);
+    expect(resized).toHaveBeenLastCalledWith(730);
+    expect(resized).toHaveBeenCalledTimes(3);
+  });
+
+  it("snaps to the new width under reduced motion", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce"), media: q }));
+    stubCanvas();
+    const run = frames();
+    await show({ state: "listening" });
+    run(2);
+    await show({ state: "transcribing" });
+    run(1);
+    expect(inset()).toBe(42);
+  });
+
+  it("keeps its words and width while it fades out", async () => {
+    stubCanvas();
+    const run = frames();
+    await show({ state: "done", delivery: "pasted" });
+    run(2);
+    await show({ state: "idle", delivery: null });
+    run(5);
+    expect(island().dataset.shown).toBe("false");
+    expect(island().dataset.state).toBe("done");
+    expect(island().textContent).toContain("Pegado");
+    expect(inset()).toBe(66);
+  });
+
+  it("keeps the clock it had when a recording is discarded", async () => {
+    await show({ state: "listening", elapsedMs: 5000 });
+    await show({ state: "idle", elapsedMs: 0 });
+    expect(island().textContent).toContain("0:05");
+  });
+
+  it("morphs from the fading pill when the next dictation starts at once", async () => {
+    stubCanvas();
+    const run = frames();
+    await show({ state: "done", delivery: "pasted" });
+    run(2);
+    await show({ state: "idle" });
+    await show({ state: "listening" });
+    run(1);
+    expect(inset()).toBeGreaterThan(4);
+  });
+});
+
+describe("Island waiting for the delivery", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps the transcribing face until it is known where the text went", async () => {
+    await show({ state: "done", delivery: null });
+    expect(island().textContent).toContain("Transcribiendo");
+    expect(island().dataset.state).toBe("transcribing");
+    await show({ state: "done", delivery: "pasted" });
+    expect(island().textContent).toContain("Pegado");
+    expect(island().dataset.state).toBe("done");
+  });
+
+  it("gives up waiting after 3 s and says it is done", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await show({ state: "done", delivery: null });
+    await act(async () => void vi.advanceTimersByTime(2900));
+    expect(island().textContent).toContain("Transcribiendo");
+    await act(async () => void vi.advanceTimersByTime(200));
+    expect(island().textContent).toContain("Listo");
+  });
+
+  it("shows the whole rim green about half a second before a pasted dictation leaves", async () => {
+    const rim = stubCanvas();
+    const run = frames();
+    await show({ state: "done", delivery: null });
+    run(3);
+    await show({ state: "done", delivery: "pasted" });
+    // Rust leaves 1400 ms after Ctrl+V: full by 1000 ms (63 frames).
+    run(63);
+    expect(rim.lit()).toHaveLength(160);
+  });
+});
+
+describe("Island motion", () => {
+  // Vitest empties imported stylesheets: read the file itself.
+  let css = "";
+  beforeEach(async () => {
+    const fs = (await import(/* @vite-ignore */ "node:fs" as string)) as { readFileSync: (p: string, enc: string) => string };
+    css = fs.readFileSync(`${(import.meta as unknown as { dirname: string }).dirname}/island.css`, "utf8");
+  });
+
+  // Widths are never animated: the shape moves by transform and clipping.
+  it("never transitions a layout property, and moves in under 0.3 s", () => {
+    const moving = [...css.matchAll(/transition:\s*([^;]+);/g)].map((m) => m[1]).join();
+    expect(moving).toContain("transform 0.29s");
+    expect(moving).not.toMatch(/width|height|padding|margin|left|top/);
+  });
+
+  it("brings the content in at once, with no delay", () => {
+    const times = [...css.matchAll(/animation:\s*isl-in([^;]+);/g)].map((m) => m[1].match(/[\d.]+s/g));
+    expect(times).toEqual([["0.29s"]]);
+    expect(css).not.toContain("animation-delay");
   });
 });
 
@@ -280,6 +506,6 @@ describe("Island frame pace", () => {
     expect(onPace).not.toHaveBeenCalled();
     await show({ state: "idle", onPace });
     expect(onPace).toHaveBeenCalledTimes(1);
-    expect(onPace).toHaveBeenCalledWith({ frames: 3, late: 1, worstMs: 100 });
+    expect(onPace).toHaveBeenCalledWith({ frames: 3, late: 1, worstMs: 100, p95: 100 });
   });
 });
