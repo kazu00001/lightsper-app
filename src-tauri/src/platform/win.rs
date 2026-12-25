@@ -775,6 +775,13 @@ pub fn trim_when_idle<R: Runtime>(w: &WebviewWindow<R>) {
 /// back to the normal memory target. Every show goes through here first, so
 /// a window on screen is never left resting.
 fn webview_shown<R: Runtime>(w: &WebviewWindow<R>) {
+    wake_page(w).wait();
+}
+
+/// `webview_shown` without the wait: for a window that shows a little later
+/// (the capture overlays, woken before the screen grab). The caller waits on
+/// the result right before showing it.
+pub fn wake_page<R: Runtime>(w: &WebviewWindow<R>) -> super::PageWake {
     let was_resting = rest_book(|b| b.shown(w.label()));
     let (tx, rx) = std::sync::mpsc::channel::<()>();
     let _ = w.with_webview(move |pw| unsafe {
@@ -789,11 +796,9 @@ fn webview_shown<R: Runtime>(w: &WebviewWindow<R>) {
         }
         let _ = tx.send(());
     });
-    if was_resting {
-        // Off the UI thread the wake is queued: let it land before the window
-        // appears, so the window never shows without its page.
-        let _ = rx.recv_timeout(WAKE_WAIT);
-    }
+    // Off the UI thread the wake is queued: waiting lets it land before the
+    // window appears, so the window never shows without its page.
+    super::PageWake(was_resting.then_some((rx, WAKE_WAIT)))
 }
 
 /// Windows "Text size" setting (HKCU\Software\Microsoft\Accessibility).

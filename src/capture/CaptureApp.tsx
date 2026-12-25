@@ -200,6 +200,8 @@ export function CaptureApp() {
   const toolsRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
+  /** Something is painted on the annotation canvas. */
+  const canvasPainted = useRef(false);
   const history = useRef(new History<Ann[]>([]));
   const drag = useRef<Drag | null>(null);
   const pending = useRef<{ p: Point; shift: boolean; pts: Point[] } | null>(null);
@@ -209,6 +211,11 @@ export function CaptureApp() {
 
   const layout = useMemo(() => computeLayout(session, viewport), [session, viewport]);
   const mode = session?.mode ?? "image";
+  // The editor's selection is the whole image. `begin` may have placed it for
+  // an estimated viewport (see sessionViewport): follow the real one.
+  useLayoutEffect(() => {
+    if (session?.mode === "editor") setSel(layout.frame);
+  }, [session, layout]);
   const drawing = tool !== "pointer";
   // Windows a click can take (CSS px, front to back); empty while off.
   const wins = useMemo(
@@ -346,13 +353,18 @@ export function CaptureApp() {
     if (!g) return;
     const dpr = window.devicePixelRatio || 1;
     const { sel, anns, layout, selectedId, textEdit } = live.current;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, c.width, c.height);
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const d = drag.current;
     const list = anns.filter((a) => a.id !== textEdit?.replace?.id);
     const draft = d?.kind === "draw" ? d.ann : null;
-    if (!list.length && !draft) return;
+    const empty = !list.length && !draft;
+    // Every selection-drag frame lands here: clearing a blank full-screen
+    // canvas would still make the compositor upload it again.
+    if (empty && !canvasPainted.current) return;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, c.width, c.height);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    canvasPainted.current = !empty;
+    if (empty) return;
     const src = { img: imgRef.current, frame: layout.frame, scale: layout.scale };
     const nums = stepNumbers(anns);
     g.save();
@@ -386,6 +398,7 @@ export function CaptureApp() {
     const dpr = window.devicePixelRatio || 1;
     c.width = Math.round(viewport.w * dpr);
     c.height = Math.round(viewport.h * dpr);
+    canvasPainted.current = false; // sizing a canvas blanks it
     redraw();
   }, [viewport, redraw]);
 

@@ -43,6 +43,24 @@ mod fallback;
 #[cfg(not(windows))]
 pub use fallback::*;
 
+/// A page told to wake up ahead of its window showing (see `wake_page`).
+pub struct PageWake(Option<(std::sync::mpsc::Receiver<()>, std::time::Duration)>);
+
+impl PageWake {
+    /// Wait, bounded, until the page heard it. Returns at once for a page
+    /// that was already awake, or that has heard it by now.
+    pub fn wait(self) {
+        if let Some((heard, limit)) = self.0 {
+            let _ = heard.recv_timeout(limit);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn wake_page<R: tauri::Runtime>(_w: &tauri::WebviewWindow<R>) -> PageWake {
+    PageWake(None)
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Rect {

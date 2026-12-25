@@ -53,3 +53,8 @@ pub async fn rpc_bin(_app: &AppHandle, _window: &WebviewWindow, method: &str, _a
 pub fn protocol(_app: &AppHandle, _path: &str) -> Option<ProtoResponse> {
     None
 }
+
+/// Window event hook: `true` = prevent the close.
+pub fn on_close_requested(_app: &AppHandle, _label: &str) -> bool {
+    false
+}
