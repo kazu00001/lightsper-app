@@ -1147,17 +1147,20 @@ fn foreground_in_menu() -> bool {
     }
 }
 
-/// Send exactly one Ctrl+V to the focused control.
-pub fn send_paste() {
+/// Send exactly one Ctrl+V to the focused control. Answers how long it waited
+/// for the keys of the hotkey to go up (latency log).
+pub fn send_paste() -> Duration {
     if foreground_in_menu() {
         log::warn!("paste: the target window is in menu mode");
     }
     let held = modifier_down();
+    let t0 = Instant::now();
     if !wait_modifiers_released(Duration::from_millis(1200)) {
         // Still held: lift them logically so the paste is a clean Ctrl+V.
         let ups: Vec<INPUT> = MODIFIERS.iter().map(|vk| key_input(*vk, true)).collect();
         send(&ups);
     }
+    let waited = t0.elapsed();
     let keys = [
         key_input(VK_CONTROL, false),
         key_input(VK_V, false),
@@ -1171,6 +1174,7 @@ pub fn send_paste() {
     } else {
         log::info!("paste: Ctrl+V sent (held at start: {:?})", held.map(|v| v.0));
     }
+    waited
 }
 
 /// Send exactly one Ctrl+C to the focused control ("Editar con la voz"
