@@ -52,18 +52,32 @@ pub fn plan(duration: f64, start: f64, end: f64) -> Option<Plan> {
     })
 }
 
-/// ffmpeg arguments for a plan (`Whole` needs no ffmpeg: copy the file).
-pub fn plan_args(p: &Plan, input: &Path, out: &Path, enc: Encoder, fps: u32) -> Vec<String> {
+/// What the new file's name says was done: `Video (<suffix>).mp4`.
+pub fn suffix(p: &Plan, mute: bool) -> &'static str {
+    match (p, mute) {
+        (_, false) => "recorte",
+        (Plan::Whole, true) => "sin sonido",
+        (_, true) => "recorte sin sonido",
+    }
+}
+
+/// ffmpeg arguments for a plan. `mute` leaves every sound track out. Empty
+/// for `Whole` with its sound: that needs no ffmpeg, the file is copied.
+pub fn plan_args(p: &Plan, input: &Path, out: &Path, enc: Encoder, fps: u32, mute: bool) -> Vec<String> {
     let input = input.to_string_lossy().to_string();
     let out = out.to_string_lossy().to_string();
     let mut a: Vec<String> = ["-y", "-hide_banner", "-loglevel", "error"]
         .map(String::from)
         .to_vec();
     match *p {
-        Plan::Whole => return Vec::new(),
+        Plan::Whole if !mute => return Vec::new(),
+        Plan::Whole => {
+            a.extend(["-i".into(), input]);
+            a.extend(["-map", "0:v:0", "-c", "copy"].map(String::from));
+        }
         Plan::CopyHead { end } => {
             a.extend(["-i".into(), input, "-t".into(), format!("{end:.3}")]);
-            a.extend(["-map", "0", "-c", "copy"].map(String::from));
+            a.extend(["-map", if mute { "0:v:0" } else { "0" }, "-c", "copy"].map(String::from));
         }
         Plan::Reencode { start, end } => {
             a.extend([
@@ -74,9 +88,15 @@ pub fn plan_args(p: &Plan, input: &Path, out: &Path, enc: Encoder, fps: u32) -> 
                 "-t".into(),
                 format!("{:.3}", end - start),
             ]);
-            a.extend(["-map", "0:v:0", "-map", "0:a?", "-vf", "format=nv12"].map(String::from));
+            a.extend(["-map", "0:v:0"].map(String::from));
+            if !mute {
+                a.extend(["-map", "0:a?"].map(String::from));
+            }
+            a.extend(["-vf", "format=nv12"].map(String::from));
             a.extend(encoder_args(enc, Profile::Record, fps));
-            a.extend(["-c:a", "aac", "-b:a", "160k"].map(String::from));
+            if !mute {
+                a.extend(["-c:a", "aac", "-b:a", "160k"].map(String::from));
+            }
         }
     }
     a.extend(["-movflags".into(), "+faststart".into(), out]);
@@ -337,7 +357,7 @@ mod tests {
     fn args_per_plan() {
         let i = Path::new("in.mp4");
         let o = Path::new("out.mp4");
-        let head = plan_args(&Plan::CopyHead { end: 4.5 }, i, o, Encoder::Nvenc, 30).join(" ");
+        let head = plan_args(&Plan::CopyHead { end: 4.5 }, i, o, Encoder::Nvenc, 30, false).join(" ");
         assert_eq!(head, "-y -hide_banner -loglevel error -i in.mp4 -t 4.500 -map 0 -c copy -movflags +faststart out.mp4");
         let re = plan_args(
             &Plan::Reencode {
@@ -348,10 +368,35 @@ mod tests {
             o,
             Encoder::Nvenc,
             30,
+            false,
         )
         .join(" ");
         assert!(re.starts_with("-y -hide_banner -loglevel error -ss 2.000 -i in.mp4 -t 5.250 -map 0:v:0 -map 0:a? -vf format=nv12 -c:v h264_nvenc"));
         assert!(re.ends_with("-c:a aac -b:a 160k -movflags +faststart out.mp4"));
+        assert!(plan_args(&Plan::Whole, i, o, Encoder::Nvenc, 30, false).is_empty(), "the file is copied");
+    }
+
+    #[test]
+    fn without_sound_only_the_picture_is_kept_and_whole_videos_are_not_encoded_again() {
+        let (i, o) = (Path::new("in.mp4"), Path::new("out.mp4"));
+        let args = |p: Plan| plan_args(&p, i, o, Encoder::Nvenc, 30, true).join(" ");
+        assert_eq!(args(Plan::Whole), "-y -hide_banner -loglevel error -i in.mp4 -map 0:v:0 -c copy -movflags +faststart out.mp4");
+        assert_eq!(
+            args(Plan::CopyHead { end: 4.5 }),
+            "-y -hide_banner -loglevel error -i in.mp4 -t 4.500 -map 0:v:0 -c copy -movflags +faststart out.mp4"
+        );
+        let re = args(Plan::Reencode { start: 2.0, end: 7.25 });
+        assert!(re.contains("-map 0:v:0 -vf format=nv12 -c:v h264_nvenc"), "{re}");
+        assert!(!re.contains("0:a") && !re.contains("-c:a"), "{re}");
+    }
+
+    #[test]
+    fn the_name_says_what_was_done_to_the_video() {
+        let head = Plan::CopyHead { end: 4.5 };
+        assert_eq!(suffix(&Plan::Whole, false), "recorte");
+        assert_eq!(suffix(&head, false), "recorte");
+        assert_eq!(suffix(&Plan::Whole, true), "sin sonido");
+        assert_eq!(suffix(&head, true), "recorte sin sonido");
     }
 
     #[test]

@@ -363,9 +363,11 @@ pub async fn rpc(
                 path: PathBuf,
                 start: f64,
                 end: f64,
+                #[serde(default)]
+                mute: bool,
             }
             let x: A = parse_args(a)?;
-            let out = trim::trim(app, x.path, x.start, x.end).await?;
+            let out = trim::trim(app, x.path, x.start, x.end, x.mute).await?;
             ok(json!({ "path": out }))
         }
         "probe" => {

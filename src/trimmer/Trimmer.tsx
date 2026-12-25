@@ -13,7 +13,7 @@ import { orTell } from "../shared/tell";
 import { RpcError } from "../shared/rpc";
 import { Button, IconButton, Keycaps, Spinner } from "../shared/ui";
 import { Digits } from "../recbar/Digits";
-import { IconClose, IconFolder, IconPause, IconPlay, IconScissors } from "../recbar/icons";
+import { IconClose, IconFolder, IconMuted, IconPause, IconPlay, IconScissors, IconSound } from "../recbar/icons";
 import { formatTime, MIN_CLIP, setHandle, xToTime, type Range } from "./timeline";
 
 interface Probe {
@@ -56,6 +56,8 @@ export function Trimmer({ path }: { path: string }) {
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   // The webview cannot decode this file: the bar still works, the picture does not.
   const [noPreview, setNoPreview] = useState(false);
+  // Save without sound; the preview goes silent too.
+  const [mute, setMute] = useState(false);
   const dragging = useRef<"start" | "end" | "seek" | null>(null);
   // The latest marks, for the preview's stop timer.
   const rangeNow = useRef(range);
@@ -126,12 +128,12 @@ export function Trimmer({ path }: { path: string }) {
     videoPause();
     setPhase({ kind: "saving" });
     try {
-      const r = await recording.trim(path, range.start, range.end);
+      const r = await recording.trim(path, range.start, range.end, mute);
       setPhase({ kind: "saved", path: r.path });
     } catch (e) {
       setPhase({ kind: "error", message: e instanceof RpcError ? e.message : "No se pudo recortar el video." });
     }
-  }, [phase.kind, probe, path, range]);
+  }, [phase.kind, probe, path, range, mute]);
 
   const copyGif = useCallback(async () => {
     if (phase.kind === "saving" || phase.kind === "gif" || !probe) return;
@@ -322,6 +324,7 @@ export function Trimmer({ path }: { path: string }) {
             src={convertFileSrc(path)}
             preload="auto"
             hidden={noPreview}
+            muted={mute}
             onClick={togglePlay}
             onPlay={() => setPlaying(true)}
             onPause={() => {
@@ -347,6 +350,11 @@ export function Trimmer({ path }: { path: string }) {
             <IconButton label={playing ? "Pausar" : "Reproducir el tramo"} onClick={togglePlay}>
               {playing ? <IconPause /> : <IconPlay />}
             </IconButton>
+            {probe.hasAudio && (
+              <IconButton label={mute ? "Volver a poner el sonido" : "Quitar el sonido"} onClick={() => setMute((m) => !m)}>
+                {mute ? <IconMuted /> : <IconSound />}
+              </IconButton>
+            )}
             <span className="tr__time">
               <Digits text={formatTime(time)} />{" "}
               <span className="tr__total">
@@ -418,7 +426,7 @@ export function Trimmer({ path }: { path: string }) {
               </Button>
             )}
             <Button variant="primary" loading={busy} disabled={clipLen < MIN_CLIP || makingGif} onClick={() => void save()}>
-              {busy ? "Guardando…" : "Guardar tramo"}
+              {busy ? "Guardando…" : mute ? "Guardar sin sonido" : "Guardar tramo"}
             </Button>
           </div>
         </div>

@@ -1,6 +1,13 @@
 {
   "releases": [
     {
+      "version": "0.6.12",
+      "date": "2026-12-22",
+      "items": [
+        { "title":"Videos sin sonido", "body":"En Recortar video, el botón del parlante le quita el sonido al video entero o al tramo que elijas. Se guarda como un archivo nuevo, ya copiado para pegar, y el original queda igual.", "art":"record" }
+      ]
+    },
+    {
       "version": "0.6.5",
       "date": "2026-12-15",
       "items": [
