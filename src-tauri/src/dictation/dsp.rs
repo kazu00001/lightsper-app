@@ -334,7 +334,8 @@ pub struct ChunkCfg {
 }
 
 impl ChunkCfg {
-    /// While dictating: cut every 20–45 s at a pause, so the final upload is short.
+    /// While dictating: cut every 20–45 s at a pause, so the final upload is
+    /// short and no word is split between two uploads.
     pub const STREAM: ChunkCfg = ChunkCfg {
         min: 20 * RATE as usize,
         max: 45 * RATE as usize,
@@ -355,30 +356,20 @@ impl ChunkCfg {
     };
 }
 
-/// Where to cut `samples[from..]`: at the quietest frame near the end of the
-/// window, but only if it is a real pause — unless the window reached `max`,
-/// where the cut is forced. `None` = keep accumulating.
-pub fn plan_cut(samples: &[f32], from: usize, cfg: ChunkCfg) -> Option<usize> {
-    let len = samples.len();
-    if from >= len || len - from < cfg.min {
-        return None;
-    }
-    let forced = len - from >= cfg.max;
-    let end = len.min(from + cfg.max);
+/// Where to cut `samples[from..]` when it has to be cut: at the quietest
+/// frame near the end of the window (`cfg.max` at most). It can land inside a
+/// word, so while dictating `plan_pause_cut` waits for a pause first.
+fn quietest_cut(samples: &[f32], from: usize, cfg: ChunkCfg) -> usize {
+    let end = samples.len().min(from + cfg.max);
     let start = (from + cfg.min).max(end.saturating_sub(cfg.search)).min(end);
-    let thr = speech_threshold(&frame_rms(&samples[from..end], FRAME));
     let window = &samples[start..end];
-    let rms = frame_rms(window, FRAME);
-    let (best, best_rms) = rms
+    let quietest = frame_rms(window, FRAME)
         .iter()
         .enumerate()
         .filter(|(i, _)| (i + 1) * FRAME <= window.len())
-        .fold((None, f32::MAX), |(bi, br), (i, &r)| if r <= br { (Some(i), r) } else { (bi, br) });
-    let best = best?;
-    if !forced && best_rms > thr {
-        return None;
-    }
-    Some(start + best * FRAME + FRAME / 2)
+        .fold((None, f32::MAX), |(bi, br), (i, &r)| if r <= br { (Some(i), r) } else { (bi, br) })
+        .0;
+    quietest.map_or(end, |i| start + i * FRAME + FRAME / 2)
 }
 
 /// Shortest silence that counts as a pause between phrases (300 ms).
@@ -386,7 +377,7 @@ pub const PAUSE_FRAMES: usize = 15;
 
 /// Where to cut `samples[from..]` at a real pause: the middle of the latest
 /// silence of at least `PAUSE_FRAMES` past `cfg.min`. With no such pause,
-/// wait — unless the window reached `cfg.max`, where `plan_cut` forces one.
+/// wait — unless the window reached `cfg.max`, where the cut is forced.
 pub fn plan_pause_cut(samples: &[f32], from: usize, cfg: ChunkCfg) -> Option<usize> {
     let len = samples.len();
     if from >= len || len - from < cfg.min {
@@ -406,7 +397,7 @@ pub fn plan_pause_cut(samples: &[f32], from: usize, cfg: ChunkCfg) -> Option<usi
     }
     match best {
         Some(f) => Some(from + f * FRAME),
-        None if len - from >= cfg.max => plan_cut(samples, from, cfg),
+        None if len - from >= cfg.max => Some(quietest_cut(samples, from, cfg)),
         None => None,
     }
 }
@@ -420,7 +411,7 @@ pub fn split_all(samples: &[f32], cfg: ChunkCfg) -> Vec<Range<usize>> {
             out.push(from..samples.len());
             break;
         }
-        let cut = plan_cut(samples, from, cfg).unwrap_or(from + cfg.max).max(from + 1);
+        let cut = quietest_cut(samples, from, cfg).max(from + 1);
         out.push(from..cut);
         from = cut;
     }
@@ -936,44 +927,33 @@ mod tests {
         assert!(cut <= ChunkCfg::LOCAL_STREAM.max, "{}", secs(cut));
     }
 
+    // A dictation sent to Groq was cut at the first quiet 20 ms past 20 s,
+    // which the closure of a "p" or a "t" is: the word lost its end.
     #[test]
-    fn plan_cut_waits_for_min_length() {
-        let x = tone(3.0, 0.1, 200.0, RATE);
-        assert_eq!(plan_cut(&x, 0, SMALL), None);
+    fn a_streamed_dictation_is_never_cut_inside_a_word() {
+        let x = speech_then(&[(true, 20.3), (false, 0.08), (true, 1.0)]);
+        assert_eq!(plan_pause_cut(&x, 0, ChunkCfg::STREAM), None);
     }
 
     #[test]
-    fn plan_cut_cuts_inside_a_pause() {
-        let mut x = tone(5.0, 0.1, 200.0, RATE);
-        x.extend(silence(0.4, RATE));
-        x.extend(tone(0.8, 0.1, 200.0, RATE));
-        let cut = plan_cut(&x, 0, SMALL).expect("cut");
-        let at = cut as f32 / RATE as f32;
-        assert!(at > 5.0 && at < 5.4, "cut at {at}s");
+    fn a_streamed_dictation_is_cut_at_the_first_pause_past_20_seconds() {
+        let x = speech_then(&[(true, 21.0), (false, 0.4), (true, 0.5)]);
+        let at = secs(plan_pause_cut(&x, 0, ChunkCfg::STREAM).expect("cut"));
+        assert!(at > 21.1 && at < 21.3, "cut at {at}s");
     }
 
     #[test]
-    fn plan_cut_waits_when_no_pause_and_under_max() {
-        let x = tone(6.0, 0.1, 200.0, RATE);
-        assert_eq!(plan_cut(&x, 0, SMALL), None);
+    fn a_forced_cut_takes_the_quietest_moment_near_the_maximum() {
+        let x = speech_then(&[(true, 7.0), (false, 0.08), (true, 2.0)]);
+        let at = secs(quietest_cut(&x, 0, SMALL));
+        assert!(at > 7.0 && at < 7.08, "cut at {at}s");
     }
 
     #[test]
-    fn plan_cut_forces_at_max() {
+    fn a_forced_cut_stays_near_the_maximum_without_a_quiet_moment() {
         let x = tone(9.0, 0.1, 200.0, RATE);
-        let cut = plan_cut(&x, 0, SMALL).expect("forced");
+        let cut = quietest_cut(&x, 0, SMALL);
         assert!(cut <= SMALL.max && cut >= SMALL.max - SMALL.search);
-    }
-
-    #[test]
-    fn plan_cut_respects_offset() {
-        let mut x = tone(10.0, 0.1, 200.0, RATE);
-        x.extend(tone(5.0, 0.1, 200.0, RATE));
-        x.extend(silence(0.4, RATE));
-        x.extend(tone(0.5, 0.1, 200.0, RATE));
-        let from = 10 * RATE as usize;
-        let at = plan_cut(&x, from, SMALL).expect("cut") as f32 / RATE as f32;
-        assert!(at > 15.0 && at < 15.4, "cut at {at}s");
     }
 
     #[test]
