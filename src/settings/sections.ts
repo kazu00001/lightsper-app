@@ -112,7 +112,7 @@ export const SECTIONS: SectionDef[] = [
     group: "app",
     title: "Aplicación",
     subtitle: "Arranque y guía de inicio",
-    keywords: ["iniciar", "inicio", "arranque", "computadora", "guía", "bienvenida", "privacidad", "bandeja", "segundo plano", "windows", "exportar configuración", "importar configuración", "restablecer configuración"],
+    keywords: ["iniciar", "inicio", "arranque", "computadora", "pc", "guía", "bienvenida", "privacidad", "bandeja", "segundo plano", "windows", "exportar configuración", "importar configuración", "restablecer configuración"],
   },
   {
     id: "power",
@@ -132,7 +132,7 @@ export const SECTIONS: SectionDef[] = [
     id: "diagnostics",
     group: "app",
     title: "Diagnóstico",
-    subtitle: "Vigilancia y registro de la sesión",
+    subtitle: "Reinicio y registro de la sesión",
     keywords: ["registro", "logs", "eventos", "reiniciar", "carpetas", "vigilancia", "errores", "privacidad", "datos", "problemas"],
   },
 ];

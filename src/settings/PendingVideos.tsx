@@ -7,6 +7,7 @@ import { app, recording } from "../shared/api";
 import { orTell } from "../shared/tell";
 import type { PendingVideo } from "../shared/types";
 import { Button, ConfirmButton, Group, formatBytes, formatWhen } from "../shared/ui";
+import { useFocusNeighbour } from "./focus";
 import { Notice } from "./parts";
 import { errorText } from "./useSectionSave";
 
@@ -22,6 +23,7 @@ export function PendingVideos() {
       .catch((e) => setError(errorText(e, "No se pudo leer la lista de videos pendientes.")));
   }, []);
   useEffect(load, [load]);
+  const focusNext = useFocusNeighbour(".pending-videos .list-row button:last-child", items?.length ?? 0);
 
   const recover = async (id: string) => {
     setBusy(id);
@@ -48,9 +50,9 @@ export function PendingVideos() {
   return (
     <Group title="Videos pendientes de recuperación" aside={<span className="muted small">Grabaciones que no se terminaron de guardar</span>}>
       <div className="group-pad">
-    <div className="list">
+    <div className="list pending-videos">
       {error && <Notice tone="error">{error}</Notice>}
-      {(items ?? []).map((v) => {
+      {(items ?? []).map((v, i) => {
         const path = recovered[v.id];
         return (
           <div key={v.id} className="list-row">
@@ -74,7 +76,7 @@ export function PendingVideos() {
                 <Button size="s" variant="primary" icon={<RotateCcw size={14} />} loading={busy === v.id} onClick={() => void recover(v.id)}>
                   Recuperar
                 </Button>
-                <ConfirmButton icon={<Trash2 size={14} />} label="Descartar" confirmLabel="¿Descartar?" onConfirm={() => void discard(v.id)} />
+                <ConfirmButton icon={<Trash2 size={14} />} label="Descartar" confirmLabel="¿Descartar?" onConfirm={() => (focusNext(i), void discard(v.id))} />
               </>
             )}
           </div>

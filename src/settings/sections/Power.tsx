@@ -1,9 +1,9 @@
 // Consumo: how much of the app stays loaded. Every feature works in every
 // level; each card says what that level takes away before it is chosen.
 
-import { useRef, type KeyboardEvent } from "react";
 import type { PowerLevel } from "../../shared/types";
 import { Group } from "../../shared/ui";
+import { useRovingChoice } from "../../shared/ui/roving";
 import { SectionHeader } from "../parts";
 import { useSectionSave } from "../useSectionSave";
 
@@ -37,24 +37,14 @@ const LEVELS: LevelInfo[] = [
   },
 ];
 
-const ORDER = LEVELS.map((l) => l.value);
-
 export function PowerSection() {
   const sv = useSectionSave();
   // "saver" is the former Ultra ahorro, merged into Liviano.
   const raw: string | undefined = sv.settings.appearance.power;
   const power: PowerLevel = raw === "light" || raw === "saver" ? "light" : "normal";
-  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const roving = useRovingChoice();
   const choose = (value: PowerLevel) => {
     if (value !== power) sv.save({ appearance: { power: value } });
-  };
-  const onKey = (e: KeyboardEvent, i: number) => {
-    const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
-    if (!step) return;
-    e.preventDefault();
-    const next = Math.min(ORDER.length - 1, Math.max(0, i + step));
-    choose(ORDER[next]);
-    buttons.current[next]?.focus();
   };
 
   return (
@@ -62,22 +52,17 @@ export function PowerSection() {
       <SectionHeader id="power" save={sv} />
       <Group title="Nivel de consumo">
         <p className="power-lead">Todas las funciones andan en los dos niveles. Lo que cambia es cuánto de la app queda listo en memoria.</p>
-        <div className="power-list" role="radiogroup" aria-label="Nivel de consumo">
-          {LEVELS.map((l, i) => {
+        <div {...roving} className="power-list" role="radiogroup" aria-label="Nivel de consumo">
+          {LEVELS.map((l) => {
             const on = l.value === power;
             return (
               <div key={l.value} className={`power-card${on ? " is-on" : ""}`}>
                 <button
-                  ref={(el) => {
-                    buttons.current[i] = el;
-                  }}
                   type="button"
                   role="radio"
                   aria-checked={on}
-                  tabIndex={on ? 0 : -1}
                   className="power-card__pick"
                   onClick={() => choose(l.value)}
-                  onKeyDown={(e) => onKey(e, i)}
                 >
                   <strong>{l.name}</strong>
                   <span className="power-card__summary">{l.summary}</span>

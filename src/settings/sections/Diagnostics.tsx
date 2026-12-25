@@ -55,7 +55,7 @@ export function supportText(info: AppInfo | null, s: Settings, logs: LogLine[] |
     `Idioma: ${s.transcription.language}`,
     `Pegar automáticamente: ${s.transcription.autoPaste ? "sí" : "no"}`,
     `Tema: ${s.appearance.theme} (${s.appearance.mode})`,
-    `Iniciar con la computadora: ${s.app.autostart ? "sí" : "no"}`,
+    `Iniciar con la PC: ${s.app.autostart ? "sí" : "no"}`,
     `Atajos: dictado ${s.hotkeys.dictation || "-"}, captura ${s.hotkeys.capture || "-"}, grabación ${s.hotkeys.record || "-"}, portapapeles ${s.hotkeys.clipboard || "-"}`,
     "",
     `Últimas líneas del registro${logs ? "" : " (no disponible)"}`,
@@ -121,7 +121,7 @@ export function DiagnosticsSection() {
         </Field>
       </Group>
 
-      <Group title="Vigilancia">
+      <Group title="Reinicio">
         <Field label="Reiniciar Lightsper" hint="Cierra y vuelve a abrir la app. No perdés la configuración ni el historial.">
           <ConfirmButton size="m" icon={<RotateCw size={16} />} label="Reiniciar" confirmLabel="¿Reiniciar ahora?" onConfirm={() => (setRestartError(null), void app.restart().catch((e) => setRestartError(errorText(e, "No se pudo reiniciar. Probá de nuevo."))))} />
         </Field>

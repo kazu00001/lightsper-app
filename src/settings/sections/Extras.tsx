@@ -491,7 +491,7 @@ function scenes(s: Settings): Record<FeatureId, Scene> {
             </div>
           )}
           <Tray items={[["Capturar", trayKeys(h.capture)], ["Captura con espera", "3 s", true], ["Grabar video", trayKeys(h.record)]]} />
-          <div className="flash" />
+          <div className="fx-flash" />
           <div className="shot" />
         </div>
       ),
@@ -508,7 +508,7 @@ function scenes(s: Settings): Record<FeatureId, Scene> {
           <div className="find">
             {svg(13, FIND_PATHS)}
             <span>{st.typed}</span>
-            <span className="caret" />
+            <span className="fx-caret" />
           </div>
           <div className="grid">
             {Array.from({ length: 8 }, (_, i) => (
@@ -849,7 +849,7 @@ export function ExtrasSection() {
             ),
             "Terminá el dictado: se pega el audio y después el texto, con [sonido 1] en el lugar del sonido.",
           ],
-          note: "El audio se pega solo en apps que aceptan archivos, como WhatsApp, Discord o el correo. En un editor de texto queda solo el texto. Necesita «Pegar en el campo donde estabas» prendido en Transcripción. Cada sonido dura hasta 30 segundos.",
+          note: "El audio se pega solo en apps que aceptan archivos, como WhatsApp, Discord o el correo. En un editor de texto queda solo el texto. Necesita «Pegarlo en el campo exacto donde estabas» prendido en Transcripción. Cada sonido dura hasta 30 segundos.",
           on: t.soundEffects,
           set: (soundEffects) => sv.save({ transcription: { soundEffects } }),
           options: (
@@ -935,7 +935,7 @@ export function ExtrasSection() {
       items: [
         {
           id: "pause",
-          title: "Pausar los atajos",
+          title: "Pausar atajos",
           glyph: G.pause,
           text: "Agrega «Pausar atajos» al menú de la bandeja, para apagarlos un rato, por ejemplo mientras jugás, y que no choquen con las teclas del juego.",
           facts: [{ kind: "pin", content: "Aparece en el menú de la bandeja" }],
