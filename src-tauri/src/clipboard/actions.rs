@@ -160,30 +160,6 @@ pub fn remove(app: &AppHandle, id: &str) -> AppResult<()> {
     Ok(())
 }
 
-pub fn update_text(app: &AppHandle, id: &str, text: &str) -> AppResult<()> {
-    if text.trim().is_empty() {
-        return Err(AppError::new(
-            "empty_text",
-            "El texto está vacío. Escribí algo o eliminá el elemento.",
-        ));
-    }
-    let (kind, tk) = reader::text_kinds(text);
-    // Links are stored (and hashed) trimmed, like a fresh copy.
-    let text = if kind == "link" { text.trim() } else { text };
-    let ok = {
-        let conn = db::conn(app);
-        store::update_text(&conn, id, text, tk, kind, &reader::item_text_hash(kind, text))?
-    };
-    if !ok {
-        return Err(AppError::new(
-            "not_editable",
-            "Solo se pueden editar textos y enlaces.",
-        ));
-    }
-    emit_changed(app);
-    Ok(())
-}
-
 fn first_path(row: &ClipRow) -> AppResult<PathBuf> {
     row.paths
         .first()

@@ -26,7 +26,11 @@ vi.mock("../shared/rpc", () => ({
     bus.rpc.set(name, fn);
     return () => bus.rpc.delete(name);
   },
-  call: () => Promise.resolve(true),
+  call: (_module: string, method: string, args?: { id: string }) => {
+    if (method !== "get") return Promise.resolve(true);
+    state.gets.push(args!.id);
+    return Promise.resolve({ text: "texto completo" });
+  },
 }));
 
 const state = vi.hoisted(() => ({
@@ -35,18 +39,23 @@ const state = vi.hoisted(() => ({
   items: [] as unknown[],
   listError: null as Error | null,
   /** Per-test override of the list call; returning undefined falls back to `items`. */
-  listHook: null as null | ((filter: string, query: string) => Promise<unknown> | undefined),
+  listHook: null as null | ((filter: string, query: string, offset: number, limit: number) => Promise<unknown> | undefined),
   pasted: [] as string[],
   copied: [] as string[],
   pinned: [] as [string, boolean][],
   removed: [] as string[],
+  /** `limit` of every list call, in order. */
+  limits: [] as number[],
+  /** Ids whose full text was asked for. */
+  gets: [] as string[],
 }));
 
 vi.mock("../shared/api", () => ({
   app: { openSettings: () => Promise.resolve(true) },
   clipboard: {
-    list: (filter: string, query: string) => {
-      const hooked = state.listHook?.(filter, query);
+    list: (filter: string, query: string, offset = 0, limit = 60) => {
+      state.limits.push(limit);
+      const hooked = state.listHook?.(filter, query, offset, limit);
       if (hooked) return hooked;
       if (state.listError) return Promise.reject(state.listError);
       const items = (state.items as { text: string }[]).filter((i) => !query || i.text.includes(query));
@@ -158,6 +167,8 @@ beforeEach(() => {
   state.copied = [];
   state.pinned = [];
   state.removed = [];
+  state.limits = [];
+  state.gets = [];
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.ResizeObserver = class {
     observe() {}
@@ -515,5 +526,176 @@ describe("Panel clearing the search", () => {
     expect(host.querySelector<HTMLInputElement>(".cb-search input")!.value).toBe("");
     expect(selectedText()).toBe("texto 1");
     expect(list.scrollTop).toBe(0);
+  });
+});
+
+/** A backend over `db()`: pages it like the real list, so deletes and clears show. */
+function paged(db: () => ClipRow[]) {
+  state.listHook = (_filter, _query, offset, limit) => Promise.resolve({ items: db().slice(offset, offset + limit), total: db().length });
+}
+
+async function fire(name: "changed" | "opened") {
+  const { EV_CHANGED } = await import("./api");
+  await act(async () => (name === "changed" ? bus.rpc.get(EV_CHANGED)! : bus.window.get("popup:opened")!)());
+  await settle();
+}
+
+async function scrollList(top: number) {
+  const list = host.querySelector<HTMLElement>(".cb-list")!;
+  await act(async () => {
+    list.scrollTop = top;
+    list.dispatchEvent(new Event("scroll", { bubbles: true }));
+  });
+  await settle();
+}
+
+const rowIds = () => Array.from(host.querySelectorAll(".cb-row")).map((r) => r.id.slice("cb-row-".length));
+const many = (n: number) => Array.from({ length: n }, (_, i) => row({ id: `r${i}`, text: `fila ${i}` }));
+
+describe("Panel rows that are gone", () => {
+  it("clearing the history with a pinned item left shows only that item", async () => {
+    let db = [row({ id: "pin", pinned: true }), row({ id: "u1" }), row({ id: "u2" })];
+    paged(() => db);
+    await mount();
+    db = db.slice(0, 1);
+    await fire("changed");
+    expect(rowIds()).toEqual(["pin"]);
+    await fire("opened");
+    expect(rowIds()).toEqual(["pin"]);
+  });
+
+  it("deleting the oldest loaded row does not bring it back", async () => {
+    let db = [row({ id: "a" }), row({ id: "b" }), row({ id: "c" })];
+    paged(() => db);
+    await mount();
+    press("ArrowDown");
+    press("ArrowDown");
+    press("Delete");
+    press("Delete");
+    db = db.slice(0, 2);
+    await fire("changed");
+    expect(rowIds()).toEqual(["a", "b"]);
+    await fire("opened");
+    expect(rowIds()).toEqual(["a", "b"]);
+  });
+
+  it("takes a deleted row out of the kept default view at once", async () => {
+    const db = [row({ id: "a" }), row({ id: "b" })];
+    paged(() => db);
+    await mount();
+    press("Delete");
+    press("Delete");
+    await fire("opened");
+    expect(rowIds()).toEqual(["b"]);
+  });
+
+  it("a page asked for before a clear does not bring the cleared rows back", async () => {
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(300);
+    let db = many(300);
+    let land: () => void = () => {};
+    state.listHook = (_filter, _query, offset, limit) => {
+      const res = { items: db.slice(offset, offset + limit), total: db.length };
+      return offset === 0 ? Promise.resolve(res) : new Promise((r) => (land = () => r(res)));
+    };
+    await mount();
+    await scrollList(115 * 56);
+    db = db.slice(0, 1);
+    await fire("changed");
+    await act(async () => land());
+    await settle();
+    await scrollList(0);
+    expect(rowIds()).toEqual(["r0"]);
+  });
+
+  it("opening again keeps only one page of the default view", async () => {
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(300);
+    const db = many(300);
+    paged(() => db);
+    await mount();
+    await scrollList(115 * 56);
+    state.limits = [];
+    await fire("changed");
+    expect(state.limits).toEqual([240]);
+    await fire("opened");
+    state.limits = [];
+    await fire("changed");
+    expect(state.limits).toEqual([120]);
+  });
+});
+
+describe("Panel full text of long rows", () => {
+  const long = () => Array.from({ length: 20 }, (_, i) => row({ id: `l${i}`, text: "x".repeat(600), truncated: true }));
+  const wait = () => act(async () => void (await new Promise((r) => setTimeout(r, 220))));
+
+  it("arrowing over long rows fetches only the one the selection rests on", async () => {
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(700);
+    state.items = long();
+    await mount();
+    for (let i = 0; i < 10; i++) press("ArrowDown");
+    await wait();
+    expect(state.gets).toEqual(["l10"]);
+  });
+
+  it("closing before the delay fetches nothing", async () => {
+    state.items = long();
+    await mount();
+    act(() => root.unmount());
+    await wait();
+    expect(state.gets).toEqual([]);
+    root = createRoot(host);
+  });
+});
+
+describe("Panel failed first load", () => {
+  const retry = () => Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "Reintentar");
+
+  it("says so and loads again with Reintentar", async () => {
+    state.listError = new Error("boom");
+    await mount();
+    expect(host.querySelector(".cb-empty")?.textContent).toContain("No se pudo cargar. Probá de nuevo.");
+    expect(mouseDownKeepsFocus(retry()!)).toBe(true);
+    state.listError = null;
+    state.items = [row({ id: "a" })];
+    await act(async () => retry()!.click());
+    await settle();
+    expect(rowIds()).toEqual(["a"]);
+    expect(host.querySelector(".cb-empty")).toBeNull();
+  });
+
+  it("loads again when the panel opens", async () => {
+    state.listError = new Error("boom");
+    await mount();
+    state.listError = null;
+    state.items = [row({ id: "a" })];
+    await fire("opened");
+    expect(rowIds()).toEqual(["a"]);
+  });
+
+  it("a panel that loaded fetches nothing on open, as before", async () => {
+    state.items = [row({ id: "a" })];
+    await mount();
+    state.limits = [];
+    await fire("opened");
+    expect(state.limits).toEqual([]);
+  });
+});
+
+describe("Panel list for screen readers", () => {
+  it("gives every row its place in the whole history", async () => {
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(300);
+    paged(() => many(300));
+    await mount();
+    const first = host.querySelector(".cb-row")!;
+    expect([first.getAttribute("aria-posinset"), first.getAttribute("aria-setsize")]).toEqual(["1", "300"]);
+  });
+
+  it("points at no row while the selected one is scrolled out of the list", async () => {
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(300);
+    state.items = many(100);
+    await mount();
+    const input = host.querySelector(".cb-search input")!;
+    expect(input.getAttribute("aria-activedescendant")).toBe("cb-row-r0");
+    await scrollList(50 * 56);
+    expect(input.hasAttribute("aria-activedescendant")).toBe(false);
   });
 });

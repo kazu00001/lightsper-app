@@ -27,6 +27,8 @@ export const ROW_H = 56;
 interface Props {
   item: ClipRow;
   index: number;
+  /** Rows in the whole list; only a screenful of them is rendered. */
+  total: number;
   selected: boolean;
   armed: boolean;
   /** Full text for HTML5 drag of long texts (prefetched on hover). */
@@ -117,7 +119,7 @@ function stop(e: MouseEvent) {
   e.stopPropagation();
 }
 
-function RowImpl({ item, index, selected, armed, fullText, now, onHover, onAction, quickKey, quickSlot }: Props) {
+function RowImpl({ item, index, total, selected, armed, fullText, now, onHover, onAction, quickKey, quickSlot }: Props) {
   const down = useRef<{ x: number; y: number } | null>(null);
   const dragged = useRef(false);
   const isText = item.kind === "text" || item.kind === "link";
@@ -154,6 +156,8 @@ function RowImpl({ item, index, selected, armed, fullText, now, onHover, onActio
       role="option"
       id={`cb-row-${item.id}`}
       aria-selected={selected}
+      aria-setsize={total}
+      aria-posinset={index + 1}
       aria-keyshortcuts={quickKey ? `Control+${quickKey}` : undefined}
       className={`cb-row ${selected ? "is-selected" : ""} ${item.pinned ? "is-pinned" : ""}`}
       style={{ transform: `translateY(${index * ROW_H}px)` }}

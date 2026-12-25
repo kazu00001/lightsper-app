@@ -35,6 +35,8 @@ pub fn create_tables(conn: &Connection) -> rusqlite::Result<()> {
          );
          CREATE INDEX IF NOT EXISTS clipboard_items_hash ON clipboard_items(hash);
          CREATE INDEX IF NOT EXISTS clipboard_items_order ON clipboard_items(pinned DESC, last_used_at DESC);
+         -- Covers PRUNE_SQL and STATS_SQL, so neither reads a row's text.
+         CREATE INDEX IF NOT EXISTS clipboard_items_prune ON clipboard_items(pinned, last_used_at, id, kind, size_bytes);
          CREATE TABLE IF NOT EXISTS clipboard_shelf (
             id TEXT PRIMARY KEY,
             kind TEXT NOT NULL,
@@ -302,9 +304,7 @@ pub fn list(
         args.push(filter.to_string());
         wh.push(format!("kind = ?{}", args.len()));
     }
-    let mut searched = false;
     for word in fold(query).split_whitespace().take(8) {
-        searched = true;
         args.push(like_escape(word));
         wh.push(format!("search LIKE ?{} ESCAPE '\\'", args.len()));
     }
@@ -321,45 +321,23 @@ pub fn list(
             |r| r.get(0),
         )
     };
-    if !searched {
-        // Default view and kind filters: the page walks the order index and
-        // stops at LIMIT (a window total would read every row, text
-        // included). A page that is not full already gives the total; only
-        // a full page, or one past the end, needs the count.
-        let sql = format!(
-            "SELECT {} FROM clipboard_items {where_sql} ORDER BY pinned DESC, last_used_at DESC LIMIT {limit} OFFSET {offset}",
-            preview_cols(),
-        );
-        let rows = conn
-            .prepare(&sql)?
-            .query_map(rusqlite::params_from_iter(args.iter()), row)?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let n = rows.len() as u32;
-        let total = if n < limit && (n > 0 || offset == 0) {
-            offset.saturating_add(n)
-        } else {
-            count()?
-        };
-        return Ok((rows, total));
-    }
-    // A search scans every row anyway: the total rides along on every row
-    // of the page (window function), instead of a second scan for COUNT(*).
+    // The page walks the order index and stops at LIMIT: a window total
+    // would build every matching row, text included. A page that is not full
+    // already gives the total; only a full page, or one past the end, needs
+    // the count.
     let sql = format!(
-        "SELECT {}, COUNT(*) OVER () FROM clipboard_items {where_sql} ORDER BY pinned DESC, last_used_at DESC LIMIT {limit} OFFSET {offset}",
+        "SELECT {} FROM clipboard_items {where_sql} ORDER BY pinned DESC, last_used_at DESC LIMIT {limit} OFFSET {offset}",
         preview_cols(),
     );
-    let mut st = conn.prepare(&sql)?;
-    let mut total: Option<u32> = None;
-    let rows = st
-        .query_map(rusqlite::params_from_iter(args.iter()), |r| {
-            total = Some(r.get::<_, u32>(16)?);
-            row(r)
-        })?
+    let rows = conn
+        .prepare(&sql)?
+        .query_map(rusqlite::params_from_iter(args.iter()), row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let total = match total {
-        Some(t) => t,
-        // An empty page (offset past the end) carries no total: count it.
-        None => count()?,
+    let n = rows.len() as u32;
+    let total = if n < limit && (n > 0 || offset == 0) {
+        offset.saturating_add(n)
+    } else {
+        count()?
     };
     Ok((rows, total))
 }
@@ -386,30 +364,6 @@ pub fn set_pinned(conn: &Connection, id: &str, pinned: bool) -> rusqlite::Result
     Ok(conn.execute(
         "UPDATE clipboard_items SET pinned = ?2 WHERE id = ?1",
         params![id, pinned as i64],
-    )? > 0)
-}
-
-pub fn update_text(
-    conn: &Connection,
-    id: &str,
-    text: &str,
-    text_kind: Option<&str>,
-    kind: &str,
-    hash: &str,
-) -> rusqlite::Result<bool> {
-    let source: Option<String> = conn
-        .query_row(
-            "SELECT source_app FROM clipboard_items WHERE id = ?1",
-            [id],
-            |r| r.get(0),
-        )
-        .optional()?
-        .flatten();
-    let search = search_key(kind, Some(text), &[], source.as_deref(), None);
-    Ok(conn.execute(
-        "UPDATE clipboard_items SET text = ?2, text_kind = ?3, kind = ?4, hash = ?5, search = ?6, size_bytes = ?7
-         WHERE id = ?1 AND kind IN ('text', 'link')",
-        params![id, text, text_kind, kind, hash, search, text.len() as i64],
     )? > 0)
 }
 
@@ -561,9 +515,12 @@ pub fn select_prunable(
     out
 }
 
+const PRUNE_SQL: &str = "SELECT id, pinned, last_used_at FROM clipboard_items";
+const STATS_SQL: &str = "SELECT COUNT(*), COALESCE(SUM(pinned), 0), COALESCE(SUM(size_bytes), 0) FROM clipboard_items";
+
 /// (id, pinned, last_used_at) for every item: the input of select_prunable.
 fn prune_items(conn: &Connection) -> rusqlite::Result<Vec<(String, bool, i64)>> {
-    let mut st = conn.prepare("SELECT id, pinned, last_used_at FROM clipboard_items")?;
+    let mut st = conn.prepare(PRUNE_SQL)?;
     let v = st
         .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? != 0, r.get::<_, i64>(2)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -594,7 +551,7 @@ pub fn prune(
 
 pub fn stats(conn: &Connection) -> rusqlite::Result<(u32, u32, i64)> {
     conn.query_row(
-        "SELECT COUNT(*), COALESCE(SUM(pinned), 0), COALESCE(SUM(size_bytes), 0) FROM clipboard_items",
+        STATS_SQL,
         [],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )
@@ -969,7 +926,7 @@ mod tests {
     }
 
     #[test]
-    fn list_total_comes_from_the_same_query() {
+    fn a_search_reports_the_total_of_every_match() {
         let c = db();
         for i in 0..7 {
             upsert(&c, &text(&format!("nota {i}")), i).unwrap();
@@ -1021,6 +978,53 @@ mod tests {
         let (rows, _) = list(&c, "all", "", 0, 2).unwrap();
         assert_eq!(rows[0].text.as_deref(), Some("https://example.com"));
         assert_eq!(rows[1].text.as_deref(), Some("nota 6"));
+    }
+
+    // `text` sits before `pinned` in the row: reading the table walks every
+    // long text just to reach the columns after it.
+    #[test]
+    fn pruning_and_stats_never_read_the_item_texts() {
+        let c = db();
+        let plan = |sql: &str| {
+            c.query_row(&format!("EXPLAIN QUERY PLAN {sql}"), [], |r| r.get::<_, String>(3)).unwrap()
+        };
+        let covered = |sql: &str| {
+            let p = plan(sql);
+            assert!(p.contains("USING COVERING INDEX clipboard_items_prune"), "{sql}: {p}");
+        };
+        covered(PRUNE_SQL);
+        covered(STATS_SQL);
+        // A database from before the index gets it, rows untouched.
+        upsert(&c, &text("hola"), 1).unwrap();
+        c.execute_batch("DROP INDEX clipboard_items_prune").unwrap();
+        let before = list(&c, "all", "", 0, 10).unwrap();
+        create_tables(&c).unwrap();
+        covered(PRUNE_SQL);
+        covered(STATS_SQL);
+        assert_eq!(list(&c, "all", "", 0, 10).unwrap(), before);
+    }
+
+    #[test]
+    fn search_pages_keep_pins_first_filters_words_and_totals() {
+        let c = db();
+        let mut ids = Vec::new();
+        for i in 0..6 {
+            ids.push(upsert(&c, &text(&format!("alfa nota {i}")), i).unwrap().id().to_string());
+        }
+        upsert(&c, &text("alfa sola"), 50).unwrap();
+        let mut link = text("https://alfa.dev/nota");
+        link.kind = "link".into();
+        upsert(&c, &link, 60).unwrap();
+        set_pinned(&c, &ids[1], true).unwrap();
+        let page = |filter: &str, offset: u32, limit: u32| {
+            let (rows, total) = list(&c, filter, "NOTA alfa", offset, limit).unwrap();
+            (rows.into_iter().map(|r| r.text.unwrap()).collect::<Vec<_>>(), total)
+        };
+        let (first, total) = page("text", 0, 3);
+        assert_eq!((first, total), (vec!["alfa nota 1".into(), "alfa nota 5".into(), "alfa nota 4".into()], 6));
+        assert_eq!(page("text", 4, 3), (vec!["alfa nota 2".into(), "alfa nota 0".into()], 6));
+        assert_eq!(page("all", 1, 2), (vec!["https://alfa.dev/nota".into(), "alfa nota 5".into()], 7));
+        assert_eq!(page("all", 9, 2), (vec![], 7));
     }
 
     #[test]
