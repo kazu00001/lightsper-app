@@ -44,13 +44,39 @@ use tauri::{AppHandle, WebviewWindow};
 use crate::error::{args, ok, AppError, AppResult};
 use session::Kind;
 
+/// A crash or a power cut left recordings half-way. They are safe, and
+/// nothing else says where: a notice once the app has settled in.
+fn tell_recovered(app: &AppHandle, n: usize) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        crate::toast::show(&app, &recovered_message(n), crate::toast::Kind::Info);
+    });
+}
+
+fn recovered_message(n: usize) -> String {
+    if n == 1 {
+        "Recuperamos un dictado que quedó cortado. Está en la Grabadora, en Pendientes.".into()
+    } else {
+        format!("Recuperamos {n} dictados que quedaron cortados. Están en la Grabadora, en Pendientes.")
+    }
+}
+
+/// A window is gone for good (not hidden): its recording ends with it.
+pub fn on_window_destroyed(app: &AppHandle, label: &str) {
+    session::on_window_destroyed(app, label);
+}
+
 pub fn init(app: &AppHandle) -> anyhow::Result<()> {
     {
         let c = crate::db::conn(app);
         store::create_tables(&c)?;
         store::mark_interrupted(&c)?;
         match store::recover_recordings(&c) {
-            Ok(n) if n > 0 => log::info!("dictation: recovered {n} interrupted recording(s)"),
+            Ok(n) if n > 0 => {
+                log::info!("dictation: recovered {n} interrupted recording(s)");
+                tell_recovered(app, n as usize);
+            }
             Ok(_) => {}
             Err(e) => log::warn!("dictation: recover recordings: {e}"),
         }
@@ -273,8 +299,9 @@ fn copy_text(app: &AppHandle, text: &str) -> AppResult<bool> {
     Ok(true)
 }
 
-pub async fn rpc(app: &AppHandle, _window: &WebviewWindow, method: &str, a: Value) -> AppResult<Value> {
+pub async fn rpc(app: &AppHandle, window: &WebviewWindow, method: &str, a: Value) -> AppResult<Value> {
     let app = app.clone();
+    let from = window.label().to_string();
     match method {
         "toggle" => {
             let a2 = app.clone();
@@ -283,7 +310,7 @@ pub async fn rpc(app: &AppHandle, _window: &WebviewWindow, method: &str, a: Valu
         }
         "start" => {
             let a2 = app.clone();
-            blocking(move || session::start(&a2, Kind::Folder)).await??;
+            blocking(move || session::start(&a2, Kind::Folder, &from)).await??;
             ok(true)
         }
         "stop" => ok(session::stop(&app, true)),
@@ -314,9 +341,15 @@ pub async fn rpc(app: &AppHandle, _window: &WebviewWindow, method: &str, a: Valu
                 frames: u32,
                 late: u32,
                 worst_ms: u32,
+                #[serde(default)]
+                p95: f64,
             }
             let p = args::<Pace>(a)?;
-            log::info!("latency: dictation island {} frames, {} late, longest wait {}ms", p.frames, p.late, p.worst_ms);
+            log::info!("latency: dictation island {} frames, {} late, p95 {:.0}ms, longest wait {}ms", p.frames, p.late, p.p95, p.worst_ms);
+            ok(true)
+        }
+        "islandPainted" => {
+            session::painted();
             ok(true)
         }
         "openRecorder" => {
@@ -331,7 +364,7 @@ pub async fn rpc(app: &AppHandle, _window: &WebviewWindow, method: &str, a: Valu
         "recorderStatus" => ok(json!({ "state": session::current(), "active": session::current_kind() == Kind::Recorder })),
         "recorderStart" => {
             let a2 = app.clone();
-            blocking(move || session::start(&a2, Kind::Recorder)).await??;
+            blocking(move || session::start(&a2, Kind::Recorder, &from)).await??;
             ok(true)
         }
         "recorderStop" => session::recorder_stop(&app, args::<A>(a)?.transcribe).await,
