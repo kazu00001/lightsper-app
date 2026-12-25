@@ -1,6 +1,7 @@
 // Module-internal RPCs between the overlay pages and src-tauri/src/capture.
 import { call, callBin } from "../shared/rpc";
 import type { Rect } from "./geometry";
+import type { Screen } from "./screens";
 
 export type SessionMode = "image" | "video" | "editor";
 export type OutputAction = "copy" | "save" | "print";
@@ -12,7 +13,7 @@ export interface Begin {
   monitor: number;
   monitorName: string;
   monitorCount: number;
-  monitors: { index: number; name: string; primary: boolean; width: number; height: number }[];
+  monitors: Screen[];
   primary: boolean;
   scale: number;
   /** Physical size of the frozen image (null in video mode). */
@@ -33,6 +34,7 @@ export interface OutputResult {
 export const EV_BEGIN = "capture:begin";
 export const EV_END = "capture:end";
 export const EV_CLAIM = "capture:claim";
+export const EV_AIM = "capture:aim";
 
 export const captureApi = {
   /** Session that began before this page listened (or null). */
@@ -41,6 +43,8 @@ export const captureApi = {
   overlayCleared: (gen: number, monitor: number) => call<boolean>("capture", "overlayCleared", { gen, monitor }),
   /** This monitor took the selection: the others reset theirs. */
   claim: (gen: number, monitor: number) => call<boolean>("capture", "claim", { gen, monitor }),
+  /** The whole-screen panel points at `monitor` (null: at none). */
+  aim: (gen: number, monitor: number | null) => call<boolean>("capture", "aim", { gen, monitor }),
   cancel: (gen: number) => call<boolean>("capture", "cancel", { gen }),
   /** Take every overlay off screen at once (state kept). */
   dismiss: (gen: number, keyMs: number, restoreFocus: boolean) => call<boolean>("capture", "dismiss", { gen, keyMs, restoreFocus }),
