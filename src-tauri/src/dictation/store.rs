@@ -148,16 +148,36 @@ pub fn recent_files(c: &Connection, limit: i64) -> rusqlite::Result<Vec<Transcri
     items
 }
 
+/// A page of the history, newest first, and how many transcripts there are in
+/// all (with `query`, how many hold it).
 pub fn history_list(c: &Connection, query: &str, offset: i64, limit: i64) -> rusqlite::Result<(Vec<TranscriptItem>, i64)> {
-    let pat = like_pattern(query);
-    let total: i64 = c.query_row("SELECT COUNT(*) FROM dictation_history WHERE text LIKE ?1 ESCAPE '\\'", [&pat], |r| r.get(0))?;
-    let mut st = c.prepare(&format!(
-        "SELECT {ITEM_COLUMNS} FROM dictation_history
-         WHERE text LIKE ?1 ESCAPE '\\' ORDER BY created_at DESC LIMIT ?2 OFFSET ?3"
-    ))?;
-    let items = st
-        .query_map(params![pat, limit.clamp(1, 500), offset.max(0)], item)?
-        .collect::<Result<Vec<_>, _>>()?;
+    let (offset, limit) = (offset.max(0), limit.clamp(1, 500));
+    let needle = crate::media_history::search_form(query);
+    if !needle.is_empty() {
+        return history_search(c, &needle, offset, limit);
+    }
+    let total: i64 = c.query_row("SELECT COUNT(*) FROM dictation_history", [], |r| r.get(0))?;
+    let mut st = c.prepare(&format!("SELECT {ITEM_COLUMNS} FROM dictation_history ORDER BY created_at DESC LIMIT ?1 OFFSET ?2"))?;
+    let items = st.query_map(params![limit, offset], item)?.collect::<Result<Vec<_>, _>>()?;
+    Ok((items, total))
+}
+
+/// The match is done here, not with LIKE: SQLite ignores case only for ASCII
+/// and never accents ("reunion" must find "Reunión").
+fn history_search(c: &Connection, needle: &str, offset: i64, limit: i64) -> rusqlite::Result<(Vec<TranscriptItem>, i64)> {
+    let mut st = c.prepare(&format!("SELECT {ITEM_COLUMNS} FROM dictation_history ORDER BY created_at DESC"))?;
+    let mut rows = st.query([])?;
+    let (mut items, mut total) = (Vec::new(), 0i64);
+    while let Some(r) = rows.next()? {
+        let found = r.get_ref(1)?.as_str().is_ok_and(|t| crate::media_history::search_form(t).contains(needle));
+        if !found {
+            continue;
+        }
+        if total >= offset && (items.len() as i64) < limit {
+            items.push(item(r)?);
+        }
+        total += 1;
+    }
     Ok((items, total))
 }
 
@@ -265,6 +285,7 @@ pub fn recover_recordings(c: &Connection) -> rusqlite::Result<usize> {
         .prepare("SELECT id, path FROM dictation_sessions WHERE status = 'recording'")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
+    let mut recovered = 0;
     for (id, path) in &rows {
         let len = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         let ms = super::dsp::wav_duration_ms(len);
@@ -275,9 +296,10 @@ pub fn recover_recordings(c: &Connection) -> rusqlite::Result<usize> {
                 "UPDATE dictation_sessions SET status = 'error', error = 'Se interrumpió la grabación. Recuperamos el audio.', duration_ms = ?2 WHERE id = ?1",
                 params![id, ms],
             )?;
+            recovered += 1;
         }
     }
-    Ok(rows.len())
+    Ok(recovered)
 }
 
 // ---------------------------------------------------------- dictionary ----
@@ -540,6 +562,22 @@ mod tests {
     }
 
     #[test]
+    fn a_history_search_ignores_case_accents_and_line_breaks() {
+        let c = mem();
+        history_add(&c, "a", "Mañana hay REUNIÓN\nde equipo", 0, "groq", None).unwrap();
+        history_add(&c, "b", "nada que ver", 0, "groq", None).unwrap();
+        for query in ["reunion", "Reunión de", " manana "] {
+            let (items, total) = history_list(&c, query, 0, 10).unwrap();
+            assert_eq!((items.len(), total), (1, 1), "{query}");
+            assert_eq!(items[0].text, "Mañana hay REUNIÓN\nde equipo");
+        }
+        // The second page of a search keeps the whole count.
+        history_add(&c, "d", "otra reunión", 0, "groq", None).unwrap();
+        let (items, total) = history_list(&c, "reunion", 1, 10).unwrap();
+        assert_eq!((items.len(), total), (1, 2));
+    }
+
+    #[test]
     fn dictionary_crud() {
         let c = mem();
         let r = dict_add(&c, " guisper ", "Whisper").unwrap();
@@ -588,7 +626,8 @@ mod tests {
         let empty = dir.join("e.wav");
         super::super::dsp::WavSink::create(&empty).unwrap();
         session_upsert(&c, "e", &empty, 0, "recording", None).unwrap();
-        assert_eq!(recover_recordings(&c).unwrap(), 2);
+        // The user is told about the ones that can be brought back.
+        assert_eq!(recover_recordings(&c).unwrap(), 1);
         let p = pending_list(&c).unwrap();
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].session_id, "r");

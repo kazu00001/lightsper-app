@@ -340,11 +340,18 @@ fn ensure_text_column(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// A text as it is compared in a search: lowercased, with every run of
-/// spaces and line breaks as one space (the OCR gives one line per row of
-/// text, and the words searched may sit on two of them).
-fn search_form(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+/// A text as it is compared in a search: lowercased and without accents,
+/// with every run of spaces and line breaks as one space (the OCR gives one
+/// line per row of text, and the words searched may sit on two of them).
+pub(crate) fn search_form(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for word in text.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(&crate::clipboard::classify::fold(word));
+    }
+    out
 }
 
 /// Items whose text holds `query`, newest first: a capture by the text read
