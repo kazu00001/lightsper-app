@@ -27,6 +27,9 @@ export type RecorderTab = "record" | "file" | "pending";
 export const dictInternal = {
   /** Log how smooth the island ran in the dictation that just ended. */
   islandPace: (pace: Pace) => call<boolean>("dictation", "islandPace", { ...pace }),
+  /** The recording state is on screen: Rust logs how long the hotkey took
+   *  to be seen. */
+  islandPainted: () => call<boolean>("dictation", "islandPainted"),
   /** Keep the bubble open while the pointer is over it. */
   hold: (held: boolean) => call<boolean>("dictation", "hold", { held }),
   /** Error bubble "Reintentar": transcribe the kept audio again and paste. */

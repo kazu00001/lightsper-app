@@ -1,7 +1,8 @@
-// Floating dictation window: folder + liquid controls + timer + bubbles.
-// The window is prewarmed hidden; Rust only shows it. Everything here is
+// Floating dictation window: folder + liquid controls + timer + bubbles, or
+// the island. The window is prewarmed hidden; Rust only shows it. This file is
 // event-driven (state events, a ≤20 Hz level and its easing, a 4 Hz timer
-// while recording): no per-frame JavaScript.
+// while recording); the one per-frame loop is the island's, only while it is
+// on screen (Island.tsx).
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Mic, MicOff, Pause, Play, Square } from "lucide-react";
@@ -18,7 +19,7 @@ import { Envelope } from "./flow";
 import { Folder, type FolderVisualState } from "./Folder";
 import { Island, islandZoom } from "./Island";
 import { Timer } from "./Timer";
-import { timerFace, elapsedNow, exitPose, folderVisual, keepsBubble, showDoneBubble, showErrorBubble, soundFor, type DeliveryOutcome, type DeliveryReason } from "./logic";
+import { timerFace, elapsedNow, errorActions, exitPose, folderVisual, keepsBubble, showDoneBubble, showErrorBubble, soundFor, type DeliveryOutcome, type DeliveryReason } from "./logic";
 import "./dictation.css";
 
 const IDLE: DictationState = { phase: "idle", elapsedMs: 0, muted: false, text: null, error: null, sessionId: null };
@@ -105,7 +106,7 @@ export function App() {
   const [st, setSt] = useState<DictationState>(IDLE);
   const [receivedAt, setReceivedAt] = useState(() => Date.now());
   const [level, setLevel] = useState(0);
-  // The folders get the voice smoothed (rises in ~90 ms, falls over ~500 ms)
+  // The folders get the voice smoothed (rises in ~45 ms, falls over ~500 ms)
   // so their light and papers never flicker; the island smooths its own.
   const [folderLevel, setFolderLevel] = useState(0);
   const folderEnv = useRef<{ env: Envelope; at: number } | null>(null);
@@ -126,6 +127,14 @@ export function App() {
   // Back to idle: the stage is still fading out (the folder keeps its pose).
   const [exiting, setExiting] = useState(false);
   const exitTimer = useRef(0);
+  // The start sound of this dictation is still to be played (the mic was not
+  // open yet), and the last dictation whose first paint was reported.
+  const startDue = useRef(false);
+  const paintedFor = useRef<string | null | undefined>(undefined);
+  const paintFrame = useRef(0);
+  // "Configuración" was pressed for an error that can be retried afterwards:
+  // the bubble stays held after the pointer leaves it.
+  const keptForSettings = useRef(false);
   const soundsRef = useRef(settings.sounds);
   soundsRef.current = settings.sounds;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -155,9 +164,22 @@ export function App() {
     const apply = (s: DictationState) => {
       // A sound held when the session ended must not label the next one.
       if (s.phase !== "recording") setSound(false);
-      const sound = soundFor(prev.current, s.phase);
+      const change = soundFor(prev.current, s.phase);
+      // The start sound says "talk": it waits for an open mic.
+      if (change === "start") startDue.current = true;
+      else if (s.phase !== "recording") startDue.current = false;
+      const starts = startDue.current && s.micOpen !== false;
+      if (starts) startDue.current = false;
       const snd = soundsRef.current;
-      if (sound && snd.enabled) playSound(snd.pair, sound === "start", snd.volume);
+      if ((starts || change === "stop") && snd.enabled) playSound(snd.pair, starts, snd.volume);
+      if (s.phase !== "error") keptForSettings.current = false;
+      // The first frame runs before the paint, the second one after it.
+      if (s.phase === "recording" && paintedFor.current !== s.sessionId) {
+        paintedFor.current = s.sessionId;
+        paintFrame.current = requestAnimationFrame(() => {
+          paintFrame.current = requestAnimationFrame(() => void dictInternal.islandPainted().catch(() => {}));
+        });
+      }
       keepSoundsAwake(s.phase === "recording" || s.phase === "paused");
       if (s.phase === "recording" && prev.current !== "paused") {
         setDelivery(null);
@@ -207,6 +229,7 @@ export function App() {
       window.clearTimeout(leaveTimer.current);
       window.clearTimeout(exitTimer.current);
       window.clearTimeout(folderTimer.current);
+      cancelAnimationFrame(paintFrame.current);
     };
   }, []);
 
@@ -295,12 +318,18 @@ export function App() {
       error={bubble.error}
       details={bubble.details}
       onToggleDetails={() => setDetails((d) => !d)}
-      onHold={(on) => void dictInternal.hold(on).catch(() => {})}
+      onHold={(on) => {
+        if (on || !keptForSettings.current) void dictInternal.hold(on).catch(() => {});
+      }}
       onCopy={() => orTell(dictation.copyLast(), "No se pudo copiar el texto.")}
       onRetry={() => void dictInternal.retryLast().catch(() => {})}
       onSettings={() => {
         void app.openSettings("transcription");
-        void dictation.dismiss();
+        // With a "Reintentar" to come back to, closing would lose the dictation.
+        if (errorActions(bubble.error?.code).retry) {
+          keptForSettings.current = true;
+          void dictInternal.hold(true).catch(() => {});
+        } else void dictation.dismiss();
       }}
       onDismiss={() => void dictation.dismiss()}
     />

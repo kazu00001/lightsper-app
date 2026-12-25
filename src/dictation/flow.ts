@@ -8,33 +8,58 @@
 // Pure and DOM-free so it can be tested; Island.tsx draws it on a canvas.
 
 /** A point on the island's stadium-shaped border. `u` in 0..1 goes round
- *  clockwise from the top centre; `w` × `h` is the island box. */
-export function rimPoint(u: number, w: number, h: number): { x: number; y: number } {
+ *  clockwise from the top centre; `w` × `h` is the island box. `out` receives
+ *  the point, so a frame loop can ask for hundreds without making objects. */
+export function rimPoint(u: number, w: number, h: number, out = { x: 0, y: 0 }): { x: number; y: number } {
   const r = h / 2;
   const sl = Math.max(0, w - h);
   const arc = Math.PI * r;
   const per = 2 * sl + 2 * arc;
   let s = (((u % 1) + 1) % 1) * per + sl / 2;
   s %= per;
-  if (s < sl) return { x: r + s, y: 0 };
+  const at = (x: number, y: number) => {
+    out.x = x;
+    out.y = y;
+    return out;
+  };
+  if (s < sl) return at(r + s, 0);
   s -= sl;
   if (s < arc) {
     const t = -Math.PI / 2 + s / r;
-    return { x: r + sl + r * Math.cos(t), y: r + r * Math.sin(t) };
+    return at(r + sl + r * Math.cos(t), r + r * Math.sin(t));
   }
   s -= arc;
-  if (s < sl) return { x: r + sl - s, y: h };
+  if (s < sl) return at(r + sl - s, h);
   s -= sl;
   const t = Math.PI / 2 + s / r;
-  return { x: r + r * Math.cos(t), y: r + r * Math.sin(t) };
+  return at(r + r * Math.cos(t), r + r * Math.sin(t));
 }
 
-/** Smooths the microphone level: rises in about 90 ms, falls over about
- *  500 ms, so nothing driven by the voice ever flickers. */
+/** The CSS `cubic-bezier()` curve as a function of time 0..1, for motion that
+ *  has to be driven frame by frame (the island's shape and its light). */
+export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (x: number) => number {
+  const axis = (a: number, b: number, t: number) => ((1 - 3 * b + 3 * a) * t + (3 * b - 6 * a)) * t * t + 3 * a * t;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    // x(t) only grows, so halving the interval always finds t.
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 20; i++) {
+      const mid = (lo + hi) / 2;
+      if (axis(x1, x2, mid) < x) lo = mid;
+      else hi = mid;
+    }
+    return axis(y1, y2, (lo + hi) / 2);
+  };
+}
+
+/** Smooths the microphone level: rises in about 45 ms, so it answers the
+ *  voice, and falls over about 500 ms, so nothing driven by it flickers. */
 export class Envelope {
   value = 0;
   step(target: number, dtMs: number): number {
-    const tau = target > this.value ? 90 : 500;
+    const tau = target > this.value ? 45 : 500;
     this.value += (target - this.value) * (1 - Math.exp(-Math.max(0, dtMs) / tau));
     return this.value;
   }
@@ -75,8 +100,10 @@ export class Flow {
   /** A steady green over the whole rim (the end of "done"). */
   base = 0;
   private pulses: Pulse[] = [];
-  private light: number[];
-  private green: number[];
+  /** Turquoise light per segment, 0..1; rewritten in place on every tick. */
+  readonly light: number[];
+  /** Green light per segment, 0..1; rewritten in place on every tick. */
+  readonly green: number[];
 
   constructor(readonly segments = 160) {
     this.light = new Array(segments).fill(0);
@@ -95,11 +122,20 @@ export class Flow {
 
   /** Whether a held green pulse has finished its lap. */
   get lapDone(): boolean {
-    return this.pulses.some((p) => p.green && p.hold && p.u >= 1);
+    for (let i = 0; i < this.pulses.length; i++) {
+      const p = this.pulses[i];
+      if (p.green && p.hold && p.u >= 1) return true;
+    }
+    return false;
   }
 
   tick(dtMs: number): void {
-    for (const p of this.pulses) {
+    // Finished pulses are compacted away in place: nothing is allocated here,
+    // this runs on every frame.
+    const pulses = this.pulses;
+    let kept = 0;
+    for (let j = 0; j < pulses.length; j++) {
+      const p = pulses[j];
       p.u += (dtMs / 1000) * p.v;
       if (p.u >= 1) {
         if (p.hold) {
@@ -107,13 +143,15 @@ export class Flow {
           p.a -= dtMs / 250;
         } else p.a = 0;
       }
+      if (p.a > 0) pulses[kept++] = p;
     }
-    this.pulses = this.pulses.filter((p) => p.a > 0);
+    pulses.length = kept;
     for (let i = 0; i < this.segments; i++) {
       const u = (i + 0.5) / this.segments;
       let l = 0;
       let g = 0;
-      for (const p of this.pulses) {
+      for (let j = 0; j < kept; j++) {
+        const p = pulses[j];
         let d = Math.abs(u - p.u);
         d = Math.min(d, 1 - d);
         const k = d / 0.03;
@@ -126,12 +164,12 @@ export class Flow {
     }
   }
 
-  /** Turquoise light per segment, 0..1. */
+  /** A copy of `light`. */
   levels(): number[] {
     return [...this.light];
   }
 
-  /** Green light per segment, 0..1. */
+  /** A copy of `green`. */
   greens(): number[] {
     return [...this.green];
   }
@@ -144,7 +182,12 @@ export interface Pace {
   frames: number;
   late: number;
   worstMs: number;
+  /** 95 % of the frames came within this many ms, to one decimal. */
+  p95: number;
 }
+
+/** Gaps are counted in 0.1 ms steps up to here; longer ones share one step. */
+const GAP_STEPS = 2000;
 
 /** How evenly the frames of an animation came. */
 export class FramePace {
@@ -152,6 +195,8 @@ export class FramePace {
   private frames = 0;
   private late = 0;
   private worst = 0;
+  /** How many gaps fell on each step: a fixed size however long it runs. */
+  private gaps = new Uint32Array(GAP_STEPS + 2);
 
   frame(now: number): void {
     if (this.last !== null) {
@@ -159,6 +204,7 @@ export class FramePace {
       this.frames++;
       if (gap > LATE_MS) this.late++;
       this.worst = Math.max(this.worst, gap);
+      this.gaps[Math.min(GAP_STEPS + 1, Math.round(gap * 10))]++;
     }
     this.last = now;
   }
@@ -169,6 +215,16 @@ export class FramePace {
   }
 
   summary(): Pace | null {
-    return this.frames ? { frames: this.frames, late: this.late, worstMs: Math.round(this.worst) } : null;
+    return this.frames ? { frames: this.frames, late: this.late, worstMs: Math.round(this.worst), p95: this.p95() } : null;
+  }
+
+  private p95(): number {
+    const want = Math.ceil(this.frames * 0.95);
+    let seen = 0;
+    for (let i = 0; i <= GAP_STEPS; i++) {
+      seen += this.gaps[i];
+      if (seen >= want) return i / 10;
+    }
+    return Math.round(this.worst * 10) / 10;
   }
 }

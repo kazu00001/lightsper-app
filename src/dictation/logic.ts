@@ -38,7 +38,10 @@ export function soundFor(prev: DictationPhase | null, next: DictationPhase): "st
   return null;
 }
 
-const RETRYABLE = new Set(["offline", "timeout", "groq_unavailable", "groq_rate_limit", "groq_error", "groq_bad_response", "groq_bad_request", "local_failed"]);
+const RETRYABLE = new Set(["offline", "timeout", "groq_unavailable", "groq_rate_limit", "groq_error", "groq_bad_response", "groq_bad_request", "local_failed",
+  // A refused key is fixed in Settings; the kept audio can then be sent
+  // again. With no key at all nothing was recorded, so there is nothing to.
+  "groq_key_invalid"]);
 const NEEDS_SETTINGS = new Set(["groq_key_missing", "groq_key_invalid", "local_model_missing", "mic_unavailable", "mic_silent"]);
 
 /** Buttons the error bubble offers for an error code. */
