@@ -106,7 +106,7 @@ pub fn remember_focus(t: &Target) {
         .map(|n| BROWSERS.contains(&n.to_lowercase().as_str()))
         .unwrap_or(true);
     if !skip {
-        uia::request(uia::Req::Capture(t.key));
+        uia::request(uia::Req::Capture(t.key, t.hwnd));
     }
 }
 
@@ -237,14 +237,16 @@ pub fn deliver(text: &str, target: Option<&Target>, auto_copy: bool, auto_paste:
                 if now != ours {
                     log::warn!("paste: the clipboard changed after our write ({ours} -> {now})");
                 }
-                platform::send_paste();
+                let read_ms = t0.elapsed().as_millis();
+                let keys_held = platform::send_paste();
                 on_sent();
-                let sent_ms = t0.elapsed().as_millis();
                 log::info!(
-                    "latency: paste Ctrl+V sent {sent_ms}ms after the text (clipboard saved {saved_ms}, written {}, field focused {}, field read {})",
+                    "latency: paste Ctrl+V sent {}ms after the text (clipboard saved {saved_ms}, written {}, field focused {}, field read {}, hotkey still held {})",
+                    t0.elapsed().as_millis(),
                     written_ms - saved_ms,
                     focused_ms - written_ms,
-                    sent_ms - focused_ms
+                    read_ms - focused_ms,
+                    keys_held.as_millis()
                 );
                 // Give the app a moment to insert, then check it did.
                 std::thread::sleep(Duration::from_millis(160));
@@ -430,7 +432,7 @@ mod keys {
 mod uia {
     use std::collections::HashMap;
     use std::sync::mpsc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use once_cell::sync::Lazy;
     use parking_lot::Mutex;
@@ -448,9 +450,12 @@ mod uia {
     use super::{accepts_text, pick_field, Kind};
 
     pub enum Req {
-        Capture(u64),
-        Focus(u64, isize, mpsc::Sender<bool>),
-        Value(mpsc::Sender<Option<String>>),
+        /// Remember the focused control of this window.
+        Capture(u64, isize),
+        /// The `Instant` is when the asker stops waiting (and pastes): a slow
+        /// app must not get its focus moved after that.
+        Focus(u64, isize, Instant, mpsc::Sender<bool>),
+        Value(Instant, mpsc::Sender<Option<String>>),
         Drop(u64),
     }
 
@@ -466,14 +471,14 @@ mod uia {
 
     pub fn focus_field(key: u64, hwnd: isize, timeout: Duration) -> bool {
         let (tx, rx) = mpsc::channel();
-        request(Req::Focus(key, hwnd, tx));
+        request(Req::Focus(key, hwnd, Instant::now() + timeout, tx));
         rx.recv_timeout(timeout).unwrap_or(false)
     }
 
     /// The text of the focused field, when it exposes one.
     pub fn focused_value(timeout: Duration) -> Option<String> {
         let (tx, rx) = mpsc::channel();
-        request(Req::Value(tx));
+        request(Req::Value(Instant::now() + timeout, tx));
         rx.recv_timeout(timeout).ok().flatten()
     }
 
@@ -536,12 +541,26 @@ mod uia {
 
     /// Focus the remembered control if it takes text; else leave a focused
     /// text field alone; else focus the window's best visible text field.
-    fn focus_field_now(a: &IUIAutomation, remembered: Option<&IUIAutomationElement>, hwnd: isize) -> bool {
+    /// Past `deadline` the paste already went out, so nothing is focused.
+    fn focus_field_now(a: &IUIAutomation, remembered: Option<&IUIAutomationElement>, hwnd: isize, deadline: Instant) -> bool {
+        let late = || {
+            let late = Instant::now() >= deadline;
+            if late {
+                log::info!("paste: the field took too long to answer, the focus stays where it is");
+            }
+            late
+        };
         unsafe {
+            if late() {
+                return false;
+            }
             if let Some(el) = remembered.filter(|el| takes_text(el)) {
                 if el.CurrentHasKeyboardFocus().is_ok_and(|b| b.as_bool()) {
                     log::info!("paste: still in the remembered field");
                     return true;
+                }
+                if late() {
+                    return false;
                 }
                 if el.SetFocus().is_ok() {
                     std::thread::sleep(SETTLE);
@@ -556,6 +575,9 @@ mod uia {
                 }
                 Ok(el) => log::info!("paste: focus is not a field ({}), looking for one", describe(&el)),
                 Err(e) => log::info!("paste: no focused element ({e}), looking for a field"),
+            }
+            if late() {
+                return false;
             }
             let Ok(root) = a.ElementFromHandle(HWND(hwnd as *mut _)) else { return false };
             let cond = (|| {
@@ -577,6 +599,9 @@ mod uia {
                 let Ok(found) = scope.FindAll(TreeScope_Descendants, &cond) else { continue };
                 seen += found.Length().unwrap_or(0);
                 for i in 0..found.Length().unwrap_or(0) {
+                    if late() {
+                        return false;
+                    }
                     let Ok(el) = found.GetElement(i) else { continue };
                     if el.CurrentIsOffscreen().is_ok_and(|b| b.as_bool()) || !takes_text(&el) {
                         continue;
@@ -587,6 +612,9 @@ mod uia {
                 }
             }
             let rects: Vec<_> = fields.iter().map(|(_, r)| *r).collect();
+            if late() {
+                return false;
+            }
             let picked = pick_field(&rects);
             let ok = picked.is_some_and(|i| fields[i].0.SetFocus().is_ok());
             if ok {
@@ -621,20 +649,25 @@ mod uia {
         let mut elements: HashMap<u64, IUIAutomationElement> = HashMap::new();
         while let Ok(req) = rx.recv() {
             match req {
-                Req::Capture(key) => {
-                    if let Some(a) = &auto {
-                        if let Ok(el) = unsafe { a.GetFocusedElement() } {
+                Req::Capture(key, hwnd) => {
+                    // The focused control is the active window's. The target
+                    // can be another one (a full-screen app under the pointer,
+                    // or a click elsewhere while the microphone opened), and
+                    // going back to that control would take the paste with it.
+                    let active = || crate::platform::foreground_window() == hwnd;
+                    if let Some(a) = auto.as_ref().filter(|_| active()) {
+                        if let Some(el) = unsafe { a.GetFocusedElement() }.ok().filter(|_| active()) {
                             elements.retain(|k, _| *k + 4 > key); // keep only recent sessions
                             elements.insert(key, el);
                         }
                     }
                 }
-                Req::Focus(key, hwnd, reply) => {
-                    let ok = auto.as_ref().is_some_and(|a| focus_field_now(a, elements.get(&key), hwnd));
+                Req::Focus(key, hwnd, deadline, reply) => {
+                    let ok = auto.as_ref().is_some_and(|a| focus_field_now(a, elements.get(&key), hwnd, deadline));
                     let _ = reply.send(ok);
                 }
-                Req::Value(reply) => {
-                    let v = auto.as_ref().and_then(|a| unsafe {
+                Req::Value(deadline, reply) => {
+                    let v = auto.as_ref().filter(|_| Instant::now() < deadline).and_then(|a| unsafe {
                         let el = a.GetFocusedElement().ok()?;
                         let p = el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok()?;
                         p.CurrentValue().ok().map(|b| b.to_string())
@@ -655,7 +688,7 @@ mod uia {
     use std::time::Duration;
 
     pub enum Req {
-        Capture(u64),
+        Capture(u64, isize),
         #[allow(dead_code)]
         Focus(u64, isize, mpsc::Sender<bool>),
         Drop(u64),
