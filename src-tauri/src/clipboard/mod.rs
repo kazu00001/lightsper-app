@@ -6,7 +6,7 @@
 //! list fresh in the background on `clipboard:changed`.
 
 mod actions;
-mod classify;
+pub(crate) mod classify;
 mod history;
 mod panel;
 mod reader;
