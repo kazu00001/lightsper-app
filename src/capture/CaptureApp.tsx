@@ -10,9 +10,10 @@
 import { app as appApi } from "../shared/api";
 import { useSettings } from "../shared/bootstrap";
 import { ctUrl, on } from "../shared/rpc";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, MousePointer2 } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { captureApi, EV_BEGIN, EV_CLAIM, EV_END, type Begin, type OutputAction } from "./api";
+import { captureApi, EV_AIM, EV_BEGIN, EV_CLAIM, EV_END, type Begin, type OutputAction } from "./api";
 import { flatten } from "./flatten";
 import { cancelPlan } from "./drag";
 import { describeError, friendlyMessage } from "./errors";
@@ -44,6 +45,7 @@ import { History } from "./history";
 import { annBounds, drawAnn, hitAnn, measureText, stepNumbers, stepRadiusFor, textFont, textSizeFor, TEXT_LINE, translateAnn, type Ann, type ShapeKind } from "./shapes";
 import { ActionsBar, COLORS, SHAPES, STEP_TOOL, ToolsBar, TOOLS, TOOLS_AFTER, type TipSide, type Tool } from "./Toolbars";
 import { loadCollapsed, saveCollapsed } from "./prefs";
+import { screenChoices, SIDE_TEXT, type Side } from "./screens";
 
 type Phase = "idle" | "selecting" | "edit";
 type Drag =
@@ -79,6 +81,12 @@ const CURSORS: Record<Handle, string> = {
 let seq = 0;
 const newId = () => `a${++seq}`;
 
+const SIDE_ICONS: Record<Side, ReactNode> = {
+  left: <ArrowLeft size={22} />,
+  right: <ArrowRight size={22} />,
+  up: <ArrowUp size={22} />,
+  down: <ArrowDown size={22} />,
+};
 const monitorIndex = Number(new URLSearchParams(location.search).get("m") ?? "0") || 0;
 
 function viewportSize(): Size {
@@ -154,6 +162,8 @@ function meaningful(a: Ann): boolean {
 export function CaptureApp() {
   const [settings, updateSettings] = useSettings();
   const [session, setSession] = useState<Begin | null>(null);
+  // Screen the whole-screen panel points at, on whichever overlay it is.
+  const [aim, setAim] = useState<number | null>(null);
   const [imgReady, setImgReady] = useState(false);
   const [viewport, setViewport] = useState<Size>(viewportSize);
   const [phase, setPhase] = useState<Phase>("idle");
@@ -235,6 +245,7 @@ export function CaptureApp() {
       setReading(false);
       setImgReady(false);
       setVideoHover(b.focused);
+      setAim(null);
       const vp = sessionViewport(b);
       setViewport(vp);
       setSession(b);
@@ -285,6 +296,9 @@ export function CaptureApp() {
     const offClaim = on<{ gen: number; monitor: number }>(EV_CLAIM, (e) => {
       if (e.gen === sessionRef.current?.gen && e.monitor !== monitorIndex) resetEditing();
     });
+    const offAim = on<{ gen: number; monitor: number | null }>(EV_AIM, (e) => {
+      if (e.gen === sessionRef.current?.gen) setAim(e.monitor);
+    });
     // A session may have begun before this page listened.
     void captureApi.current(monitorIndex).then((b) => b && !sessionRef.current && begin(b)).catch(() => {});
     const onResize = () => setViewport(viewportSize());
@@ -293,6 +307,7 @@ export function CaptureApp() {
       offBegin();
       offEnd();
       offClaim();
+      offAim();
       window.removeEventListener("resize", onResize);
     };
   }, [begin, end, resetEditing]);
@@ -982,6 +997,13 @@ export function CaptureApp() {
 
   // ------------------------------------------------------------- render ----
 
+  /** Light the edge of the screen a click would record, on that screen. */
+  const aimAt = (monitor: number | null) => {
+    if (!session || session.monitorCount < 2) return;
+    setAim(monitor);
+    void captureApi.aim(session.gen, monitor).catch(() => {});
+  };
+
   const visible = !!session && (session.mode === "video" || imgReady);
   const scrim = mode === "editor" ? "var(--cap-scrim-strong)" : mode === "video" ? "var(--cap-scrim-light)" : "var(--cap-scrim)";
   const sizeText = sel ? sizeLabel(sel, layout.frame, layout.scale) : "";
@@ -1023,7 +1045,7 @@ export function CaptureApp() {
           ) : hoverWin && phase === "idle" ? (
             <div className="cap-win" style={{ transform: `translate(${hoverWin.x}px, ${hoverWin.y}px)`, width: hoverWin.w, height: hoverWin.h }} />
           ) : (
-            <div className={`cap-dim-full ${mode === "video" && videoHover ? "is-hover" : ""}`} />
+            <div className={`cap-dim-full ${mode !== "video" ? "" : aim === monitorIndex ? "cap-aim" : aim === null && videoHover ? "is-hover" : ""}`} />
           )}
         </>
       )}
@@ -1062,13 +1084,19 @@ export function CaptureApp() {
       {visible && mode === "video" && session && !drag.current && phase === "idle" && !sel && (
         <div className="cap-monitors" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
           <div className="cap-monitors__title">Grabar una pantalla completa</div>
-          <div className="cap-monitors__list">
-            {(session.monitors?.length ? session.monitors : [{ index: monitorIndex, name: session.monitorName, primary: session.primary, width: 16, height: 9 }]).map((m) => (
+          <div className="cap-monitors__list" onPointerLeave={() => aimAt(null)}>
+            {screenChoices(
+              session.monitors?.length ? session.monitors : [{ index: monitorIndex, name: session.monitorName, primary: session.primary, x: 0, y: 0, width: 16, height: 9 }],
+              monitorIndex,
+            ).map((m) => (
               <button
                 key={m.index}
                 type="button"
                 className={`cap-monitor ${m.index === monitorIndex ? "is-here" : ""}`}
                 title={m.name}
+                onPointerEnter={() => aimAt(m.index)}
+                onFocus={() => aimAt(m.index)}
+                onBlur={() => aimAt(null)}
                 onClick={() => void captureApi.pickVideo(session.gen, m.index, null, true).catch(reportError)}
               >
                 <span
@@ -1080,13 +1108,15 @@ export function CaptureApp() {
                     maxWidth: (MONITOR_SCREEN_H * Math.max(1, m.width)) / Math.max(1, m.height),
                   }}
                 >
-                  <span className="cap-monitor__num">{m.index + 1}</span>
+                  <span className="cap-monitor__mark" aria-hidden>
+                    {m.side ? SIDE_ICONS[m.side] : <MousePointer2 size={22} />}
+                  </span>
                 </span>
                 <span className="cap-monitor__stand" aria-hidden />
                 <span className="cap-monitor__name">
-                  {session.monitorCount > 1 ? `Pantalla ${m.index + 1}` : "Toda la pantalla"}
+                  {m.label}
+                  {m.side && <small>{SIDE_TEXT[m.side]}</small>}
                   {m.primary && session.monitorCount > 1 && <small>principal</small>}
-                  {m.index === monitorIndex && <small className="cap-monitor__here">Estás acá</small>}
                 </span>
               </button>
             ))}

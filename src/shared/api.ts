@@ -201,7 +201,7 @@ export const recording = {
   discard: (id: string) => call<boolean>("recording", "discard", { id }),
   openTrimmer: (path: string) => call<boolean>("recording", "openTrimmer", { path }),
   /** Seconds. Returns the new file. */
-  trim: (path: string, start: number, end: number) => call<{ path: string }>("recording", "trim", { path, start, end }),
+  trim: (path: string, start: number, end: number, mute: boolean) => call<{ path: string }>("recording", "trim", { path, start, end, mute }),
   /** Optional "Copiar como GIF": seconds; copies the GIF and returns it. */
   gifCopy: (path: string, start: number, end: number) => call<{ path: string }>("recording", "gifCopy", { path, start, end }),
   probe: (path: string) => call<{ durationMs: number; width: number; height: number; hasAudio: boolean }>("recording", "probe", { path }),
