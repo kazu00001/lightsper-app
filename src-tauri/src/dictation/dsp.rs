@@ -19,50 +19,73 @@ pub fn downmix(interleaved: &[f32], channels: usize, out: &mut Vec<f32>) {
     out.extend(interleaved.chunks_exact(channels).map(|f| f.iter().sum::<f32>() * inv));
 }
 
-/// Streaming resampler: moving-average low-pass (anti-alias for downsampling)
-/// followed by linear interpolation. Phase is continuous across `process`
-/// calls, so audio can be fed in blocks of any size. Plenty for speech
-/// recognition, and cheap enough to run on every 50 ms block.
+/// Streaming resampler: a windowed-sinc low-pass read at each output sample.
+/// What the output rate cannot hold is taken out (60 dB down) instead of
+/// folding back over the voice: the highs of an "s" or an "f", around 10 kHz,
+/// would otherwise be heard as a sound at 6 kHz that nobody made. Phase is
+/// continuous across `process` calls, so audio can be fed in blocks of any
+/// size. The output runs 1 ms behind the input.
 pub struct Resampler {
-    ratio: f64,
     passthrough: bool,
-    ring: Vec<f64>,
-    ring_pos: usize,
-    filled: usize,
-    sum: f64,
-    prev: Option<f32>,
-    k: u64,
-    next_pos: f64,
+    /// Input samples per output sample, as the fraction `down / up`.
+    up: usize,
+    down: usize,
+    /// One row of `taps` weights per position between two input samples.
+    phases: usize,
+    taps: usize,
+    kernel: Vec<f32>,
+    /// The input still needed, led by `taps - 1` older samples.
+    hist: Vec<f32>,
+    /// The next output reads up to `hist[at]`, plus `frac / up` of a sample.
+    at: usize,
+    frac: usize,
 }
 
 impl Resampler {
-    pub fn new(from: u32, to: u32) -> Self {
-        let ratio = from as f64 / to.max(1) as f64;
-        let box_n = if ratio >= 1.5 { ratio.round() as usize } else { 1 };
-        Self {
-            ratio,
-            passthrough: from == to,
-            ring: vec![0.0; box_n.max(1)],
-            ring_pos: 0,
-            filled: 0,
-            sum: 0.0,
-            prev: None,
-            k: 0,
-            next_pos: 0.0,
-        }
-    }
+    /// Reach of the filter to each side, in samples of the lower rate.
+    const REACH: f64 = 18.0;
+    /// Kaiser window: 60 dB of rejection.
+    const BETA: f64 = 5.65;
+    /// The middle of the roll-off, as a share of the lower rate.
+    const CUTOFF: f64 = 0.48;
+    /// Rates with more positions than this share the nearest row.
+    const MAX_PHASES: usize = 640;
 
-    fn filter(&mut self, x: f32) -> f32 {
-        let n = self.ring.len();
-        if n == 1 {
-            return x;
+    pub fn new(from: u32, to: u32) -> Self {
+        let (from, to) = (from.max(1) as usize, to.max(1) as usize);
+        let gcd = {
+            let (mut a, mut b) = (from, to);
+            while b != 0 {
+                (a, b) = (b, a % b);
+            }
+            a
+        };
+        let (up, down) = (to / gcd, from / gcd);
+        let mut r = Self { passthrough: from == to, up, down, phases: 0, taps: 0, kernel: Vec::new(), hist: Vec::new(), at: 0, frac: 0 };
+        if r.passthrough {
+            return r;
         }
-        let x = x as f64;
-        self.sum += x - self.ring[self.ring_pos];
-        self.ring[self.ring_pos] = x;
-        self.ring_pos = (self.ring_pos + 1) % n;
-        self.filled = (self.filled + 1).min(n);
-        (self.sum / self.filled as f64) as f32
+        let shrink = (from as f64 / to as f64).max(1.0);
+        let half = (Self::REACH * shrink).ceil();
+        let cutoff = Self::CUTOFF / shrink;
+        r.taps = 2 * half as usize;
+        r.phases = up.min(Self::MAX_PHASES);
+        r.kernel.reserve_exact(r.phases * r.taps);
+        for phase in 0..r.phases {
+            let shift = phase as f64 / r.phases as f64;
+            let row: Vec<f64> = (0..r.taps)
+                .map(|i| {
+                    // Distance from the middle of the filter, in input samples.
+                    let t = shift + half - 1.0 - i as f64;
+                    let x = std::f64::consts::TAU * cutoff * t;
+                    let sinc = if x.abs() < 1e-9 { 1.0 } else { x.sin() / x };
+                    sinc * bessel_i0(Self::BETA * (1.0 - (t / half).powi(2)).max(0.0).sqrt())
+                })
+                .collect();
+            let sum: f64 = row.iter().sum();
+            r.kernel.extend(row.iter().map(|w| (w / sum) as f32));
+        }
+        r
     }
 
     pub fn process(&mut self, input: &[f32], out: &mut Vec<f32>) {
@@ -70,28 +93,47 @@ impl Resampler {
             out.extend_from_slice(input);
             return;
         }
-        for &x in input {
-            let y = self.filter(x);
-            let k = self.k as f64;
-            match self.prev {
-                None => {
-                    while self.next_pos <= k {
-                        out.push(y);
-                        self.next_pos += self.ratio;
-                    }
-                }
-                Some(p) => {
-                    while self.next_pos <= k {
-                        let frac = (self.next_pos - (k - 1.0)) as f32;
-                        out.push(p + (y - p) * frac);
-                        self.next_pos += self.ratio;
-                    }
-                }
-            }
-            self.prev = Some(y);
-            self.k += 1;
+        let Some(&first) = input.first() else { return };
+        if self.hist.is_empty() {
+            // As if the first sample had been there all along: no click.
+            self.at = self.taps - 1;
+            self.hist.resize(self.at, first);
+        }
+        self.hist.extend_from_slice(input);
+        while self.at < self.hist.len() {
+            let row = self.frac * self.phases / self.up * self.taps;
+            out.push(dot(&self.hist[self.at + 1 - self.taps..=self.at], &self.kernel[row..row + self.taps]));
+            self.frac += self.down;
+            self.at += self.frac / self.up;
+            self.frac %= self.up;
+        }
+        let used = self.at + 1 - self.taps;
+        self.hist.drain(..used);
+        self.at -= used;
+    }
+}
+
+/// Modified Bessel function of order 0, for the Kaiser window.
+fn bessel_i0(x: f64) -> f64 {
+    let (mut sum, mut term) = (1.0, 1.0);
+    for k in 1..32 {
+        term *= (x / (2.0 * k as f64)).powi(2);
+        sum += term;
+    }
+    sum
+}
+
+/// Sum of products, eight at a time so the compiler can vectorize it.
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    let (ca, cb) = (a.chunks_exact(8), b.chunks_exact(8));
+    let rest: f32 = ca.remainder().iter().zip(cb.remainder()).map(|(x, y)| x * y).sum();
+    let mut lanes = [0.0f32; 8];
+    for (x, y) in ca.zip(cb) {
+        for (lane, (p, q)) in lanes.iter_mut().zip(x.iter().zip(y)) {
+            *lane += p * q;
         }
     }
+    lanes.iter().sum::<f32>() + rest
 }
 
 /// Whole-buffer convenience over [`Resampler`].
@@ -727,6 +769,53 @@ mod tests {
         assert_eq!(whole.len(), parts.len());
         assert!(whole.iter().zip(&parts).all(|(a, b)| (a - b).abs() < 1e-5));
         assert!((whole.len() as i64 - 8_000).abs() <= 2);
+    }
+
+    /// Gain in dB of a tone of `hz` going from `from` to 16 kHz, whatever
+    /// frequency it comes out at.
+    fn gain_db(hz: f32, from: u32) -> f32 {
+        let y = resample(&tone(0.5, 0.5, hz, from), from, 16_000);
+        let mid = &y[1_000..7_000];
+        let rms = (mid.iter().map(|v| v * v).sum::<f32>() / mid.len() as f32).sqrt();
+        20.0 * (rms / (0.5 / 2f32.sqrt())).max(1e-9).log10()
+    }
+
+    // What 16 kHz cannot hold has to go, or it comes back as a sound that was
+    // never said: the 10 kHz of an "s" used to be heard at 6 kHz.
+    #[test]
+    fn resample_drops_what_16k_cannot_hold() {
+        for from in [44_100, 48_000, 96_000] {
+            for hz in [9_000.0, 10_000.0, 12_000.0, 15_000.0, 20_000.0] {
+                let db = gain_db(hz, from);
+                assert!(db < -50.0, "{hz} Hz from {from}: {db:.1} dB");
+            }
+        }
+    }
+
+    #[test]
+    fn resample_keeps_the_whole_voice_band() {
+        for from in [44_100, 48_000, 96_000] {
+            for hz in [100.0, 1_000.0, 3_000.0, 5_000.0, 6_500.0] {
+                let db = gain_db(hz, from);
+                assert!(db.abs() < 0.3, "{hz} Hz from {from}: {db:.1} dB");
+            }
+        }
+    }
+
+    // A headset in call mode records at 8 kHz.
+    #[test]
+    fn resample_up_adds_no_ghost_tone() {
+        let y = resample(&tone(0.5, 0.5, 3_000.0, 8_000), 8_000, 16_000);
+        let at = |hz: f32| {
+            let mid = &y[1_000..7_000];
+            let (s, c) = mid.iter().enumerate().fold((0.0f32, 0.0f32), |(s, c), (i, v)| {
+                let a = 2.0 * std::f32::consts::PI * hz * i as f32 / 16_000.0;
+                (s + v * a.sin(), c + v * a.cos())
+            });
+            2.0 * (s * s + c * c).sqrt() / mid.len() as f32
+        };
+        assert!((at(3_000.0) - 0.5).abs() < 0.02, "{}", at(3_000.0));
+        assert!(at(5_000.0) < 0.002, "{}", at(5_000.0));
     }
 
     #[test]

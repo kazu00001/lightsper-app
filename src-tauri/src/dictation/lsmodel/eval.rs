@@ -111,7 +111,7 @@ fn tune_from(spec: &str) -> (Tune, Option<PathBuf>) {
     (t, hot)
 }
 
-/// Windowed-sinc resampler (the reference the app's cheap one is judged by).
+/// A plain windowed-sinc resampler, the reference the app's is judged by.
 pub(super) fn sinc_resample(x: &[f32], from: u32, to: u32, half: i64) -> Vec<f32> {
     let ratio = from as f64 / to as f64;
     let cut = (1.0 / ratio.max(1.0)).min(1.0);
