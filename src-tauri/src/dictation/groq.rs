@@ -53,7 +53,7 @@ const OPUS_BITRATE: &str = "32k";
 /// Encode for upload: Ogg/Opus through ffmpeg when it is available, WAV
 /// otherwise (or if encoding fails). Blocking, ~0.1 s.
 pub fn encode_upload(samples16k: &[f32]) -> Upload {
-    let wav = super::dsp::wav_bytes(samples16k);
+    let wav = super::dsp::whisper_wav(samples16k);
     match crate::recording::tools::get().map(|t| t.ffmpeg) {
         Some(ffmpeg) => match to_opus(&ffmpeg, &wav) {
             Ok(ogg) if !ogg.is_empty() => Upload { bytes: ogg, name: "audio.ogg", mime: "audio/ogg" },
@@ -184,10 +184,12 @@ pub struct StreamEncoder {
     reader: Option<std::thread::JoinHandle<std::io::Result<Vec<u8>>>>,
     /// What it was fed, and from which frames of the recording.
     taken: super::dsp::Taken,
+    /// How much what it is fed is raised (`dsp::lift`), the same all along.
+    lift: f32,
 }
 
 impl StreamEncoder {
-    pub fn start(ffmpeg: &std::path::Path) -> std::io::Result<Self> {
+    pub fn start(ffmpeg: &std::path::Path, lift: f32) -> std::io::Result<Self> {
         use std::io::Read;
         use std::process::{Command, Stdio};
         let rate = super::dsp::RATE.to_string();
@@ -210,7 +212,7 @@ impl StreamEncoder {
             let mut buf = Vec::new();
             stdout.read_to_end(&mut buf).map(|_| buf)
         })?;
-        Ok(Self { child, stdin, reader: Some(reader), taken: Default::default() })
+        Ok(Self { child, stdin, reader: Some(reader), taken: Default::default(), lift })
     }
 
     /// Feed what `raw` (the recording so far) has settled. False when what
@@ -229,7 +231,7 @@ impl StreamEncoder {
     pub fn feed(&mut self, samples: &[f32]) -> std::io::Result<()> {
         use std::io::Write;
         let stdin = self.stdin.as_mut().ok_or_else(|| std::io::Error::other("encoder closed"))?;
-        stdin.write_all(&pcm16(samples))
+        stdin.write_all(&pcm16(samples, self.lift))
     }
 
     /// Feed `rest`, end the input and return the whole Ogg file. Bounded by
@@ -270,9 +272,15 @@ impl Drop for StreamEncoder {
     }
 }
 
-/// 16-bit little-endian samples, rounded like the WAV upload.
-fn pcm16(samples: &[f32]) -> Vec<u8> {
-    samples.iter().flat_map(|s| ((s.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16).to_le_bytes()).collect()
+/// 16-bit little-endian samples raised by `lift`, rounded like the WAV upload.
+fn pcm16(samples: &[f32], lift: f32) -> Vec<u8> {
+    samples.iter().flat_map(|s| (((s * lift).clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16).to_le_bytes()).collect()
+}
+
+/// Whether a stream raised by `used` is too far (6 dB) from the `wanted`
+/// volume, now that more of the voice was heard.
+fn volume_is_off(used: f32, wanted: f32) -> bool {
+    (used / wanted).max(wanted / used) > 2.0
 }
 
 /// The current dictation's stream, if one runs.
@@ -298,7 +306,8 @@ fn current(ticket: u64) -> bool {
 
 /// Bring the stream up to `raw` (the recording since the last chunk): starts
 /// it on the first speech, feeds what is new and settled, and starts over
-/// when it lacks speech the trim now keeps, or a new chunk began.
+/// when it lacks speech the trim now keeps, its volume turned out wrong, or a
+/// new chunk began.
 /// A small feed happens under the lock; starting over (a new ffmpeg fed all
 /// the audio) happens outside it, so the stop never waits for it.
 /// Blocking (pipe writes): call off the dictation loop.
@@ -308,12 +317,13 @@ pub fn stream_feed(ticket: u64, raw: &[f32]) {
     if keep.is_empty() {
         return; // no speech yet
     }
+    let lift = super::dsp::lift(raw);
     let stale = {
         let mut slot = STREAM.lock();
         if !current(ticket) {
             return;
         }
-        if slot.as_mut().is_some_and(|e| e.follow(raw, &keep)) {
+        if slot.as_mut().is_some_and(|e| !volume_is_off(e.lift, lift) && e.follow(raw, &keep)) {
             return;
         }
         slot.take()
@@ -323,7 +333,7 @@ pub fn stream_feed(ticket: u64, raw: &[f32]) {
         return; // no settled speech yet
     }
     let Some(ffmpeg) = crate::recording::tools::get().map(|t| t.ffmpeg) else { return };
-    let mut enc = match StreamEncoder::start(&ffmpeg) {
+    let mut enc = match StreamEncoder::start(&ffmpeg, lift) {
         Ok(e) => e,
         Err(e) => {
             log::warn!("groq: could not start the streamed encoder: {e}");
@@ -385,7 +395,7 @@ async fn encode_upload_async(samples16k: &[f32]) -> Upload {
     let samples = samples16k.to_vec();
     tokio::task::spawn_blocking(move || encode_upload(&samples))
         .await
-        .unwrap_or_else(|_| Upload::wav(super::dsp::wav_bytes(samples16k)))
+        .unwrap_or_else(|_| Upload::wav(super::dsp::whisper_wav(samples16k)))
 }
 
 pub fn build_form(audio: Upload, fields: Vec<(&'static str, String)>) -> AppResult<reqwest::multipart::Form> {
@@ -606,7 +616,7 @@ mod tests {
         // Uses a local ffmpeg when one is present (dev machines); skipped otherwise.
         let Some(ffmpeg) = std::env::var_os("LIGHTSPER_TEST_FFMPEG") else { return };
         let samples: Vec<f32> = (0..16_000 * 6).map(|i| (i as f32 * 0.05).sin() * 0.3).collect();
-        let mut enc = StreamEncoder::start(std::path::Path::new(&ffmpeg)).unwrap();
+        let mut enc = StreamEncoder::start(std::path::Path::new(&ffmpeg), 1.0).unwrap();
         enc.feed(&samples[..20_000]).unwrap();
         enc.feed(&samples[20_000..50_000]).unwrap();
         let ogg = enc.finish(&samples[50_000..], Duration::from_secs(5)).unwrap();
@@ -614,6 +624,45 @@ mod tests {
         assert_eq!(&ogg[..4], b"OggS");
         let diff = (ogg.len() as f64 - whole.len() as f64).abs() / whole.len() as f64;
         assert!(diff < 0.1, "streamed {} vs whole {}", ogg.len(), whole.len());
+    }
+
+    fn hum(amp: f32) -> Vec<f32> {
+        (0..16_000 * 2).map(|i| (i as f32 * 0.07).sin() * amp).collect()
+    }
+
+    fn loudest(pcm: &[u8]) -> i16 {
+        pcm.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]).saturating_abs()).max().unwrap_or(0)
+    }
+
+    // Whisper leaves words out of a phrase that reaches it at a very low level.
+    #[test]
+    fn a_quiet_dictation_is_sent_louder_and_a_normal_one_as_it_is() {
+        let normal = hum(0.2);
+        assert_eq!(super::super::dsp::whisper_wav(&normal), super::super::dsp::wav_bytes(&normal));
+        let sent = loudest(&super::super::dsp::whisper_wav(&hum(0.004))[44..]);
+        assert!(sent > 1_200, "peak {sent}");
+    }
+
+    #[test]
+    fn a_quiet_dictation_streamed_is_as_loud_as_one_sent_whole() {
+        let quiet = hum(0.004);
+        let whole = loudest(&super::super::dsp::whisper_wav(&quiet)[44..]) as i32;
+        let streamed = loudest(&pcm16(&quiet, super::super::dsp::lift(&quiet))) as i32;
+        assert!((whole - streamed).abs() <= 1, "{streamed} vs {whole}");
+    }
+
+    #[test]
+    fn a_loud_sound_in_a_raised_dictation_is_capped() {
+        assert_eq!(pcm16(&[0.5, -0.5], 10.0), pcm16(&[1.0, -1.0], 1.0));
+    }
+
+    // Its volume is chosen with the first words: it may turn out wrong.
+    #[test]
+    fn the_stream_starts_over_only_when_its_volume_is_far_off() {
+        assert!(!volume_is_off(1.0, 1.0));
+        assert!(!volume_is_off(6.0, 4.0));
+        assert!(volume_is_off(10.0, 3.0));
+        assert!(volume_is_off(1.0, 4.0));
     }
 
     #[test]
