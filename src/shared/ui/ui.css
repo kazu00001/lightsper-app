@@ -1076,12 +1076,6 @@
     opacity: 0;
   }
 }
-@keyframes ct-rise-in {
-  from {
-    opacity: 0;
-    transform: translateY(3px);
-  }
-}
 @keyframes ct-breathe {
   50% {
     opacity: 0.4;
