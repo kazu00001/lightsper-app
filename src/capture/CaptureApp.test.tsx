@@ -190,6 +190,53 @@ describe("overlay parked small while hidden", () => {
   });
 });
 
+describe("editor selection and the real viewport", () => {
+  it("follows the image once the window has its real size", async () => {
+    // With Windows "Text size" above 100 % the page is narrower than the
+    // monitor's size says, so the estimate the editor opens with is off.
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 16 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 16 });
+    await begin({
+      mode: "editor",
+      image: [1200, 800],
+      sourceName: "foto.png",
+      monitors: [{ index: 0, name: "Pantalla", primary: true, x: 0, y: 0, width: VW, height: VH }],
+    });
+    const sel = () => host.querySelector<HTMLElement>(".cap-sel")!;
+    expect(pos(sel())).toEqual({ x: EDITOR_SEL.x, y: EDITOR_SEL.y });
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1720 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: VH });
+    await act(async () => void window.dispatchEvent(new Event("resize")));
+    // 200 px narrower: the centred image moves 100 px left, and so does the frame.
+    expect(pos(sel())).toEqual({ x: EDITOR_SEL.x - 100, y: EDITOR_SEL.y });
+    await key("c", { ctrlKey: true });
+    expect(rpc.calls.find((c) => c.method === "output")?.args.rect).toEqual({ x: 0, y: 0, w: 1200, h: 800 });
+  });
+});
+
+describe("annotation canvas", () => {
+  it("is not cleared while it is already blank, and still is after drawing", async () => {
+    const clearRect = vi.fn();
+    const ctx = new Proxy({ clearRect } as Record<string, unknown>, {
+      get: (t, k) => (k in t ? t[k as string] : () => ({ width: 0 })),
+      set: () => true,
+    });
+    HTMLCanvasElement.prototype.getContext = (() => ctx) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    await begin();
+    clearRect.mockClear();
+    await drag(capRoot(), { x: 100, y: 100 }, { x: 600, y: 500 });
+    expect(clearRect).not.toHaveBeenCalled();
+
+    // A line is drawn, then undone: the canvas has to be wiped.
+    await act(async () => void button(toolsDock(), "Línea")!.click());
+    await drag(capRoot(), { x: 200, y: 200 }, { x: 300, y: 300 });
+    expect(clearRect).toHaveBeenCalled();
+    clearRect.mockClear();
+    await key("z", { ctrlKey: true });
+    expect(clearRect).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("selection drag", () => {
   it("puts the new selection on screen within the animation frame that applied it", async () => {
     await begin();

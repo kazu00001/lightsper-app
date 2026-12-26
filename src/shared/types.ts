@@ -221,6 +221,8 @@ export interface DictationState {
   phase: DictationPhase;
   elapsedMs: number;
   muted: boolean;
+  /** While recording: false until the microphone is open. */
+  micOpen?: boolean;
   /** Last result text (phase "done"). */
   text: string | null;
   /** Error (phase "error"). */

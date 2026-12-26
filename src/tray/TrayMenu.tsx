@@ -384,10 +384,15 @@ function CurrentLight({ mode }: { mode: CurrentMode }) {
       const settled = still && Math.abs(s.alpha - target) < 0.005;
       if (settled) s = { ...s, alpha: target };
       state.current = s;
-      el.style.setProperty("--a", `${still ? 0 : s.angle.toFixed(1)}deg`);
+      // Turned as a layer: a new gradient angle would repaint it every frame.
+      el.style.transform = `rotate(${still ? 0 : s.angle.toFixed(1)}deg)`;
       el.style.setProperty("--al", s.alpha.toFixed(3));
-      el.style.setProperty("--tl", `${(still ? 1 : s.tail) * 100}%`);
-      if (!settled && (modeRef.current !== "off" || s.alpha > 0.01)) raf = requestAnimationFrame(frame);
+      // Rounded, so a tail that has arrived stops repainting the gradient.
+      el.style.setProperty("--tl", `${Math.round((still ? 1 : s.tail) * 1000) / 10}%`);
+      const more = !settled && (modeRef.current !== "off" || s.alpha > 0.01);
+      // Its own layer only while it moves.
+      el.style.willChange = more && !still ? "transform" : "";
+      if (more) raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);

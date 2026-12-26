@@ -217,6 +217,16 @@ describe("RecBar drawing tools", () => {
   });
 });
 
+describe("RecBar pens", () => {
+  it("names each colour and shows the name as a tooltip", () => {
+    push({ drawMode: true });
+    const pens = [...host.querySelectorAll('[role="radiogroup"][aria-label="Color"] [role="radio"]')];
+    const names = ["Rojo", "Turquesa", "Verde", "Celeste"];
+    expect(pens.map((p) => p.getAttribute("aria-label"))).toEqual(names);
+    expect(pens.map((p) => p.getAttribute("title"))).toEqual(names);
+  });
+});
+
 // The voice meter draws only while there is a voice to draw: paused or idle,
 // it settles and then asks for no more frames.
 describe("RecBar voice meter", () => {

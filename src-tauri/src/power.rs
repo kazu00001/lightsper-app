@@ -43,11 +43,12 @@ pub fn level() -> Level {
 }
 
 /// Windows built on use in every level: the recording bar, frame and click
-/// rings are needed only while recording, and a toast only for a moment.
-/// Each loaded page is a process of its own (tens of MB, more for the
-/// full-screen ones), so none is kept loaded while hidden.
+/// rings are needed only while recording. Each loaded page is a process of its
+/// own (tens of MB, more for the full-screen ones), so none is kept loaded
+/// while hidden. The toast is not one of them: built on use, a notice after a
+/// quiet spell waited for a new page.
 pub fn always_on_demand(label: &str) -> bool {
-    matches!(label, "toast" | "recbar" | "recframe" | "recclicks")
+    matches!(label, "recbar" | "recframe" | "recclicks")
 }
 
 /// Windows that must open instantly in every level: dictation and the
@@ -146,7 +147,7 @@ mod tests {
 
     #[test]
     fn only_the_windows_built_on_use_are_closed_when_hidden() {
-        assert!(closes_when_hidden(Level::Light, "toast"));
+        assert!(closes_when_hidden(Level::Light, "recbar"));
         assert!(!closes_when_hidden(Level::Light, "capture-1"));
         assert!(!closes_when_hidden(Level::Light, "dictation"));
         assert!(!closes_when_hidden(Level::Light, "tray"));
@@ -160,7 +161,6 @@ mod tests {
             assert!(may_close_now(Level::Light, l, false), "{l}");
             assert!(!may_close_now(Level::Light, l, true), "{l}");
         }
-        assert!(may_close_now(Level::Light, "toast", true));
     }
 
     #[test]
@@ -173,11 +173,22 @@ mod tests {
     }
 
     #[test]
-    fn recording_windows_and_toasts_are_built_on_use_in_every_level() {
+    fn the_toast_stays_loaded_and_rests_in_every_level() {
+        // Built on use, a notice after a quiet spell waited for a new page.
+        for l in [Level::Normal, Level::Light] {
+            assert!(preloads(l, "toast"), "{l:?}");
+            assert!(!closes_when_hidden(l, "toast"), "{l:?}");
+        }
+        assert_eq!(hidden_grace(Level::Normal, "toast"), Duration::from_secs(20));
+        assert_eq!(hidden_grace(Level::Light, "toast"), Duration::from_secs(5));
+    }
+
+    #[test]
+    fn recording_windows_are_built_on_use_in_every_level() {
         // Each is a page of its own held in memory; they are needed only
         // while recording or for a moment, so no level keeps them loaded.
         for l in [Level::Normal, Level::Light] {
-            for label in ["toast", "recbar", "recframe", "recclicks"] {
+            for label in ["recbar", "recframe", "recclicks"] {
                 assert!(closes_when_hidden(l, label), "{l:?} {label}");
                 assert!(!preloads(l, label), "{l:?} {label}");
                 assert_eq!(hidden_grace(l, label), Duration::from_secs(30), "{l:?} {label}");

@@ -18,6 +18,9 @@ pub const RECORDER: &str = "recorder";
 
 /// Logical content size reported by the page.
 static SIZE: Mutex<(f64, f64)> = Mutex::new((232.0, 176.0));
+/// Where the window was last put (its top-left) and the anchor point it was
+/// put for, which differ when a bubble had to be moved to fit on the screen.
+static PLACED: Mutex<Option<((i32, i32), (i32, i32))>> = Mutex::new(None);
 /// Pending recorder tab ("record" | "file" | "pending") for the next mount.
 static PENDING_TAB: Mutex<Option<String>> = Mutex::new(None);
 
@@ -64,6 +67,14 @@ pub(crate) fn rect_at(ax: i32, ay: i32, pw: i32, ph: i32, kind: Anchor) -> Rect 
     }
 }
 
+/// `r` moved up or down until it fits in the monitor, so the bubble of an
+/// island parked near the bottom (or of a folder near the top) stays on
+/// screen. Never sideways: the window has clear margins that may stick out.
+pub(crate) fn fit(r: Rect, monitor: Rect) -> Rect {
+    let y = r.y.min(monitor.bottom() - r.h).max(monitor.y);
+    Rect::new(r.x, y, r.w, r.h)
+}
+
 /// The anchor point of a window at `top_left` with `size` (physical px):
 /// what is saved when the user drags it, and what `rect_at` builds from.
 pub(crate) fn anchor_of(top_left: (i32, i32), size: (i32, i32), kind: Anchor) -> (i32, i32) {
@@ -107,9 +118,15 @@ fn rect_for(ax: i32, ay: i32, scale: f64, kind: Anchor) -> Rect {
     rect_at(ax, ay, pw, ph, kind)
 }
 
+fn put(w: &WebviewWindow, (ax, ay, scale): (i32, i32, f64), kind: Anchor) {
+    let r = rect_for(ax, ay, scale, kind);
+    let r = platform::monitor_at(ax, if kind == Anchor::Bottom { ay - 1 } else { ay }).map_or(r, |m| fit(r, m.rect));
+    *PLACED.lock() = Some(((r.x, r.y), (ax, ay)));
+    platform::set_window_rect(w, r);
+}
+
 fn place(app: &AppHandle, w: &WebviewWindow) {
-    let (ax, ay, scale) = anchor(app);
-    platform::set_window_rect(w, rect_for(ax, ay, scale, anchor_kind(app)));
+    put(w, anchor(app), anchor_kind(app));
 }
 
 /// Position (when hidden) and show without activating. Cheap: no disk, no
@@ -132,15 +149,21 @@ pub fn hide_folder(app: &AppHandle) {
     }
 }
 
+/// The anchor point the window stands for: the one it was put for, or a new
+/// one when it was dragged since.
 fn current_anchor(w: &WebviewWindow, kind: Anchor) -> Option<(i32, i32, f64)> {
     let pos = w.outer_position().ok()?;
     let size = w.outer_size().ok()?;
     let scale = w.scale_factor().unwrap_or(1.0);
-    let y = match kind {
-        Anchor::Bottom => pos.y + size.height as i32,
-        Anchor::Top => pos.y,
-    };
-    Some((pos.x + size.width as i32 / 2, y, scale))
+    let (x, y) = standing((pos.x, pos.y), (size.width as i32, size.height as i32), kind, *PLACED.lock());
+    Some((x, y, scale))
+}
+
+fn standing(top_left: (i32, i32), size: (i32, i32), kind: Anchor, placed: Option<((i32, i32), (i32, i32))>) -> (i32, i32) {
+    match placed {
+        Some((at, anchor)) if at == top_left => anchor,
+        _ => anchor_of(top_left, size, kind),
+    }
 }
 
 /// The page reports its content size (logical px).
@@ -155,12 +178,12 @@ pub fn set_size(app: &AppHandle, width: f64, height: f64) {
     }
     if let Some(w) = folder(app) {
         let kind = anchor_kind(app);
-        let (ax, ay, scale) = if w.is_visible().unwrap_or(false) {
+        let at = if w.is_visible().unwrap_or(false) {
             current_anchor(&w, kind).unwrap_or_else(|| anchor(app))
         } else {
             anchor(app)
         };
-        platform::set_window_rect(&w, rect_for(ax, ay, scale, kind));
+        put(&w, at, kind);
     }
 }
 
@@ -237,6 +260,30 @@ mod tests {
     fn a_dragged_island_is_saved_by_its_top_centre() {
         assert_eq!(anchor_of((-1500, 300), (200, 40), Anchor::Top), (-1400, 300));
         assert_eq!(rect_at(-1400, 300, 200, 40, Anchor::Top), Rect::new(-1500, 300, 200, 40));
+    }
+
+    const SCREEN: Rect = Rect { x: 0, y: 0, w: 1920, h: 1080 };
+
+    #[test]
+    fn a_bubble_near_an_edge_stays_on_the_screen() {
+        // An island parked near the bottom, a folder near the top.
+        assert_eq!(fit(rect_at(500, 1000, 320, 200, Anchor::Top), SCREEN), Rect::new(340, 880, 320, 200));
+        assert_eq!(fit(rect_at(500, 120, 200, 300, Anchor::Bottom), SCREEN), Rect::new(400, 0, 200, 300));
+    }
+
+    #[test]
+    fn what_fits_stays_where_it_was_put() {
+        let island = rect_at(1900, 12, 320, 60, Anchor::Top);
+        assert_eq!(fit(island, SCREEN), island, "clear margins may stick out sideways");
+    }
+
+    #[test]
+    fn a_moved_bubble_gives_the_island_its_place_back() {
+        let r = fit(rect_at(500, 1000, 320, 200, Anchor::Top), SCREEN);
+        let placed = Some(((r.x, r.y), (500, 1000)));
+        assert_eq!(standing((r.x, r.y), (320, 200), Anchor::Top, placed), (500, 1000));
+        // Dragged since: the new spot counts.
+        assert_eq!(standing((600, 300), (320, 200), Anchor::Top, placed), (760, 300));
     }
 
     #[test]

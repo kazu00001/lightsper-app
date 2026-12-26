@@ -4,6 +4,7 @@
 import "./ui.css";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
 import { accelKeys } from "../hotkeyFormat";
+import { useRovingChoice } from "./roving";
 import type { StatusLabel } from "../types";
 
 /** primary: the lit key, one per view. secondary: a neutral key. leak: a
@@ -285,7 +286,8 @@ export function Segmented<T extends string>({
   // the chosen word. It is measured before paint, so it appears in place on
   // mount (no slide from 0) and only moves when the value changes or the
   // layout reflows.
-  const root = useRef<HTMLDivElement>(null);
+  const roving = useRovingChoice();
+  const root = roving.ref;
   const [thumb, setThumb] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   useLayoutEffect(() => {
     const el = root.current;
@@ -307,7 +309,7 @@ export function Segmented<T extends string>({
     return () => ro.disconnect();
   }, [value, options.map((o) => o.value).join("|")]);
   return (
-    <div ref={root} className={`ct-seg${thumb ? " has-thumb" : ""}`} role="radiogroup" aria-label={label}>
+    <div {...roving} className={`ct-seg${thumb ? " has-thumb" : ""}`} role="radiogroup" aria-label={label}>
       {thumb && (
         <span
           className="ct-seg__thumb"
@@ -554,6 +556,21 @@ export function Spinner({ size = 16 }: { size?: number }) {
   );
 }
 
+/** Two steps for a destructive action: the first press arms (for 3 s, or until
+ *  focus leaves), the second runs it. */
+export function useConfirm(onConfirm: () => void) {
+  const [armed, setArmed] = useState(false);
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const press = () => {
+    window.clearTimeout(timer.current);
+    setArmed(!armed);
+    if (armed) onConfirm();
+    else timer.current = window.setTimeout(() => setArmed(false), 3000);
+  };
+  return { armed, press, disarm: () => setArmed(false) };
+}
+
 /** Two-step destructive button: first click asks, second click confirms. */
 export function ConfirmButton({
   onConfirm,
@@ -568,24 +585,14 @@ export function ConfirmButton({
   icon?: ReactNode;
   size?: "s" | "m" | "l";
 }) {
-  const [armed, setArmed] = useState(false);
-  const timer = useRef<number>(0);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const { armed, press, disarm } = useConfirm(onConfirm);
   return (
     <Button
       size={size}
       variant={armed ? "danger" : "ghost"}
       icon={icon}
-      onClick={() => {
-        if (armed) {
-          setArmed(false);
-          onConfirm();
-        } else {
-          setArmed(true);
-          timer.current = window.setTimeout(() => setArmed(false), 3000);
-        }
-      }}
-      onBlur={() => setArmed(false)}
+      onClick={press}
+      onBlur={disarm}
     >
       {armed ? confirmLabel : label}
     </Button>
@@ -602,14 +609,6 @@ const STATUS_TEXT: Record<StatusLabel, string> = {
 
 export function statusText(label: StatusLabel): string {
   return STATUS_TEXT[label];
-}
-
-export function StatusPill({ label }: { label: StatusLabel }) {
-  return (
-    <span className={`ct-status ct-status--${label}`}>
-      {STATUS_TEXT[label]}
-    </span>
-  );
 }
 
 /** The Lightsper mark: a turquoise L lit on a matte black tile, whose foot
@@ -678,18 +677,28 @@ export function formatDuration(ms: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
+// One formatter each, built on first use: toLocale*String builds a new one per
+// call, which a long list pays for on every row.
+let hourMinute: Intl.DateTimeFormat | undefined;
+let dayMonth: Intl.DateTimeFormat | undefined;
+
+/** "09:14". */
+export function formatTime(ts: number): string {
+  return (hourMinute ??= new Intl.DateTimeFormat("es", { hour: "2-digit", minute: "2-digit" })).format(ts);
+}
+
 /** "hace 3 min", "ayer 18:20", "12 nov 09:14". */
 export function formatWhen(ts: number, now = Date.now()): string {
   const d = new Date(ts);
   const diff = Math.max(0, now - ts);
   if (diff < 60_000) return "recién";
   if (diff < 3_600_000) return `hace ${Math.floor(diff / 60_000)} min`;
-  const hm = d.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+  const hm = formatTime(ts);
   const today = new Date(now);
   const yest = new Date(now - 86_400_000);
   if (d.toDateString() === today.toDateString()) return `hoy ${hm}`;
   if (d.toDateString() === yest.toDateString()) return `ayer ${hm}`;
-  return `${d.toLocaleDateString("es", { day: "numeric", month: "short" })} ${hm}`;
+  return `${(dayMonth ??= new Intl.DateTimeFormat("es", { day: "numeric", month: "short" })).format(d)} ${hm}`;
 }
 
 export function formatBytes(n: number): string {

@@ -1,6 +1,8 @@
 // Recording start/end sounds, synthesized with WebAudio (no audio files, no
 // licensing, zero decode latency). 10 pairs for the "Laboratorio de sonido".
 
+import { app } from "./api";
+
 export interface SoundPair {
   id: string;
   name: string;
@@ -31,13 +33,29 @@ let ctx: AudioContext | null = null;
 // A running AudioContext keeps an audio stream open and renders silence all
 // day, even with nothing to play. It sleeps after a quiet spell and wakes on
 // the next sound; it stays awake while a sound must be instant (a recording
-// is running and its stop sound will follow).
-const SLEEP_AFTER_MS = 20_000;
+// is running and its stop sound will follow). Dictations often come a minute
+// or so apart, so the spell is long enough for the next start sound not to
+// wait for the device.
+const SLEEP_AFTER_MS = 120_000;
 let sleepTimer: ReturnType<typeof setTimeout> | undefined;
 let keptAwake = false;
 /** The engine has run once, so the browser lets it wake again: only then is
  *  it put to sleep (a blocked engine must not be left asleep and mute). */
 let canWake = false;
+/** When a start sound was asked of an engine that was not running: how long
+ *  it waits goes to the log. */
+let waitingSince: number | null = null;
+
+function reportWait() {
+  if (waitingSince === null) return;
+  const ms = Math.round(performance.now() - waitingSince);
+  waitingSince = null;
+  try {
+    void app.clientLog("warn", `latency: start sound waited ${ms}ms for the audio engine`).catch(() => {});
+  } catch {
+    /* a measurement must never cost the sound */
+  }
+}
 
 function scheduleSleep() {
   clearTimeout(sleepTimer);
@@ -51,7 +69,9 @@ function audio(): AudioContext {
   if (!ctx) {
     const c = new AudioContext({ latencyHint: "interactive" });
     c.onstatechange = () => {
-      if (c.state === "running") canWake = true;
+      if (c.state !== "running") return;
+      canWake = true;
+      reportWait();
     };
     ctx = c;
   }
@@ -182,6 +202,7 @@ export function recipeOf(pairId: string, start: boolean): [Tone[], Noise?] {
 /** Play the start (true) or end (false) sound of a pair. */
 export function playSound(pairId: string, start: boolean, volume: number): void {
   try {
+    waitingSince = start && ctx?.state !== "running" ? performance.now() : null;
     const [tones, noise] = recipeOf(pairId, start);
     play(tones, volume, noise);
   } catch {

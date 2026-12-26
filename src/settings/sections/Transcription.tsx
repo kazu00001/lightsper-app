@@ -34,7 +34,7 @@ export function TranscriptionSection() {
           hint={
             t.engine === "groq"
               ? "Groq, en la nube: rápido y preciso. Necesita clave e internet."
-              : "Local, en tu PC: sin internet y sin que el audio salga de la computadora. Requiere instalar un modelo."
+              : "Local, en tu PC: sin internet y sin que el audio salga de la PC. Requiere instalar un modelo."
           }
         >
           <Segmented

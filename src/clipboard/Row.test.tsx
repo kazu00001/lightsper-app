@@ -34,6 +34,7 @@ function render(item: ClipRow, extra: { quickKey?: number; quickSlot?: boolean; 
     <Row
       item={item}
       index={0}
+      total={1}
       selected={extra.selected ?? false}
       armed={false}
       fullText={undefined}
@@ -109,7 +110,7 @@ describe("Row thumbnail", () => {
     document.body.appendChild(host);
     const root = createRoot(host);
     act(() =>
-      root.render(<Row item={item} index={0} selected={false} armed={false} fullText={undefined} now={0} onHover={() => {}} onAction={() => {}} />),
+      root.render(<Row item={item} index={0} total={1} selected={false} armed={false} fullText={undefined} now={0} onHover={() => {}} onAction={() => {}} />),
     );
     return {
       tile: () => host.querySelector<HTMLElement>(".cb-tile")!,
@@ -156,7 +157,7 @@ describe("Row delete confirm", () => {
       // The panel arms the row after the first "delete" and passes armed back in.
       show: (armed: boolean) =>
         act(() =>
-          root.render(<Row item={item} index={0} selected armed={armed} fullText={undefined} now={0} onHover={() => {}} onAction={onAction} />),
+          root.render(<Row item={item} index={0} total={1} selected armed={armed} fullText={undefined} now={0} onHover={() => {}} onAction={onAction} />),
         ),
       // `detail` is the click count: 1 for a single click, 2 for the second
       // click of a double-click, 0 for Enter or Space on the focused key.

@@ -1,17 +1,32 @@
 import { Clock, MessageSquareText, Search, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { app, dictation } from "../../shared/api";
 import { retentionEmptyHint, retentionNotice, type TranscriptRetention } from "../../dictation/logic";
 import type { DictationState, TranscriptItem } from "../../shared/types";
-import { Button, ConfirmButton, Group, IconButton, Segmented, Spinner, TextField, formatDuration, formatWhen } from "../../shared/ui";
+import { Button, ConfirmButton, Group, IconButton, Segmented, Spinner, TextField, formatDuration, formatTime, formatWhen } from "../../shared/ui";
 import { focusByData } from "../focus";
 import { appendPage, groupByDay } from "../historyList";
+import { useKeptDraft } from "../keptDraft";
 import { PendingVideos } from "../PendingVideos";
 import { CopyButton, EmptyState, LoadingRow, MediaGrid, Notice, SectionHeader, copyToClipboard, useEvent } from "../parts";
 import { errorText, useSectionSave } from "../useSectionSave";
 
 const PAGE = 50;
-const timeOf = (ts: number) => new Date(ts).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+// The database is local: this only holds back a query per keystroke while
+// typing fast, so it stays short.
+const SEARCH_WAIT = 120;
+
+// Memoised: a long history must not be drawn again to open one row or to load a page.
+const TranscriptRow = memo(function TranscriptRow({ t, onOpen }: { t: TranscriptItem; onOpen: (id: string) => void }) {
+  return (
+    <button type="button" data-id={t.id} className="list-row transcript-row" onClick={() => onOpen(t.id)}>
+      <span className="transcript-row__text">{t.text || <em className="muted">Sin texto</em>}</span>
+      <span className="transcript-row__meta">
+        {formatTime(t.createdAt)} · {formatDuration(t.durationMs)}
+      </span>
+    </button>
+  );
+});
 
 export function HistorySection() {
   const sv = useSectionSave();
@@ -45,7 +60,7 @@ function MediaTab({ searchable }: { searchable: boolean }) {
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
   useEffect(() => {
-    const t = window.setTimeout(() => setQuery(text.trim()), 220);
+    const t = window.setTimeout(() => setQuery(text.trim()), SEARCH_WAIT);
     return () => window.clearTimeout(t);
   }, [text]);
   // Clearing does not wait like typing does.
@@ -91,7 +106,8 @@ function Transcripts({ track, retention }: { track: <T>(p: Promise<T>) => Promis
   const [items, setItems] = useState<TranscriptItem[] | null>(null);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // The request that failed, so "Reintentar" repeats that one (a page or a search).
+  const [failed, setFailed] = useState<{ message: string; q: string; offset: number } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const reqId = useRef(0);
   // Closing an editor puts focus back on its row, not on the page.
@@ -112,18 +128,18 @@ function Transcripts({ track, retention }: { track: <T>(p: Promise<T>) => Promis
       if (id !== reqId.current) return; // a newer search won
       setItems((prev) => appendPage(prev, r.items, offset));
       setTotal(r.total);
-      setError(null);
+      setFailed(null);
     } catch (e) {
-      if (id === reqId.current) setError(errorText(e, "No se pudo leer el historial."));
+      if (id === reqId.current) setFailed({ message: errorText(e, "No se pudo leer el historial."), q, offset });
     } finally {
       if (id === reqId.current) setLoading(false);
     }
   }, []);
 
-  // Debounced search; the first load is immediate.
+  // Debounced search; the first load and a cleared box are immediate.
   const first = useRef(true);
   useEffect(() => {
-    const delay = first.current ? 0 : 220;
+    const delay = first.current || !query.trim() ? 0 : SEARCH_WAIT;
     first.current = false;
     const t = window.setTimeout(() => void load(query.trim(), 0), delay);
     return () => window.clearTimeout(t);
@@ -140,18 +156,72 @@ function Transcripts({ track, retention }: { track: <T>(p: Promise<T>) => Promis
   const sentinel = useRef<HTMLDivElement>(null);
   const next = useRef(() => {});
   next.current = () => {
-    if (more && !loading && !error) void load(query.trim(), items.length);
+    if (more && !loading && !failed) void load(query.trim(), items.length);
   };
   useEffect(() => {
     const el = sentinel.current;
     if (!el || typeof IntersectionObserver !== "function") return;
-    const io = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && next.current(), { rootMargin: "0px 0px 400px 0px" });
+    // The margin only reaches past the edge of the root: with the window as
+    // root, the scrolling page would clip the sentinel and nothing loaded early.
+    const io = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && next.current(), { root: el.closest(".settings__scroll"), rootMargin: "0px 0px 400px 0px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [more]);
+  }, [more, !failed]);
 
   const patch = (id: string, fn: (t: TranscriptItem) => TranscriptItem | null) =>
     setItems((list) => list?.flatMap((t) => (t.id === id ? (fn(t) ? [fn(t)!] : []) : [t])) ?? null);
+
+  // Built only when the rows or the open editor change, not on every letter
+  // typed in the search box. Everything it closes over is stable or a setter.
+  const days = useMemo(() => groupByDay(items ?? []), [items]);
+  const list = useMemo(
+    () =>
+      days.map((g) => (
+        <div key={g.label} className="day" role="group" aria-label={g.label}>
+          <div className="day-head">{g.label}</div>
+          {g.items.map((t) =>
+            open === t.id ? (
+              <TranscriptEditor
+                key={t.id}
+                item={t}
+                track={track}
+                onClose={() => {
+                  refocus.current = t.id;
+                  setOpen(null);
+                }}
+                onSaved={(text) => patch(t.id, (x) => ({ ...x, text }))}
+                onDeleted={() => {
+                  // Focus moves to the next transcript (or the one before), not to the page.
+                  const at = items!.findIndex((x) => x.id === t.id);
+                  refocus.current = (items![at + 1] ?? items![at - 1])?.id ?? null;
+                  patch(t.id, () => null);
+                  setTotal((n) => Math.max(0, n - 1));
+                  setOpen(null);
+                }}
+              />
+            ) : (
+              <TranscriptRow key={t.id} t={t} onOpen={setOpen} />
+            ),
+          )}
+        </div>
+      )),
+    [days, open, track],
+  );
+
+  const retry = failed && (
+    <div className="group-pad">
+      <Notice
+        tone="error"
+        action={
+          <Button size="s" loading={loading} onClick={() => void load(failed.q, failed.offset)}>
+            Reintentar
+          </Button>
+        }
+      >
+        {failed.message}
+      </Notice>
+    </div>
+  );
 
   return (
     <>
@@ -180,14 +250,10 @@ function Transcripts({ track, retention }: { track: <T>(p: Promise<T>) => Promis
         }
         title={items ? `${total} ${total === 1 ? "transcripción" : "transcripciones"}` : "Transcripciones"}
       >
-        {error && !items ? (
-          <div className="group-pad">
-            <Notice tone="error" action={<Button size="s" onClick={() => void load(query.trim(), 0)}>Reintentar</Button>}>
-              {error}
-            </Notice>
-          </div>
-        ) : !items ? (
-          <LoadingRow>Cargando…</LoadingRow>
+        {/* A failed search is told above the old results; a failed next page, where it was due. */}
+        {failed && (!items || failed.offset === 0) && retry}
+        {!items ? (
+          !failed && <LoadingRow>Cargando…</LoadingRow>
         ) : !items.length ? (
           query.trim() ? (
             <EmptyState icon={<Search size={22} />} title={`Nada coincide con «${query.trim()}»`} action={<Button size="s" onClick={() => setQuery("")}>Limpiar búsqueda</Button>} />
@@ -196,43 +262,11 @@ function Transcripts({ track, retention }: { track: <T>(p: Promise<T>) => Promis
           )
         ) : (
           <div className="list" ref={listRef}>
-            {groupByDay(items).map((g) => (
-              <div key={g.label} className="day" role="group" aria-label={g.label}>
-                <div className="day-head">{g.label}</div>
-            {g.items.map((t) =>
-              open === t.id ? (
-                <TranscriptEditor
-                  key={t.id}
-                  item={t}
-                  track={track}
-                  onClose={() => {
-                    refocus.current = t.id;
-                    setOpen(null);
-                  }}
-                  onSaved={(text) => patch(t.id, (x) => ({ ...x, text }))}
-                  onDeleted={() => {
-                    // Focus moves to the next transcript (or the one before), not to the page.
-                    const at = items.findIndex((x) => x.id === t.id);
-                    refocus.current = (items[at + 1] ?? items[at - 1])?.id ?? null;
-                    patch(t.id, () => null);
-                    setTotal((n) => Math.max(0, n - 1));
-                    setOpen(null);
-                  }}
-                />
-              ) : (
-                <button key={t.id} type="button" data-id={t.id} className="list-row transcript-row" onClick={() => setOpen(t.id)}>
-                  <span className="transcript-row__text">{t.text || <em className="muted">Sin texto</em>}</span>
-                  <span className="transcript-row__meta">
-                    {timeOf(t.createdAt)} · {formatDuration(t.durationMs)}
-                  </span>
-                </button>
-              ),
-            )}
-              </div>
-            ))}
+            {list}
           </div>
         )}
-        {more && (
+        {items && failed && failed.offset > 0 && retry}
+        {more && !failed && (
           <div ref={sentinel} className="load-more">
             {typeof IntersectionObserver === "function" ? (
               <LoadingRow>Cargando más…</LoadingRow>
@@ -265,7 +299,7 @@ export function TranscriptEditor({
   const [text, setText] = useState(item.text);
   const [error, setError] = useState<string | null>(null);
   const dirty = text !== item.text;
-  const save = async (value = text) => {
+  const persist = async (value: string) => {
     const ok = await track(dictation.historyUpdate(item.id, value));
     if (ok) {
       onSaved(value);
@@ -273,26 +307,15 @@ export function TranscriptEditor({
     } else setError("No se pudieron guardar los cambios. Probá de nuevo.");
     return !!ok;
   };
-  // Closing (or opening another transcript) keeps what was typed, like every
-  // other setting here. Refs: the cleanup must see the latest values.
-  const deleted = useRef(false);
-  const latest = useRef({ text, item, save });
-  latest.current = { text, item, save };
-  useEffect(
-    () => () => {
-      const l = latest.current;
-      // The editor is gone by now, so a failure is told with a toast.
-      if (!deleted.current && l.text !== l.item.text)
-        void l.save(l.text).then((ok) => {
-          if (!ok) void app.toast("No se pudieron guardar los cambios de la transcripción.", "error").catch(() => {});
-        });
-    },
-    [],
-  );
+  // Closing (the editor or the window) keeps what was typed, like every other
+  // setting here. The editor is gone by then, so a failure is told with a toast.
+  const kept = useKeptDraft(text, item.text, persist, () => {
+    void app.toast("No se pudieron guardar los cambios de la transcripción.", "error").catch(() => {});
+  });
   const remove = async () => {
     const ok = await track(dictation.historyDelete(item.id));
     if (ok) {
-      deleted.current = true;
+      kept.drop();
       onDeleted();
     }
     else setError("No se pudo borrar. Probá de nuevo.");
@@ -316,14 +339,14 @@ export function TranscriptEditor({
         onKeyDown={(e) => {
           if ((e.ctrlKey || e.metaKey) && e.key === "s") {
             e.preventDefault();
-            if (dirty) void save();
+            void kept.commit();
           }
         }}
       />
       {error && <span className="field-error">{error}</span>}
       <div className="transcript-editor__actions">
         <CopyButton onCopy={() => copyToClipboard(text)} />
-        <Button size="s" variant="primary" disabled={!dirty} onClick={() => void save()}>
+        <Button size="s" variant="primary" disabled={!dirty} onClick={() => void kept.commit()}>
           Guardar cambios
         </Button>
         {dirty && (

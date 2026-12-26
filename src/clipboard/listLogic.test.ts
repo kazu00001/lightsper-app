@@ -17,18 +17,26 @@ describe("selection follows the item", () => {
 describe("merging the refreshed first page", () => {
   it("keeps rows loaded below the page", () => {
     const loaded = ids("a", "b", "c", "d", "e", "f");
-    expect(mergeFirstPage(loaded, ids("a", "b", "c")).map((r) => r.id)).toEqual(["a", "b", "c", "d", "e", "f"]);
+    expect(mergeFirstPage(loaded, ids("a", "b", "c"), 6, 3).map((r) => r.id)).toEqual(["a", "b", "c", "d", "e", "f"]);
   });
   it("handles a new item on top, a delete and a pin", () => {
     const loaded = ids("a", "b", "c", "d", "e");
-    expect(mergeFirstPage(loaded, ids("n", "a", "b")).map((r) => r.id)).toEqual(["n", "a", "b", "c", "d", "e"]);
-    expect(mergeFirstPage(loaded, ids("a", "c", "d")).map((r) => r.id)).toEqual(["a", "c", "d", "e"]);
+    expect(mergeFirstPage(loaded, ids("n", "a", "b"), 6, 3).map((r) => r.id)).toEqual(["n", "a", "b", "c", "d", "e"]);
+    expect(mergeFirstPage(loaded, ids("a", "c", "d"), 4, 3).map((r) => r.id)).toEqual(["a", "c", "d", "e"]);
     // pinning "e" moves it to the top; nothing is lost or duplicated
-    expect(mergeFirstPage(loaded, ids("e", "a", "b")).map((r) => r.id)).toEqual(["e", "a", "b", "c", "d"]);
+    expect(mergeFirstPage(loaded, ids("e", "a", "b"), 5, 3).map((r) => r.id)).toEqual(["e", "a", "b", "c", "d"]);
   });
   it("returns the page when nothing was loaded beyond it", () => {
-    expect(mergeFirstPage(ids("a"), ids("a", "b"))).toEqual(ids("a", "b"));
-    expect(mergeFirstPage(ids("a", "b", "c"), ids("x", "y"))).toEqual(ids("x", "y"));
+    expect(mergeFirstPage(ids("a"), ids("a", "b"), 2, 120)).toEqual(ids("a", "b"));
+    expect(mergeFirstPage(ids("a", "b", "c"), ids("x", "y"), 9, 2)).toEqual(ids("x", "y"));
+  });
+  it("drops what the refresh no longer has inside the window it asked for", () => {
+    // Cleared but for one pinned row, and the oldest loaded row deleted.
+    expect(mergeFirstPage(ids("pin", "u1", "u2"), ids("pin"), 1, 120)).toEqual(ids("pin"));
+    expect(mergeFirstPage(ids("a", "b", "c"), ids("a", "b"), 2, 120)).toEqual(ids("a", "b"));
+  });
+  it("trims an expired tail beyond the window", () => {
+    expect(mergeFirstPage(ids("a", "b", "c", "d", "e"), ids("a", "b"), 3, 2)).toEqual(ids("a", "b", "c"));
   });
 });
 

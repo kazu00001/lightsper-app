@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // A prewarmed popup rests "closed" while hidden, opens on `popup:opened`,
 // plays a short exit where the app closes it, and snaps closed on blur.
 

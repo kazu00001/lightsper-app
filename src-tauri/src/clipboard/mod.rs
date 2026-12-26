@@ -6,7 +6,7 @@
 //! list fresh in the background on `clipboard:changed`.
 
 mod actions;
-mod classify;
+pub(crate) mod classify;
 mod history;
 mod panel;
 mod reader;
@@ -91,12 +91,6 @@ struct PinArgs {
 }
 
 #[derive(Deserialize)]
-struct UpdateArgs {
-    id: String,
-    text: String,
-}
-
-#[derive(Deserialize)]
 struct PathsArg {
     paths: Vec<String>,
 }
@@ -156,10 +150,6 @@ pub async fn rpc(
         "remove" => {
             let a: IdArg = args(a)?;
             actions::remove(app, &a.id).map(|_| json!(true))
-        }
-        "update" => {
-            let a: UpdateArgs = args(a)?;
-            actions::update_text(app, &a.id, &a.text).map(|_| json!(true))
         }
         "clearAll" => ok(history::clear_all(app)?),
         "startDrag" => {

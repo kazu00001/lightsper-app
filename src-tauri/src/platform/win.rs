@@ -775,6 +775,13 @@ pub fn trim_when_idle<R: Runtime>(w: &WebviewWindow<R>) {
 /// back to the normal memory target. Every show goes through here first, so
 /// a window on screen is never left resting.
 fn webview_shown<R: Runtime>(w: &WebviewWindow<R>) {
+    wake_page(w).wait();
+}
+
+/// `webview_shown` without the wait: for a window that shows a little later
+/// (the capture overlays, woken before the screen grab). The caller waits on
+/// the result right before showing it.
+pub fn wake_page<R: Runtime>(w: &WebviewWindow<R>) -> super::PageWake {
     let was_resting = rest_book(|b| b.shown(w.label()));
     let (tx, rx) = std::sync::mpsc::channel::<()>();
     let _ = w.with_webview(move |pw| unsafe {
@@ -789,11 +796,9 @@ fn webview_shown<R: Runtime>(w: &WebviewWindow<R>) {
         }
         let _ = tx.send(());
     });
-    if was_resting {
-        // Off the UI thread the wake is queued: let it land before the window
-        // appears, so the window never shows without its page.
-        let _ = rx.recv_timeout(WAKE_WAIT);
-    }
+    // Off the UI thread the wake is queued: waiting lets it land before the
+    // window appears, so the window never shows without its page.
+    super::PageWake(was_resting.then_some((rx, WAKE_WAIT)))
 }
 
 /// Windows "Text size" setting (HKCU\Software\Microsoft\Accessibility).
@@ -1147,17 +1152,20 @@ fn foreground_in_menu() -> bool {
     }
 }
 
-/// Send exactly one Ctrl+V to the focused control.
-pub fn send_paste() {
+/// Send exactly one Ctrl+V to the focused control. Answers how long it waited
+/// for the keys of the hotkey to go up (latency log).
+pub fn send_paste() -> Duration {
     if foreground_in_menu() {
         log::warn!("paste: the target window is in menu mode");
     }
     let held = modifier_down();
+    let t0 = Instant::now();
     if !wait_modifiers_released(Duration::from_millis(1200)) {
         // Still held: lift them logically so the paste is a clean Ctrl+V.
         let ups: Vec<INPUT> = MODIFIERS.iter().map(|vk| key_input(*vk, true)).collect();
         send(&ups);
     }
+    let waited = t0.elapsed();
     let keys = [
         key_input(VK_CONTROL, false),
         key_input(VK_V, false),
@@ -1171,6 +1179,7 @@ pub fn send_paste() {
     } else {
         log::info!("paste: Ctrl+V sent (held at start: {:?})", held.map(|v| v.0));
     }
+    waited
 }
 
 /// Send exactly one Ctrl+C to the focused control ("Editar con la voz"

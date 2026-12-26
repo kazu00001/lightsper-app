@@ -92,7 +92,7 @@ export function Art({ id }: { id?: ArtId }) {
             <Line w={34} />
           </div>
           <div className="wn-pill wn-pill--rec">
-            <span className="wn-rec-dot" />
+            <Mic size={13} className="wn-rec-mic" />
             <b>00:12</b>
             <Pause size={13} />
             <Square size={12} />

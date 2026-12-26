@@ -67,6 +67,14 @@ describe("Timer", () => {
     expect(render({ phase: "transcribing", face: "transcribing" })).toMatch(/data-face="transcribing"><span class="dw-timer__face"><span>Transcribiendo…<\/span><\/span>/);
   });
 
+  it("gives the small discard X a 24 px hit area", async () => {
+    const fs = (await import(/* @vite-ignore */ "node:fs" as string)) as { readFileSync: (p: string, enc: string) => string };
+    const css = fs.readFileSync(`${(import.meta as unknown as { dirname: string }).dirname}/dictation.css`, "utf8").replace(/\r/g, "");
+    // 20 px drawn, 2 px more on every side for the pointer.
+    expect(css).toMatch(/\.dw-x--s \{[^}]*position: relative;[^}]*width: 20px;/);
+    expect(css).toMatch(/\.dw-x--s::after \{[^}]*inset: -2px;/);
+  });
+
   // Owner rule: no coloured status dots. The time's colour and the
   // "En pausa" / "Silenciado" tags already show the state.
   it("shows no status dot while recording or paused", () => {

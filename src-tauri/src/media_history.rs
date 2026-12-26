@@ -83,7 +83,7 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS media_history (
 pub fn init(app: &AppHandle) -> anyhow::Result<()> {
     let conn = crate::db::conn(app);
     conn.execute_batch(SCHEMA)?;
-    ensure_text_column(&conn)?;
+    ensure_columns(&conn)?;
     Ok(())
 }
 
@@ -330,21 +330,46 @@ pub fn enforce_retention(app: &AppHandle) -> (usize, usize) {
 // not read yet, "" = read with nothing found, or not readable. Neither is
 // read again. The text never leaves this PC and never travels to the page.
 
-/// Add the text column to a table made before it existed. Additive: every
-/// row stays as it was, with no text yet.
-fn ensure_text_column(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
-    let there = conn.prepare("SELECT 1 FROM pragma_table_info('media_history') WHERE name = 'ocr_text'")?.exists([])?;
-    if !there {
-        conn.execute("ALTER TABLE media_history ADD COLUMN ocr_text TEXT", [])?;
+/// Add the columns a table made before them lacks. Additive: every row stays
+/// as it was, with no text yet and nothing known about its sound.
+fn ensure_columns(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
+    for (name, kind) in [("ocr_text", "TEXT"), ("voice_only", "INTEGER")] {
+        let there = conn.prepare("SELECT 1 FROM pragma_table_info('media_history') WHERE name = ?1")?.exists([name])?;
+        if !there {
+            conn.execute(&format!("ALTER TABLE media_history ADD COLUMN {name} {kind}"), [])?;
+        }
     }
     Ok(())
 }
 
-/// A text as it is compared in a search: lowercased, with every run of
-/// spaces and line breaks as one space (the OCR gives one line per row of
-/// text, and the words searched may sit on two of them).
-fn search_form(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+/// Note that the sound of this video is the microphone alone.
+pub fn set_voice_only(app: &AppHandle, id: &str) -> AppResult<()> {
+    crate::db::conn(app).execute("UPDATE media_history SET voice_only = 1 WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// Whether the sound of the video at `path` is known to be the microphone
+/// alone. Unknown (older videos, files from elsewhere) counts as no.
+pub fn is_voice_only(app: &AppHandle, path: &Path) -> bool {
+    voice_only_at(&crate::db::conn(app), &path.to_string_lossy()).unwrap_or(false)
+}
+
+fn voice_only_at(conn: &rusqlite::Connection, path: &str) -> rusqlite::Result<bool> {
+    conn.prepare("SELECT 1 FROM media_history WHERE path = ?1 AND voice_only = 1")?.exists([path])
+}
+
+/// A text as it is compared in a search: lowercased and without accents,
+/// with every run of spaces and line breaks as one space (the OCR gives one
+/// line per row of text, and the words searched may sit on two of them).
+pub(crate) fn search_form(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for word in text.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(&crate::clipboard::classify::fold(word));
+    }
+    out
 }
 
 /// Items whose text holds `query`, newest first: a capture by the text read
@@ -503,7 +528,7 @@ mod text_tests {
     fn db() -> Connection {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(SCHEMA).unwrap();
-        ensure_text_column(&c).unwrap();
+        ensure_columns(&c).unwrap();
         c
     }
 
@@ -532,9 +557,9 @@ mod text_tests {
             [],
         )
         .unwrap();
-        ensure_text_column(&c).unwrap();
+        ensure_columns(&c).unwrap();
         // A second start finds the column and changes nothing.
-        ensure_text_column(&c).unwrap();
+        ensure_columns(&c).unwrap();
         let (path, created, w, transcript, audio, text): (String, i64, u32, Option<String>, i32, Option<String>) = c
             .query_row("SELECT path, created_at, width, transcript, has_audio, ocr_text FROM media_history WHERE id = 'old'", [], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
@@ -542,6 +567,19 @@ mod text_tests {
             .unwrap();
         assert_eq!((path.as_str(), created, w, transcript.as_deref(), audio, text), ("C:/v.mp4", 77, 1920, Some("hola"), 1, None));
         assert_eq!(c.query_row("SELECT COUNT(*) FROM media_history", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    }
+
+    /// A trim is sent to be transcribed only when this says yes, so an older
+    /// video with who knows what sound must say no.
+    #[test]
+    fn a_video_is_voice_only_when_it_was_noted_and_never_by_default() {
+        let c = db();
+        put(&c, "mic", "video", 2, None, None);
+        put(&c, "older", "video", 1, None, None);
+        c.execute("UPDATE media_history SET voice_only = 1 WHERE id = 'mic'", []).unwrap();
+        assert!(voice_only_at(&c, "C:/x/mic.png").unwrap());
+        assert!(!voice_only_at(&c, "C:/x/older.png").unwrap());
+        assert!(!voice_only_at(&c, "C:/elsewhere.mp4").unwrap());
     }
 
     #[test]

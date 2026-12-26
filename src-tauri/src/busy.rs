@@ -1,6 +1,6 @@
 //! Guards for actions that would cut work in progress (quit, restart, update).
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use tauri::AppHandle;
 
@@ -24,22 +24,49 @@ impl Action {
     }
 }
 
+/// Video files being written right now (a replay save, a trim, a GIF).
+static EXPORTS: AtomicUsize = AtomicUsize::new(0);
+
+/// Counts one export until dropped, on success, error or panic.
+#[must_use = "the export is counted only while the guard lives"]
+pub struct ExportGuard(&'static AtomicUsize);
+
+impl Drop for ExportGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn claim(count: &'static AtomicUsize) -> ExportGuard {
+    count.fetch_add(1, Ordering::SeqCst);
+    ExportGuard(count)
+}
+
+/// Hold this while writing a video file, so quitting, restarting and updating
+/// wait for it.
+pub fn export_guard() -> ExportGuard {
+    claim(&EXPORTS)
+}
+
 /// The refusal message, or `None` when nothing is running.
-/// A recording wins over a dictation: it holds more work.
-pub fn refusal(action: Action, dictating: bool, recording: bool) -> Option<String> {
+/// A recording wins over a dictation (it holds more work), and both over an export.
+pub fn refusal(action: Action, dictating: bool, recording: bool, exporting: bool) -> Option<String> {
     let what = if recording {
         "la grabación"
     } else if dictating {
         "el dictado"
+    } else if exporting {
+        "de guardar el video"
     } else {
         return None;
     };
     Some(format!("Terminá {what} antes de {}.", action.verb()))
 }
 
-/// Fails with code `busy` while a dictation or a recording is running.
+/// Fails with code `busy` while a dictation, a recording or an export is running.
 pub fn ensure_idle(app: &AppHandle, action: Action) -> AppResult<()> {
-    match refusal(action, crate::dictation::is_busy(app), crate::recording::is_busy(app)) {
+    let exporting = EXPORTS.load(Ordering::SeqCst) > 0;
+    match refusal(action, crate::dictation::is_busy(app), crate::recording::is_busy(app), exporting) {
         Some(msg) => Err(AppError::new("busy", msg)),
         None => Ok(()),
     }
@@ -85,21 +112,47 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_export_in_progress_blocks_after_recording_and_dictation() {
+        assert_eq!(refusal(Action::Quit, false, false, true).as_deref(), Some("Terminá de guardar el video antes de salir."));
+        assert_eq!(refusal(Action::Restart, false, false, true).as_deref(), Some("Terminá de guardar el video antes de reiniciar."));
+        assert_eq!(refusal(Action::Update, false, false, true).as_deref(), Some("Terminá de guardar el video antes de actualizar."));
+        assert_eq!(refusal(Action::Update, true, false, true).as_deref(), Some("Terminá el dictado antes de actualizar."));
+        assert_eq!(refusal(Action::Update, false, true, true).as_deref(), Some("Terminá la grabación antes de actualizar."));
+    }
+
+    #[test]
+    fn every_export_is_counted_until_its_guard_drops_even_on_panic() {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let a = claim(&N);
+        let b = claim(&N);
+        assert_eq!(N.load(Ordering::SeqCst), 2);
+        drop(a);
+        assert_eq!(N.load(Ordering::SeqCst), 1);
+        drop(b);
+        let r = std::panic::catch_unwind(|| {
+            let _g = claim(&N);
+            panic!("export failed");
+        });
+        assert!(r.is_err());
+        assert_eq!(N.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
     fn idle_allows_every_action() {
         for a in [Action::Quit, Action::Restart, Action::Update] {
-            assert_eq!(refusal(a, false, false), None);
+            assert_eq!(refusal(a, false, false, false), None);
         }
     }
 
     #[test]
     fn dictation_blocks_with_its_name() {
-        assert_eq!(refusal(Action::Quit, true, false).as_deref(), Some("Terminá el dictado antes de salir."));
+        assert_eq!(refusal(Action::Quit, true, false, false).as_deref(), Some("Terminá el dictado antes de salir."));
     }
 
     #[test]
     fn recording_blocks_and_wins_over_dictation() {
-        assert_eq!(refusal(Action::Update, true, true).as_deref(), Some("Terminá la grabación antes de actualizar."));
-        assert_eq!(refusal(Action::Restart, false, true).as_deref(), Some("Terminá la grabación antes de reiniciar."));
+        assert_eq!(refusal(Action::Update, true, true, false).as_deref(), Some("Terminá la grabación antes de actualizar."));
+        assert_eq!(refusal(Action::Restart, false, true, false).as_deref(), Some("Terminá la grabación antes de reiniciar."));
     }
 
     #[test]

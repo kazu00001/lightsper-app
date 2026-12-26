@@ -1,7 +1,10 @@
 //! Pure helpers of the capture module (no windows, no I/O): frame paths,
-//! crops, BMP encoding of a sub-rectangle and file names.
+//! crops, the PNG of a frozen frame and file names.
 
 use std::path::{Path, PathBuf};
+
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+use image::ImageEncoder;
 
 use crate::platform::{Bitmap, MonitorInfo, Rect};
 
@@ -58,32 +61,43 @@ pub fn sel_to_src(view_src: Rect, sel: Rect) -> Option<Rect> {
     Rect::new(view_src.x + sel.x, view_src.y + sel.y, sel.w, sel.h).intersect(&view_src)
 }
 
-/// Top-down 32-bit BMP of a sub-rectangle, written in one pass (no
-/// intermediate crop buffer).
-pub fn bmp_crop(bmp: &Bitmap, r: Rect) -> Vec<u8> {
+/// One view of the frozen screen as a fast PNG. The overlay paints it far
+/// sooner than raw BMP: a 3440x1440 view is ~19 MB as BMP and has to cross
+/// into the webview before it can be decoded, while the PNG is a tenth of
+/// that. Lossless and opaque, so the pixels the page flattens annotations
+/// onto are the captured ones.
+///
+/// Only for these frames, never for saved files: one pass from the source
+/// rows to RGB (the screen has no alpha to keep) and one fixed row filter,
+/// since trying every filter per row costs more than it saves here.
+pub fn frame_png(bmp: &Bitmap, r: Rect) -> anyhow::Result<Vec<u8>> {
+    encode_frame(bmp, r, FRAME_FILTER)
+}
+
+const FRAME_FILTER: FilterType = FilterType::Sub;
+
+fn encode_frame(bmp: &Bitmap, r: Rect, filter: FilterType) -> anyhow::Result<Vec<u8>> {
     let full = Rect::new(0, 0, bmp.w as i32, bmp.h as i32);
     let r = r.intersect(&full).unwrap_or_default();
     let (w, h) = (r.w as usize, r.h as usize);
-    // Header only: the shared encoder copies at most the pixels it is given.
-    let mut out = crate::platform::bmp_from_bgra(w as u32, h as u32, &[]);
-    out.reserve_exact(w * h * 4);
     let stride = bmp.w as usize * 4;
-    for row in r.y as usize..r.y as usize + h {
-        let start = row * stride + r.x as usize * 4;
-        out.extend_from_slice(&bmp.bgra[start..start + w * 4]);
+    let mut rgb = vec![0u8; w * h * 3];
+    for (y, line) in rgb.chunks_exact_mut((w * 3).max(1)).enumerate() {
+        let start = (r.y as usize + y) * stride + r.x as usize * 4;
+        for (to, from) in line.chunks_exact_mut(3).zip(bmp.bgra[start..start + w * 4].chunks_exact(4)) {
+            to[0] = from[2];
+            to[1] = from[1];
+            to[2] = from[0];
+        }
     }
-    out
-}
-
-/// One view of the frozen screen as a fast PNG. The overlay paints it far
-/// sooner than the BMP: a 3440x1440 view is ~19 MB as BMP and has to cross
-/// into the webview before it can be decoded, while the PNG is a tenth of
-/// that and takes ~17 ms to encode. Lossless and opaque, so the pixels the
-/// page flattens annotations onto are the captured ones.
-pub fn frame_png(bmp: &Bitmap, r: Rect) -> anyhow::Result<Vec<u8>> {
-    let full = Rect::new(0, 0, bmp.w as i32, bmp.h as i32);
-    let r = r.intersect(&full).unwrap_or_default();
-    bmp.crop(r.x, r.y, r.w, r.h).encode_png()
+    let mut out = Vec::new();
+    PngEncoder::new_with_quality(&mut out, CompressionType::Fast, filter).write_image(
+        &rgb,
+        r.w as u32,
+        r.h as u32,
+        image::ExtendedColorType::Rgb8,
+    )?;
+    Ok(out)
 }
 
 /// Paint `rects` (px inside `bmp`, clamped to it) opaque white.
@@ -236,38 +250,76 @@ mod tests {
     fn frame_png_keeps_every_pixel_of_the_view() {
         let bmp = Bitmap { w: 4, h: 3, bgra: (0..48).collect() };
         let png = frame_png(&bmp, Rect::new(1, 1, 2, 2)).unwrap();
-        let img = image::load_from_memory(&png).unwrap().into_rgba8();
+        let img = image::load_from_memory(&png).unwrap();
+        assert_eq!(img.color(), image::ColorType::Rgb8, "no alpha to encode or decode");
         assert_eq!((img.width(), img.height()), (2, 2));
-        assert_eq!(img.into_raw(), bmp.crop(1, 1, 2, 2).to_rgba(), "lossless and opaque");
-        // Out-of-bounds rects are clamped, like the BMP.
+        assert_eq!(img.into_rgba8().into_raw(), bmp.crop(1, 1, 2, 2).to_rgba(), "lossless and opaque");
+        // Out-of-bounds rects are clamped.
         let edge = image::load_from_memory(&frame_png(&bmp, Rect::new(3, 2, 5, 5)).unwrap()).unwrap();
         assert_eq!((edge.width(), edge.height()), (1, 1));
+        // Nothing to encode is an error, not a panic.
+        assert!(frame_png(&bmp, Rect::new(9, 9, 2, 2)).is_err());
+    }
+
+    /// A desktop-like picture: flat panels, rows of text-like noise and a
+    /// smooth gradient, the three things a screenshot is mostly made of.
+    fn screen_like(w: u32, h: u32) -> Bitmap {
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut rand = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 32) as u32
+        };
+        let mut bgra = vec![255u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let text_row = y % 22 >= 5 && y % 22 < 17;
+                let v = if x < w / 6 {
+                    [32, 30, 30]
+                } else if x > w * 3 / 4 && y > h / 2 {
+                    [(x % 256) as u8, (y % 256) as u8, ((x + y) / 4 % 256) as u8]
+                } else if text_row && (x / 90) % 4 != 3 && rand() % 3 == 0 {
+                    let g = 60 + (rand() % 180) as u8;
+                    [g, g, g]
+                } else {
+                    [18, 16, 16]
+                };
+                let i = ((y * w + x) * 4) as usize;
+                bgra[i..i + 3].copy_from_slice(&v);
+            }
+        }
+        Bitmap { w, h, bgra }
     }
 
     #[test]
     fn a_wide_frame_is_much_smaller_as_png_than_as_bmp() {
-        // A flat screen with a little text: what a desktop mostly is.
-        let (w, h) = (640u32, 360u32);
-        let mut bgra = vec![30u8; (w * h * 4) as usize];
-        for (i, p) in bgra.chunks_exact_mut(4).enumerate() {
-            if i % 97 < 5 {
-                p[0] = 220;
-            }
-        }
-        let bmp = Bitmap { w, h, bgra };
-        let full = Rect::new(0, 0, w as i32, h as i32);
-        assert!(frame_png(&bmp, full).unwrap().len() * 8 < bmp_crop(&bmp, full).len());
+        let bmp = screen_like(640, 360);
+        let full = Rect::new(0, 0, 640, 360);
+        assert!(frame_png(&bmp, full).unwrap().len() * 4 < bmp.encode_bmp().len());
     }
 
+    /// Timing only: `cargo test --release --lib frame_encode_timing -- --ignored --nocapture`.
     #[test]
-    fn bmp_crop_matches_crop_then_encode() {
-        let bmp = Bitmap { w: 4, h: 3, bgra: (0..48).collect() };
-        let r = Rect::new(1, 1, 2, 2);
-        let c = bmp.crop(1, 1, 2, 2);
-        assert_eq!(bmp_crop(&bmp, r), c.encode_bmp());
-        // Out-of-bounds rects are clamped.
-        let edge = bmp_crop(&bmp, Rect::new(3, 2, 5, 5));
-        assert_eq!(edge, bmp.crop(3, 2, 1, 1).encode_bmp());
+    #[ignore = "timing, run by hand in release"]
+    fn frame_encode_timing() {
+        let bmp = screen_like(3440, 1440);
+        let full = Rect::new(0, 0, 3440, 1440);
+        let run = |name: &str, encode: &dyn Fn() -> Vec<u8>| {
+            let mut ms = Vec::new();
+            let mut len = 0;
+            for _ in 0..7 {
+                let t = std::time::Instant::now();
+                len = std::hint::black_box(encode()).len();
+                ms.push(t.elapsed().as_secs_f64() * 1000.0);
+            }
+            ms.sort_by(f64::total_cmp);
+            println!("{name}: median {:.1} ms (min {:.1}), {} KB", ms[3], ms[0], len / 1024);
+        };
+        run("old  crop + RGBA adaptive", &|| bmp.crop(0, 0, 3440, 1440).encode_png().unwrap());
+        for (name, filter) in [("new  RGB up", FilterType::Up), ("new  RGB sub", FilterType::Sub), ("new  RGB adaptive", FilterType::Adaptive)] {
+            run(name, &|| encode_frame(&bmp, full, filter).unwrap());
+        }
     }
 
     #[test]

@@ -40,7 +40,12 @@ const TOOLBOX: { tool: Tool; label: string; Icon: () => ReactElement }[] = [
 
 /** Pen colors come from theme tokens (resolved to real colors for the canvas). */
 // Four clearly different inks (turquoise and paused yellow are too close to pair).
-const PEN_VARS = ["--st-recording", "--accent", "--st-ready", "--st-transcribing"] as const;
+const PENS = [
+  ["--st-recording", "Rojo"],
+  ["--accent", "Turquesa"],
+  ["--st-ready", "Verde"],
+  ["--st-transcribing", "Celeste"],
+] as const;
 
 /** How long the discard ask waits for the second tap; the ring empties in this time. */
 export const DISCARD_MS = 3000;
@@ -197,7 +202,7 @@ export function RecBar() {
   }, [confirmCancel]);
 
   const sendPen = (next: { index?: number; tool?: Tool; action?: PenEvent["action"] } = {}) => {
-    const ev: PenEvent = { tool: next.tool ?? tool, color: cssVar(PEN_VARS[next.index ?? pen]), action: next.action };
+    const ev: PenEvent = { tool: next.tool ?? tool, color: cssVar(PENS[next.index ?? pen][0]), action: next.action };
     void emit(EVENT_PEN, ev).catch(() => {});
   };
 
@@ -349,13 +354,14 @@ export function RecBar() {
                   ))}
                 </div>
                 <div className="rb__pens rb__in" role="radiogroup" aria-label="Color" style={{ "--i": 6 } as React.CSSProperties}>
-                  {PEN_VARS.map((v, i) => (
+                  {PENS.map(([v, name], i) => (
                     <button
                       key={v}
                       type="button"
                       role="radio"
                       aria-checked={pen === i}
-                      aria-label={`Color ${i + 1}`}
+                      aria-label={name}
+                      title={name}
                       className={`rb__pen ${pen === i ? "is-on" : ""}`}
                       style={{ "--c": `var(${v})` } as React.CSSProperties}
                       onClick={() => {

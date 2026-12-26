@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEve
 import { app as appApi, clipboard } from "../shared/api";
 import { on, ctUrl } from "../shared/rpc";
 import type { ShelfItem } from "../shared/types";
-import { ConfirmButton, IconButton } from "../shared/ui";
+import { Button, ConfirmButton, IconButton } from "../shared/ui";
 import { clipInternal, EV_SHELF_CHANGED } from "../clipboard/api";
 import { IconClose, IconCopy, IconFile, IconImage, IconPaste, IconShelf, IconText, IconTrash } from "../clipboard/icons";
 import { markLoaded, markLoading } from "../clipboard/thumb";
@@ -127,6 +127,8 @@ function Item({ item, onError, onOwnDrag }: { item: ShelfItem; onError: (m: stri
 
 export function Shelf() {
   const [items, setItems] = useState<ShelfItem[] | null>(null);
+  // The list never arrived: offer to load it again.
+  const [failed, setFailed] = useState(false);
   const [over, setOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const errTimer = useRef(0);
@@ -169,13 +171,24 @@ export function Shelf() {
     clipboard
       .shelfList()
       .then(setItems)
-      .catch((e) => flashError(errorText(e)));
+      .catch((e) => {
+        setFailed(true);
+        flashError(errorText(e));
+      });
   }, [flashError]);
 
   useEffect(() => {
     reload();
     return on(EV_SHELF_CHANGED, reload);
   }, [reload]);
+
+  // Opening the shelf again focuses its window: retry a failed first load.
+  const missing = failed && items === null;
+  useEffect(() => {
+    if (!missing) return;
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, [missing, reload]);
 
   // Any drag but the shelf's own is welcome: the window has no Tauri drop
   // handler (it refused everything but files with paths), so the page takes
@@ -248,7 +261,14 @@ export function Shelf() {
         </IconButton>
       </header>
 
-      {items && count === 0 ? (
+      {missing ? (
+        <div className="sh-empty">
+          <strong>No se pudo cargar. Probá de nuevo.</strong>
+          <Button size="s" variant="secondary" onClick={reload}>
+            Reintentar
+          </Button>
+        </div>
+      ) : items && count === 0 ? (
         <div className="sh-empty">
           <span className="sh-drop">
             <IconShelf />

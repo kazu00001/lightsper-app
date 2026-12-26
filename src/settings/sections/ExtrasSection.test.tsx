@@ -24,7 +24,7 @@ const DELAY = "Captura con espera";
 const SEARCH = "Buscar dentro de las capturas";
 const CLICKS = "Resaltar los clics";
 const QUICK = "Pegado rápido con números";
-const PAUSE = "Pausar los atajos";
+const PAUSE = "Pausar atajos";
 const NO_KEY = "Necesita tu clave de Groq. Es gratis y se guarda en esta PC.";
 
 let root: Root;
@@ -159,7 +159,7 @@ describe("ExtrasSection", () => {
     expect(text).toContain("Soltalo y seguí hablando.");
     expect(text).toContain("con [sonido 1] en el lugar del sonido");
     expect(text).toContain("El audio se pega solo en apps que aceptan archivos, como WhatsApp, Discord o el correo");
-    expect(text).toContain("«Pegar en el campo donde estabas»");
+    expect(text).toContain("«Pegarlo en el campo exacto donde estabas»");
     expect(text).toContain("Cada sonido dura hasta 30 segundos.");
   });
 

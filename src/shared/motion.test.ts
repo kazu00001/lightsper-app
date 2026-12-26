@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // Liviano (appearance.power) and the system "reduce motion" both
 // ask the pages for less motion; the pages ask one helper.
 

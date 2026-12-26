@@ -337,7 +337,7 @@ describe("tray menu: the light style", () => {
     };
     const look = () => {
       const css = host.querySelector<HTMLElement>("#tray-dictation .tray-big__light")!.style;
-      return { angle: css.getPropertyValue("--a"), alpha: css.getPropertyValue("--al"), tail: css.getPropertyValue("--tl") };
+      return { angle: css.transform, alpha: css.getPropertyValue("--al"), tail: css.getPropertyValue("--tl") };
     };
 
     it("under less motion, draws the light still and stops asking for frames once it reaches each look", async () => {
@@ -350,7 +350,7 @@ describe("tray menu: the light style", () => {
       expect(alpha()).toBeLessThan(0.7);
       runFrames(60);
       expect(pending.size).toBe(0);
-      expect(look()).toEqual({ angle: "0deg", alpha: "0.700", tail: "100%" });
+      expect(look()).toEqual({ angle: "rotate(0deg)", alpha: "0.700", tail: "100%" });
 
       // A new mode still eases to its look, then rests again.
       await status({ dictation: "transcribing", label: "transcribing" });
@@ -360,7 +360,7 @@ describe("tray menu: the light style", () => {
       expect(alpha()).toBeLessThan(0.95);
       runFrames(60);
       expect(pending.size).toBe(0);
-      expect(look()).toEqual({ angle: "0deg", alpha: "0.950", tail: "100%" });
+      expect(look()).toEqual({ angle: "rotate(0deg)", alpha: "0.950", tail: "100%" });
 
       // Back at rest it fades out and stops, as before.
       await status({ dictation: "idle", label: "ready" });
@@ -375,11 +375,17 @@ describe("tray menu: the light style", () => {
       runFrames(60);
       const before = look();
       expect(pending.size).toBe(1);
-      expect(before.angle).not.toBe("0deg");
+      expect(before.angle).not.toBe("rotate(0deg)");
+      // Its own layer only while it turns.
+      const layer = () => host.querySelector<HTMLElement>("#tray-dictation .tray-big__light")!.style.willChange;
+      expect(layer()).toBe("transform");
       expect(before.tail).not.toBe("100%");
       runFrames(10);
       expect(look().angle).not.toBe(before.angle);
       expect(pending.size).toBe(1);
+      await status({ dictation: "idle", label: "ready" });
+      runFrames(300);
+      expect(layer()).toBe("");
     });
   });
 });

@@ -2,12 +2,14 @@ import { Play, Square } from "lucide-react";
 import { useEffect, useState } from "react";
 import { SOUND_PAIRS, playSound, resolvePair, warmUpSounds } from "../../shared/sounds";
 import { Field, Group, IconButton, Toggle } from "../../shared/ui";
+import { useRovingChoice } from "../../shared/ui/roving";
 import { SectionHeader } from "../parts";
 import { ListenPair, VolumeMeter } from "./SoundControls";
 import { useSectionSave } from "../useSectionSave";
 
 export function SoundsSection() {
   const sv = useSectionSave();
+  const lab = useRovingChoice();
   const saved = sv.settings.sounds;
   const s = { ...saved, pair: resolvePair(saved.pair) };
   const [volume, setVolume] = useState(Math.round(s.volume * 100));
@@ -40,7 +42,7 @@ export function SoundsSection() {
       </Group>
 
       <Group title="Laboratorio de sonido" aside={<span className="muted small">{SOUND_PAIRS.length} pares para elegir</span>}>
-        <div className="sound-lab" role="radiogroup" aria-label="Par de sonidos">
+        <div {...lab} className="sound-lab" role="radiogroup" aria-label="Par de sonidos">
           {SOUND_PAIRS.map((p) => {
             const on = p.id === s.pair;
             return (

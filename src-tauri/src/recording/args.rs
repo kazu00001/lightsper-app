@@ -34,6 +34,9 @@ pub struct VideoSpec {
     pub out_h: u32,
     pub fps: u32,
     pub cursor: bool,
+    /// The encoder gets the frames on the GPU, where they were grabbed, instead
+    /// of through memory and the CPU (see [`stays_on_gpu`]).
+    pub gpu: bool,
 }
 
 /// Raw f32 PCM arriving through a named pipe.
@@ -54,7 +57,9 @@ pub enum Profile {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Output<'a> {
-    /// Fragmented MP4: a crash leaves every finished fragment playable.
+    /// MP4 written in fragments, so a crash leaves every finished one playable,
+    /// and turned into a plain MP4 when it closes: a recording of one segment
+    /// is then finished as it is.
     Fmp4(&'a Path),
     /// Rolling MPEG-TS segments `pattern` (e.g. `replay_%03d.ts`).
     Ring {
@@ -144,18 +149,66 @@ pub fn encoder_args(enc: Encoder, profile: Profile, fps: u32) -> Vec<String> {
     a
 }
 
-/// Video filter tail: optional fit-and-pad to the output size, then NV12 (the
-/// one pixel format every encoder in the fallback list accepts).
-fn video_tail(v: &VideoSpec) -> String {
-    if (v.w, v.h) == (v.out_w, v.out_h) {
-        "format=nv12".into()
-    } else {
-        format!(
-            "scale={ow}:{oh}:force_original_aspect_ratio=decrease,pad={ow}:{oh}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=nv12",
-            ow = v.out_w,
-            oh = v.out_h
-        )
+/// Colours of a segment. NVENC converts desktop frames itself, always with the
+/// BT.601 matrix, so its CPU path does the same: segments of one recording are
+/// joined without re-encoding and must agree. The other encoders use BT.709,
+/// what players expect of a video this size.
+fn colours(enc: Encoder) -> String {
+    let matrix = if enc == Encoder::Nvenc { "bt470bg" } else { "bt709" };
+    format!("out_color_matrix={matrix}:out_range=tv")
+}
+
+fn same_size(v: &VideoSpec) -> bool {
+    (v.w, v.h) == (v.out_w, v.out_h)
+}
+
+/// Fit the picture into the output size, with bars where it does not reach.
+fn fit(v: &VideoSpec, scale_options: &str) -> (String, String) {
+    let (w, h) = (v.out_w, v.out_h);
+    (
+        format!("scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2{scale_options}"),
+        format!("pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"),
+    )
+}
+
+/// Filters from a grabbed frame in memory to the encoder: optional fit-and-pad
+/// to the output size, then NV12 (the one pixel format every encoder in the
+/// fallback list accepts).
+fn video_tail(v: &VideoSpec, enc: Encoder) -> String {
+    let colours = colours(enc);
+    if same_size(v) {
+        return format!("scale={colours},format=nv12");
     }
+    let (scale, pad) = fit(v, &format!(":{colours}"));
+    format!("{scale},format=nv12,{pad}")
+}
+
+/// The same, ending on the GPU (starts with a comma, or is empty). NVIDIA
+/// takes the desktop frames as they are; Intel converts and scales them by
+/// itself, and only bars around the picture are made in memory. `None` when
+/// the encoder cannot.
+fn gpu_tail(v: &VideoSpec, enc: Encoder) -> Option<String> {
+    let nv12 = format!("format=nv12:{}", colours(enc));
+    let fits = (v.h as i64 * v.out_w as i64 / v.w.max(1) as i64 - v.out_h as i64).abs() <= 2;
+    match enc {
+        Encoder::Nvenc if same_size(v) => Some(String::new()),
+        Encoder::Qsv if same_size(v) => Some(format!(",hwmap=derive_device=qsv,vpp_qsv={nv12}")),
+        Encoder::Qsv if fits => Some(format!(
+            ",hwmap=derive_device=qsv,vpp_qsv=w={}:h={}:{nv12},setsar=1",
+            v.out_w, v.out_h
+        )),
+        Encoder::Qsv => {
+            let (scale, pad) = fit(v, "");
+            Some(format!(",hwdownload,format=bgra,{scale},{pad},hwupload=derive_device=qsv,vpp_qsv={nv12}"))
+        }
+        _ => None,
+    }
+}
+
+/// Whether this grab can be handed to `enc` on the GPU. The encoder must belong
+/// to the GPU that drives the monitor.
+pub fn stays_on_gpu(v: &VideoSpec, enc: Encoder) -> bool {
+    matches!(v.grabber, Grabber::Dda { .. }) && gpu_tail(v, enc).is_some()
 }
 
 /// Full argument list for a recording or replay ffmpeg process.
@@ -164,9 +217,9 @@ fn video_tail(v: &VideoSpec) -> String {
 /// with `ddagrab` the screen is a source inside `-filter_complex` so it can use
 /// the D3D11 device created on the monitor's own adapter.
 ///
-/// `-debug_ts` makes ffmpeg print one line per frame on stderr; the first
-/// `type:video` line is the moment the first frame reached the encoder, which
-/// opens the audio gate (A/V sync) and stamps the start latency.
+/// `-debug_ts` makes ffmpeg print lines per frame on stderr: the first
+/// `type:video` line stamps the start latency, and the times of the first
+/// frames tell when the video's time zero was (A/V sync).
 pub fn capture_args(
     v: &VideoSpec,
     audio: &[AudioInput],
@@ -178,6 +231,9 @@ pub fn capture_args(
         "-y",
         "-hide_banner",
         "-nostats",
+        // How often ffmpeg looks at its keyboard: `q` waited up to 500 ms.
+        "-stats_period",
+        "0.05",
         "-loglevel",
         "info",
         "-debug_ts",
@@ -213,14 +269,16 @@ pub fn capture_args(
     // audio graph (audio is gated until the first video frame).
     let video_graph = match v.grabber {
         Grabber::Dda { output, .. } => format!(
-                "ddagrab=output_idx={output}:framerate={fps}:draw_mouse={m}:offset_x={x}:offset_y={y}:video_size={w}x{h},hwdownload,format=bgra,{tail}[v]",
+                "ddagrab=output_idx={output}:framerate={fps}:draw_mouse={m}:offset_x={x}:offset_y={y}:video_size={w}x{h}{tail}[v]",
                 fps = v.fps,
                 m = v.cursor as u8,
                 x = v.x,
                 y = v.y,
                 w = v.w,
                 h = v.h,
-                tail = video_tail(v)
+                tail = gpu_tail(v, enc)
+                    .filter(|_| v.gpu)
+                    .unwrap_or_else(|| format!(",hwdownload,format=bgra,{}", video_tail(v, enc)))
         ),
         Grabber::Gdi => {
             a.extend(
@@ -241,7 +299,7 @@ pub fn capture_args(
                         "desktop".into(),
                     ]),
             );
-            format!("[{}:v]{}[v]", audio.len(), video_tail(v))
+            format!("[{}:v]{}[v]", audio.len(), video_tail(v, enc))
         }
     };
 
@@ -294,7 +352,7 @@ pub fn capture_args(
             a.extend(
                 [
                     "-movflags",
-                    "+frag_keyframe+empty_moov+default_base_moof",
+                    "+frag_keyframe+hybrid_fragmented",
                     "-f",
                     "mp4",
                 ]
@@ -444,6 +502,7 @@ mod tests {
             out_h: 720,
             fps: 30,
             cursor: true,
+            gpu: false,
         }
     }
 
@@ -466,12 +525,13 @@ mod tests {
         );
         let j = joined(&a);
         assert!(j.contains("-init_hw_device d3d11va=dda:1 -filter_hw_device dda"));
-        assert!(j.contains("ddagrab=output_idx=2:framerate=30:draw_mouse=1:offset_x=100:offset_y=50:video_size=1280x720,hwdownload,format=bgra,format=nv12[v]"));
+        assert!(j.contains("ddagrab=output_idx=2:framerate=30:draw_mouse=1:offset_x=100:offset_y=50:video_size=1280x720,hwdownload,format=bgra,scale=out_color_matrix=bt470bg:out_range=tv,format=nv12[v]"));
         assert!(j.contains("-map [v] -c:v h264_nvenc"));
         assert!(!j.contains("-map [a]"));
         assert!(j.ends_with(
-            "-movflags +frag_keyframe+empty_moov+default_base_moof -f mp4 C:/w/seg_000.mp4"
+            "-movflags +frag_keyframe+hybrid_fragmented -f mp4 C:/w/seg_000.mp4"
         ));
+        assert!(j.contains("-stats_period 0.05"));
         assert!(a.contains(&"-debug_ts".to_string()));
     }
 
@@ -515,7 +575,7 @@ mod tests {
         assert!(j.contains("-f gdigrab -framerate 30 -offset_x 100 -offset_y 50 -video_size 1280x720 -draw_mouse 1 -i desktop"));
         // Video and audio are separate graphs so a quiet audio pipe never
         // stalls the screen grab.
-        assert!(j.contains("-filter_complex [1:v]format=nv12[v] -filter_complex [0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a] -map [v] -map [a]"));
+        assert!(j.contains("-filter_complex [1:v]scale=out_color_matrix=bt709:out_range=tv,format=nv12[v] -filter_complex [0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a] -map [v] -map [a]"));
         assert!(j.contains("-c:a aac -b:a 160k"));
         let pipe_pos = a.iter().position(|x| x.contains("ct-mic")).unwrap();
         let desk_pos = a.iter().position(|x| x == "desktop").unwrap();
@@ -544,7 +604,7 @@ mod tests {
             Profile::Record,
             &Output::Fmp4(&out),
         ));
-        assert!(j.contains("-filter_complex [2:v]format=nv12[v] -filter_complex [0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a0];[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a1];[a0][a1]amix=inputs=2:duration=longest:normalize=0[a] -map"));
+        assert!(j.contains("-filter_complex [2:v]scale=out_color_matrix=bt709:out_range=tv,format=nv12[v] -filter_complex [0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a0];[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a1];[a0][a1]amix=inputs=2:duration=longest:normalize=0[a] -map"));
         assert!(j.contains("-f f32le -ar 44100 -ac 1 -i p0"));
     }
 
@@ -564,7 +624,47 @@ mod tests {
             Profile::Record,
             &Output::Fmp4(&out),
         ));
-        assert!(j.contains("video_size=640x640,hwdownload,format=bgra,scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,format=nv12[v]"));
+        assert!(j.contains("video_size=640x640,hwdownload,format=bgra,scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709:out_range=tv,format=nv12,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1[v]"));
+    }
+
+    fn graph(v: &VideoSpec, enc: Encoder) -> String {
+        let out = PathBuf::from("o.mp4");
+        let a = capture_args(v, &[], enc, Profile::Record, &Output::Fmp4(&out));
+        let i = a.iter().position(|x| x == "-filter_complex").unwrap();
+        a[i + 1].split_once("video_size=").unwrap().1.to_string()
+    }
+
+    #[test]
+    fn frames_stay_on_the_gpu_when_its_own_encoder_can_take_them() {
+        let mut v = spec(Grabber::Dda { adapter: 0, output: 0 });
+        v.gpu = true;
+        assert_eq!(graph(&v, Encoder::Qsv), "1280x720,hwmap=derive_device=qsv,vpp_qsv=format=nv12:out_color_matrix=bt709:out_range=tv[v]");
+        assert_eq!(graph(&v, Encoder::Nvenc), "1280x720[v]");
+        // The replay of a wide screen: scaled on the GPU, same proportions.
+        (v.w, v.h, v.out_w, v.out_h) = (3440, 1440, 1920, 802);
+        assert_eq!(
+            graph(&v, Encoder::Qsv),
+            "3440x1440,hwmap=derive_device=qsv,vpp_qsv=w=1920:h=802:format=nv12:out_color_matrix=bt709:out_range=tv,setsar=1[v]"
+        );
+        assert!(stays_on_gpu(&v, Encoder::Qsv));
+        // Bars are made in memory and the rest on the GPU, so this segment
+        // joins the ones before the area was resized.
+        (v.w, v.h, v.out_w, v.out_h) = (640, 640, 1280, 720);
+        assert_eq!(
+            graph(&v, Encoder::Qsv),
+            "640x640,hwdownload,format=bgra,scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,hwupload=derive_device=qsv,vpp_qsv=format=nv12:out_color_matrix=bt709:out_range=tv[v]"
+        );
+    }
+
+    #[test]
+    fn what_the_gpu_cannot_do_goes_through_the_cpu() {
+        let dda = spec(Grabber::Dda { adapter: 0, output: 0 });
+        assert!(!stays_on_gpu(&dda, Encoder::X264));
+        assert!(!stays_on_gpu(&dda, Encoder::Amf));
+        assert!(!stays_on_gpu(&spec(Grabber::Gdi), Encoder::Qsv));
+        let scaled = VideoSpec { w: 2560, h: 1440, ..dda };
+        assert!(!stays_on_gpu(&scaled, Encoder::Nvenc));
+        assert!(graph(&VideoSpec { gpu: true, ..scaled }, Encoder::Nvenc).contains(",hwdownload,"));
     }
 
     #[test]
