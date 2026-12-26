@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { blockJitter, blurBlockSize, annBounds, arrowHead, drawAnn, hitAnn, polygonPoints, stepNumbers, stepRadiusFor, translateAnn, type Ann } from "./shapes";
 

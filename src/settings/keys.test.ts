@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // Esc and Ctrl+W close Settings, but never while something else owns the key.
 
 import { describe, expect, it } from "vitest";
