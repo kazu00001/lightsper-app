@@ -164,13 +164,22 @@ pub fn frame_rms(samples: &[f32], frame: usize) -> Vec<f32> {
         .collect()
 }
 
-/// Frames louder than this (or than the room, see `speech_threshold`) count
+/// Frames louder than this (or than the room, see `Levels`) count
 /// as speech on their energy alone.
 const MIN_THRESHOLD: f32 = 0.006;
 /// Softer frames, down to this, count as speech only when they are voiced:
 /// a soft last word after a pause has a pitch, a breath or a rustle does not
 /// (and the model hears "Yeah" in those).
 const SOFT_THRESHOLD: f32 = 0.002;
+/// When the voice itself comes in low (a desk microphone, someone who speaks
+/// softly) its soft words are lower still: voiced frames then count down to
+/// this share of how loud the voice is, but never under `SOFTEST`.
+const SOFT_SHARE: f32 = 0.06;
+const SOFTEST: f32 = 0.0001;
+/// A voice under this is one far away, not the user talking.
+const QUIETEST_VOICE: f32 = 0.0015;
+/// Frames under this share of a low voice can be a pause between phrases.
+const PAUSE_SHARE: f32 = 0.25;
 /// How periodic a frame must be to be voiced (normalized autocorrelation).
 const VOICED: f32 = 0.6;
 
@@ -180,13 +189,60 @@ fn noise_floor(rms: &[f32]) -> f32 {
     sorted[sorted.len() / 10]
 }
 
-/// Speech threshold from the frame energies: a multiple of the noise floor
-/// (10th percentile), clamped to a sane range for desktop microphones.
-pub fn speech_threshold(rms: &[f32]) -> f32 {
-    if rms.is_empty() {
-        return MIN_THRESHOLD;
+/// The levels (frame RMS) that tell speech from the room in one recording:
+/// multiples of the noise floor (10th percentile), kept in a sane range.
+struct Levels {
+    /// Over this a frame is speech on its energy alone.
+    strong: f32,
+    /// Over this it is speech when it is voiced.
+    soft: f32,
+    /// Over this a voiced frame is kept, once there is speech: Whisper hears
+    /// words barely over the noise.
+    faint: f32,
+    /// Up to this it can be part of a pause.
+    pause: f32,
+}
+
+impl Levels {
+    fn of(samples16k: &[f32], rms: &[f32]) -> Self {
+        if rms.is_empty() {
+            return Self { strong: MIN_THRESHOLD, soft: SOFT_THRESHOLD, faint: SOFT_THRESHOLD, pause: MIN_THRESHOLD };
+        }
+        let room = noise_floor(rms);
+        let strong = (room * 3.0).clamp(MIN_THRESHOLD, 0.02);
+        let voice = low_voice(samples16k, rms);
+        let least = voice.map_or(SOFT_THRESHOLD, |v| (v * SOFT_SHARE).clamp(SOFTEST, SOFT_THRESHOLD));
+        let soft = (room * 3.0).clamp(least, 0.02);
+        Self {
+            strong,
+            soft,
+            faint: (room * 1.75).clamp(least, 0.02),
+            pause: voice.map_or(strong, |v| strong.min(v * PAUSE_SHARE).max(soft)),
+        }
     }
-    (noise_floor(rms) * 3.0).clamp(MIN_THRESHOLD, 0.02)
+}
+
+/// How loud the voice comes in, when it is low enough for its soft words to
+/// fall under `SOFT_THRESHOLD`: the middle of the voiced frames among the
+/// loudest fifth (or a few more, when all there is is a word). None for a
+/// normal voice, or when nobody is heard talking.
+fn low_voice(samples16k: &[f32], rms: &[f32]) -> Option<f32> {
+    if rms.is_empty() {
+        return None;
+    }
+    let mut loudest: Vec<usize> = (0..rms.len()).collect();
+    loudest.sort_by(|a, b| rms[*b].total_cmp(&rms[*a]));
+    loudest.truncate(rms.len().div_ceil(5).max(MIN_SPEECH + 2));
+    // Most recordings stop here, with no pitch to look for.
+    if rms[loudest[loudest.len() / 2]] * SOFT_SHARE >= SOFT_THRESHOLD {
+        return None;
+    }
+    let voiced: Vec<f32> = loudest
+        .into_iter()
+        .filter(|&i| rms[i] >= QUIETEST_VOICE && voiced_at(samples16k, i * FRAME))
+        .map(|i| rms[i])
+        .collect();
+    (voiced.len() >= MIN_SPEECH).then(|| voiced[voiced.len() / 2])
 }
 
 /// Whether the 40 ms from `start` carry a pitch between 60 and 400 Hz: the
@@ -215,58 +271,72 @@ fn voiced_at(samples16k: &[f32], start: usize) -> bool {
     })
 }
 
-fn soft_threshold(rms: &[f32]) -> f32 {
-    (noise_floor(rms) * 3.0).clamp(SOFT_THRESHOLD, 0.02)
-}
-
 /// How many 20 ms frames above the room's noise carry a pitch. Vowels do;
 /// a breath, a hiss or a rustle does not.
 pub fn voiced_frames(samples16k: &[f32]) -> usize {
     let rms = frame_rms(samples16k, FRAME);
-    if rms.is_empty() {
-        return 0;
-    }
-    let soft = soft_threshold(&rms);
+    let soft = Levels::of(samples16k, &rms).soft;
     rms.iter()
         .enumerate()
         .filter(|&(i, &r)| r > soft && voiced_at(samples16k, i * FRAME))
         .count()
 }
 
-/// For each 20 ms frame, whether it sounds like speech: loud enough on its
-/// own, or softer but voiced. Lazy, and the pitch check only runs on the
-/// softer frames, so long loud audio costs what it did before.
-fn speech_frames(samples16k: &[f32]) -> impl Iterator<Item = bool> + '_ {
+/// How much to raise a voice that comes in low before Whisper hears it: it
+/// goes by the absolute level, and leaves words out of a phrase recorded at a
+/// low one. 1 for a normal voice, and when nobody is heard talking.
+pub fn lift(samples16k: &[f32]) -> f32 {
+    let normal = SOFT_THRESHOLD / SOFT_SHARE;
+    low_voice(samples16k, &frame_rms(samples16k, FRAME)).map_or(1.0, |voice| (normal / voice).max(1.0))
+}
+
+/// How much a 20 ms frame sounds like speech.
+#[derive(Clone, Copy, PartialEq)]
+enum Heard {
+    Nothing,
+    /// A pitch barely over the noise: part of a word, or nothing at all.
+    Faint,
+    Speech,
+}
+
+/// What each 20 ms frame sounds like: speech is loud enough on its own, or
+/// softer but voiced. The pitch check only runs on the softer frames.
+fn speech_frames(samples16k: &[f32]) -> Vec<Heard> {
     let rms = frame_rms(samples16k, FRAME);
-    let (strong, soft) = if rms.is_empty() {
-        (MIN_THRESHOLD, SOFT_THRESHOLD)
-    } else {
-        (speech_threshold(&rms), soft_threshold(&rms))
-    };
-    rms.into_iter()
+    let Levels { strong, soft, faint, .. } = Levels::of(samples16k, &rms);
+    rms.iter()
         .enumerate()
-        .map(move |(i, r)| r > strong || (r > soft && voiced_at(samples16k, i * FRAME)))
+        .map(|(i, &r)| match r {
+            _ if r > strong => Heard::Speech,
+            _ if r <= faint || !voiced_at(samples16k, i * FRAME) => Heard::Nothing,
+            _ if r > soft => Heard::Speech,
+            _ => Heard::Faint,
+        })
+        .collect()
 }
 
 /// Frames of speech in a row the shortest syllable has (100 ms). The click
 /// of a key and its ringing last 20 to 60 ms, scattered, and are not speech.
 const MIN_RUN: usize = 5;
+/// Frames of speech there must be in all (160 ms).
+const MIN_SPEECH: usize = 8;
 
 /// Whether the frames hold speech: at least ~160 ms in all, and 100 ms of it
 /// in a row.
-fn enough_speech(voiced: &[bool]) -> bool {
+fn enough_speech(frames: &[Heard]) -> bool {
     let (mut total, mut run, mut longest) = (0usize, 0usize, 0usize);
-    for &v in voiced {
+    for &f in frames {
+        let v = f == Heard::Speech;
         run = if v { run + 1 } else { 0 };
         total += usize::from(v);
         longest = longest.max(run);
     }
-    total >= 8 && longest >= MIN_RUN
+    total >= MIN_SPEECH && longest >= MIN_RUN
 }
 
 /// Whether the audio holds speech (see `enough_speech`).
 pub fn has_speech(samples16k: &[f32]) -> bool {
-    enough_speech(&speech_frames(samples16k).collect::<Vec<_>>())
+    enough_speech(&speech_frames(samples16k))
 }
 
 /// Remove leading/trailing silence (keeping 200 ms of padding) and shorten
@@ -280,13 +350,13 @@ pub fn trim_silence(samples16k: &[f32]) -> Vec<f32> {
 /// The 20 ms frames `trim_silence` keeps; empty when nothing sounds like speech.
 pub fn kept_frames(samples16k: &[f32]) -> Vec<bool> {
     const PAD: usize = 10; // frames (200 ms)
-    let voiced: Vec<bool> = speech_frames(samples16k).collect();
-    if !enough_speech(&voiced) {
+    let frames = speech_frames(samples16k);
+    if !enough_speech(&frames) {
         return Vec::new();
     }
-    let n = voiced.len();
+    let n = frames.len();
     let mut keep = vec![false; n];
-    for (i, _) in voiced.iter().enumerate().filter(|(_, v)| **v) {
+    for (i, _) in frames.iter().enumerate().filter(|(_, f)| **f != Heard::Nothing) {
         let a = i.saturating_sub(PAD);
         let b = (i + PAD + 1).min(n);
         keep[a..b].iter_mut().for_each(|k| *k = true);
@@ -426,7 +496,7 @@ pub fn plan_pause_cut(samples: &[f32], from: usize, cfg: ChunkCfg) -> Option<usi
         return None;
     }
     let rms = frame_rms(&samples[from..], FRAME);
-    let thr = speech_threshold(&rms);
+    let thr = Levels::of(&samples[from..], &rms).pause;
     let first = cfg.min / FRAME;
     let mut best = None;
     let mut run = 0usize;
@@ -544,6 +614,15 @@ pub fn wav_duration_ms(file_len: u64) -> i64 {
     (file_len.saturating_sub(44) / 2 * 1000 / RATE as u64) as i64
 }
 
+/// `wav_bytes` for Whisper: a voice that came in low is raised (see `lift`).
+pub fn whisper_wav(samples16k: &[f32]) -> Vec<u8> {
+    let lift = lift(samples16k);
+    if lift == 1.0 {
+        return wav_bytes(samples16k);
+    }
+    wav_bytes(&samples16k.iter().map(|s| s * lift).collect::<Vec<_>>())
+}
+
 /// Read a WAV written by [`wav_bytes`] (or any PCM WAV) as mono 16 kHz.
 pub fn read_wav(path: &std::path::Path) -> anyhow::Result<Vec<f32>> {
     let mut r = hound::WavReader::open(path)?;
@@ -651,6 +730,21 @@ mod tests {
         }
         assert!(changed > 0, "the simulation covers trims that changed");
         assert!(extra * 200 < sent, "{extra} samples of silence more in {sent}");
+    }
+
+    #[test]
+    fn a_quiet_voice_taken_live_is_reused_too() {
+        // How loud the voice is changes as the user speaks; the dictation is
+        // still ready at the stop, not encoded again.
+        let (mut again, mut restarts, mut n) = (0, 0, 0);
+        for (case, voice) in (0..30).flat_map(|c| [(c, 0.005), (c, 0.015)]) {
+            let x = spoken(case, 0.0002, voice);
+            let (taken, r) = take_live(&x);
+            again += usize::from(taken.rest(&x, &kept_frames(&x)).is_none());
+            restarts += r;
+            n += 1;
+        }
+        assert!(again * 20 <= n, "{again} of {n} encoded again, {restarts} restarts");
     }
 
     #[test]
@@ -861,6 +955,107 @@ mod tests {
         assert!(has_speech(&x), "a soft word is speech");
         let kept = trim_silence(&x);
         assert!(kept.len() >= (0.6 * RATE as f32) as usize, "the word survives the trim: {} samples", kept.len());
+    }
+
+    /// A microphone that comes in low (a desk one, far from the mouth): a
+    /// phrase at rms 0.003, a pause and `last`.
+    fn on_a_quiet_mic(last: Vec<f32>) -> Vec<f32> {
+        let mut x = noise(0.4, 0.0003);
+        x.extend(tone(1.2, 0.0045, 180.0, RATE));
+        x.extend(noise(0.8, 0.0003));
+        x.extend(last);
+        x.extend(noise(0.3, 0.0003));
+        x
+    }
+
+    // How soft a word may be goes by how loud the voice comes in: these were
+    // thrown away as silence.
+    #[test]
+    fn a_soft_word_on_a_quiet_mic_is_still_speech() {
+        let x = on_a_quiet_mic(tone(0.4, 0.0012, 180.0, RATE));
+        let kept = secs(trim_silence(&x).len());
+        // 0.2 pad + 1.2 + 0.4 pause + 0.4 + 0.2 pad
+        assert!((kept - 2.4).abs() < 0.08, "the last word is lost: {kept}s kept");
+    }
+
+    #[test]
+    fn a_breath_on_a_quiet_mic_is_still_not_speech() {
+        let x = on_a_quiet_mic(pitchless(0.5, 0.0009, 1.0, 5));
+        let kept = secs(trim_silence(&x).len());
+        assert!((kept - 1.6).abs() < 0.08, "the breath is kept: {kept}s");
+    }
+
+    // Whisper hears words barely over the noise of the room.
+    #[test]
+    fn a_word_barely_over_the_noise_is_kept() {
+        for (voice, room) in [(0.0045, 0.0005), (0.05, 0.003)] {
+            let mut x = noise(0.4, room);
+            x.extend(tone(1.2, voice, 180.0, RATE));
+            x.extend(noise(0.8, room));
+            // About 5 dB over the noise, frame by frame.
+            x.extend(tone(0.4, room * 1.25, 180.0, RATE).iter().zip(noise(0.4, room)).map(|(a, b)| a + b));
+            x.extend(noise(0.4, room));
+            let kept = secs(trim_silence(&x).len());
+            assert!((kept - 2.4).abs() < 0.1, "voice {voice}: {kept}s kept");
+        }
+    }
+
+    // A fan, a car outside: with nothing said, nothing is sent.
+    #[test]
+    fn a_rumble_that_comes_and_goes_is_not_speech() {
+        for seed in 1..20 {
+            let x: Vec<f32> = pitchless(4.0, 0.002, 0.05, seed)
+                .iter()
+                .enumerate()
+                .map(|(i, v)| v * (1.0 + 0.4 * (i as f32 / RATE as f32 * 4.0).sin()))
+                .collect();
+            assert!(!has_speech(&x), "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn a_voice_that_comes_in_low_is_raised_and_a_normal_one_is_not() {
+        for amp in [0.003, 0.01, 0.04] {
+            let raised = lift(&tone(2.0, amp, 180.0, RATE)) * amp;
+            assert!(raised > 0.042 && raised < 0.052, "amp {amp} raised to {raised}");
+        }
+        assert_eq!(lift(&speech_then(&[(true, 1.0), (false, 0.5), (true, 1.0)])), 1.0);
+        assert_eq!(lift(&noise(2.0, 0.002)), 1.0, "nobody talking");
+        assert_eq!(lift(&[]), 1.0);
+    }
+
+    #[test]
+    fn a_single_short_word_said_low_is_raised_too() {
+        let mut x = noise(0.2, 0.0003);
+        x.extend(tone(0.25, 0.0045, 180.0, RATE));
+        x.extend(noise(0.2, 0.0003));
+        assert!(lift(&x) > 5.0, "{}", lift(&x));
+    }
+
+    #[test]
+    fn a_murmur_far_away_is_not_the_user_talking() {
+        let mut x = noise(0.5, 0.0003);
+        x.extend(tone(1.0, 0.0012, 180.0, RATE));
+        x.extend(noise(0.5, 0.0003));
+        assert!(!has_speech(&x));
+    }
+
+    #[test]
+    fn next_to_a_normal_voice_a_murmur_is_not_kept() {
+        let mut x = tone(1.2, 0.08, 180.0, RATE);
+        x.extend(noise(0.8, 0.0003));
+        x.extend(tone(0.4, 0.0012, 180.0, RATE));
+        let kept = secs(trim_silence(&x).len());
+        assert!((kept - 1.4).abs() < 0.08, "{kept}s");
+    }
+
+    #[test]
+    fn a_quiet_voice_is_cut_at_its_pause_and_not_inside_a_word() {
+        let mut x = tone(3.0, 0.0045, 180.0, RATE);
+        x.extend(noise(0.5, 0.0003));
+        x.extend(tone(1.0, 0.0045, 180.0, RATE));
+        let at = secs(plan_pause_cut(&x, 0, ChunkCfg::LOCAL_STREAM).expect("cut"));
+        assert!(at > 3.1 && at < 3.4, "cut at {at}s");
     }
 
     /// Pitchless noise at a given RMS: white, or smoothed into a low rumble
