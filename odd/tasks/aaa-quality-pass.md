@@ -21,15 +21,15 @@ Tests: `npm run typecheck`, `npx vitest run`, `cargo test --lib` (from `src-taur
 
 Approved work. Route: T4, T5 (engine) and T6 inline; the other areas one writer agent each, in separate worktrees, reviewed and merged by the parent:
 
-- [ ] T4 (S2, S3, S6) Recording: sound in sync with the picture (R1), frames stay on the GPU with today's path as the next attempt (R2), transcript in parallel with the join and with a cap on the wait (R3), warm start (R4), a lost microphone is told and reopened (R5), smaller microphone copy (R6), trimming never sends system sound out (R7), long gaps (R8).
-- [ ] T5 (S2, S3) Dictation: light from the stop to the text (I1, I3, I4), island motion without reallocating its canvas and faster (I2), bars follow the voice (I5), first sound (I6, I13), "Listo" only once pasted (I9), bubbles on screen (I10); pieces cut only at a pause (D1), failed pieces tried again at the end (D2), stalled microphone (D3), paste only in the chosen window (D4), timers and sessions that cross (D5, D8), a deadline for the field lookup (D6), errors say the audio is safe (D9), finer log (D7, I8).
-- [ ] T6 (S3) Microphone test stops when its window closes (S1 of the settings audit).
-- [ ] T7 (S2, S3) Capture: C1 to C8.
-- [ ] T8 (S2, S3) Clipboard and shelf: K1 to K10.
-- [ ] T9 (S3) System: hotkeys that cannot freeze the app (Y1), notices that last long enough and never hide an error (Y2, Y3, Y4), exports respected on quit and update (Y5), page reload, hotkeys, settings write and startup (Y6 to Y9).
-- [ ] T10 (S3, S4) Settings: S2 to S13.
-- [ ] T11 (S4) Look and accessibility: V2 to V11, I11, I12.
-- [ ] T12 (S5) Code and checks: faster vitest, dead code, clippy warnings, CI time.
+- [x] T4 (S2, S3, S6) Recording: sound in sync with the picture (R1), frames stay on the GPU with today's path as the next attempt (R2), transcript in parallel with the join and with a cap on the wait (R3), warm start (R4), a lost microphone is told and reopened (R5), smaller microphone copy (R6), trimming never sends system sound out (R7), long gaps (R8).
+- [x] T5 (S2, S3) Dictation: light from the stop to the text (I1, I3, I4), island motion without reallocating its canvas and faster (I2), bars follow the voice (I5), first sound (I6, I13), "Listo" only once pasted (I9), bubbles on screen (I10); pieces cut only at a pause (D1), failed pieces tried again at the end (D2), stalled microphone (D3), paste only in the chosen window (D4), timers and sessions that cross (D5, D8), a deadline for the field lookup (D6), errors say the audio is safe (D9), finer log (D7, I8).
+- [x] T6 (S3) Microphone test stops when its window closes (S1 of the settings audit).
+- [x] T7 (S2, S3) Capture: C1 to C8.
+- [x] T8 (S2, S3) Clipboard and shelf: K1 to K10.
+- [x] T9 (S3) System: hotkeys that cannot freeze the app (Y1), notices that last long enough and never hide an error (Y2, Y3, Y4), exports respected on quit and update (Y5), page reload, hotkeys, settings write and startup (Y6 to Y9).
+- [x] T10 (S3, S4) Settings: S2 to S13.
+- [x] T11 (S4) Look and accessibility: V2 to V11, I11, I12.
+- [x] T12 (S5) Code and checks: faster vitest, dead code, clippy warnings, CI time.
 - [ ] T13 (S1, S6) Measure again, full checks, report for the owner with the feature ideas.
 
 ## Log
@@ -53,3 +53,17 @@ Approved work. Route: T4, T5 (engine) and T6 inline; the other areas one writer 
 - L9 (2026-12-22) `main` moved to 8b5db31 (v0.6.11, version bump only) and was merged here. Six writer agents launched (capture, clipboard, settings, dictation window, look, system); 14 of the 15 used, one kept for the final verification.
 - L10 (2026-12-22, owner, verbatim): "pausa todo". The six writers were stopped; only the capture and settings copies had a small, unreviewed beginning.
 - L11 (2026-12-25, owner, verbatim, relayed by the session that started this one): "Escuchame, agarra Likesper y mejora todo lo que puedas Llega a una calidad AAA en todos los aspectos Inclusive mejora las animaciones y todo Mejora, enfocate la optimización mucho, mucho, mucho". Work resumes on the approved plan. Order: optimization first by a wide margin, then animations (explicitly in scope: smooth under load, compositor-only properties where possible, interruptible, no reallocation per frame). `main` moved to 103fdb6 (videos without sound, clearer screen picker) and is merged here; those changes stay.
+- L12 (2026-12-25) Dictation (T5, T6), commits b37eef7 to a924bce and eec30f2. Island per frame, listening 0.321 -> 0.232 ms and transcribing 0.239 -> 0.110 ms; the canvas never resizes while it morphs. Tests first for the cut at pauses, the pieces sent again, the silent microphone, the paste target and the bubble. Risk: item 4 (sessions, timers and paste order).
+- L13 (2026-12-25) Look and settings (T10, T11), commits 37f481b and 6ac5f29. History search: a keystroke 100-200 -> 3-10 ms, opening a row 115-400 -> 30-47 ms, 5000 formatted times 2307 -> 9 ms, wait before searching 220 -> 120 ms. New permission `settings-close.json` (`core:window:allow-destroy`, window `settings` only), needed to save an unfinished edit before closing. Risk: item 2 (new permission).
+- L14 (2026-12-25) Capture (T7), commit 4404375. Encoding a 3440x1440 frame 39.6 -> 21.7 ms and once per session; the grab itself stays at about 59 ms (other grab flags and buffers were tried and gave nothing, so they were left out). Risk: item 4 (overlay order), item 6 (what Windows paints first has no test).
+- L15 (2026-12-25) System and clipboard (T8, T9), commits 50e9c2e and 2626ce7. With 5000 rows: pruning 32.8 -> 0.79 ms, stats 28.9 -> 0.21 ms, a search that matches everything 129 -> 14.7 ms; a 300 MB drop no longer holds the interface for 100-170 ms. Risk: item 1 (index on stored rows), item 4 (hotkeys).
+- L16 (2026-12-25) Recording (T4), commit 4296d47. Measured with the app's own ffmpeg to the null device, nothing of the screen saved:
+  - Processor for 10 s of video: 3440x1440 on Intel 3.8-7.7 -> 0.8-1.4 s, replay buffer 2.1-7.3 -> 0.7-0.9 s, 1920x1080 on NVIDIA 2.8-5.9 -> 0.1 s. Before, up to 24 of the first 300 frames were lost while the encoder opened (the picture stood still about 0.4 s); now 0 to 2.
+  - Start, request to first encoded frame: 465-611 -> 335-380 ms (Intel), 342 -> 308 ms (NVIDIA). Stop, request to file closed: about 300 (max 540) -> about 125 ms (max 190).
+  - Joining before the copy: 0.4 s for 30 s of video and about 2 s for 10 minutes -> a move of the file when there was no pause.
+  - Sound: placed against the real start of the picture; in the real engine the track ends 0 ms away from the clock (`real_segments`, ignored test).
+  - Found while checking: Intel codes some sizes differently when frames come from the GPU (720 lines as 736, cropped), so a segment with bars is handed back to the GPU, and segments that do not match are encoded again when joined.
+  - Not kept: `-probesize`/`-analyzeduration` (no gain).
+  - The app log shows a cold ffmpeg taking up to 1.27 s to load, against 0.13 s; it is loaded while the area is chosen. The gain is not measured.
+  - New nullable column `media_history.voice_only`: only trims of videos known to hold the microphone alone are transcribed. Risk: items 1, 4 and 6.
+- L17 (2026-12-25) Code and checks (T12), commits aaef7e9 and a2673d5. Vitest 971 tests, 18.0 -> 13.8 s: 40 files no longer build a DOM. `--no-isolate` was faster (8.4 s) but failed 3 tests in one of two runs, so it stays out. Unused animations, colours and one export removed; the Rust build has no warnings. CI time (14.5 min: installer 395 s, tests 338 s) was left alone: a change there cannot be measured without pushing. Risk: none.
