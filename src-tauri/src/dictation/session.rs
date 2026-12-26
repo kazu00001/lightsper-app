@@ -374,7 +374,27 @@ async fn transcribe_chunk(app: &AppHandle, samples: Vec<f32>, before: &[f32], cf
         let source = source.as_ref().map(|(raw, keep)| (&raw[..], &keep[..]));
         groq::transcribe(&audio, source, &cfg.groq_model, &cfg.language, prompt.as_deref()).await?
     };
-    Ok(dict::strip_hallucination(&text))
+    let text = dict::strip_hallucination(&text);
+    Ok(if invented(&text, &audio) { String::new() } else { text })
+}
+
+/// Whether `text` is one of the closers Whisper invents, heard in audio where
+/// nobody spoke (no vowel in it).
+fn invented(text: &str, audio: &[f32]) -> bool {
+    dict::lone_closer(text).is_some() && dsp::voiced_frames(audio) < 3
+}
+
+/// How much of the phrase before goes with a piece that is heard again.
+const HEARD_AGAIN: usize = 6 * RATE as usize;
+
+/// The end of what was said in `previous`, without its silences: a pause
+/// before a piece tells the model nothing.
+fn end_of_speech(previous: &[f32]) -> Vec<f32> {
+    let mut said = dsp::pick(previous, 0, &dsp::kept_frames(previous));
+    if said.is_empty() {
+        said = previous.to_vec();
+    }
+    said.split_off(said.len().saturating_sub(HEARD_AGAIN))
 }
 
 /// Whole buffer, split into ≤10 min pieces at pauses (files, retries).
@@ -401,28 +421,48 @@ struct Backlog {
     pieces: bool,
     /// The end of the previous piece, in memory only while this dictation lasts.
     before: Vec<f32>,
+    /// The previous piece with words, for the other engines: see `drain`.
+    previous: Vec<f32>,
 }
 
 impl Backlog {
     fn new(pieces: bool) -> Self {
-        Self { waiting: VecDeque::new(), texts: Vec::new(), pieces, before: Vec::new() }
+        Self { waiting: VecDeque::new(), texts: Vec::new(), pieces, before: Vec::new(), previous: Vec::new() }
     }
 
     /// Transcribe what is waiting, in order, up to the first failure.
     /// `hear(audio, before, said)`: `said` is the text so far.
+    ///
+    /// The rest left at the stop can be a moment of air, where Whisper hears
+    /// "¡Gracias!". It does not when the phrase before is there too, so a
+    /// piece that is only such a closer is heard again with it, and dropped
+    /// unless the closer is still there.
     async fn drain<F, R>(&mut self, mut hear: F) -> AppResult<()>
     where
         F: FnMut(Vec<f32>, Vec<f32>, String) -> R,
         R: std::future::Future<Output = AppResult<String>>,
     {
         while let Some(audio) = self.waiting.front() {
-            let text = hear(audio.clone(), self.before.clone(), self.texts.join(" ")).await?;
+            let said = self.texts.join(" ");
+            let mut text = hear(audio.clone(), self.before.clone(), said.clone()).await?;
+            if let Some(word) = dict::lone_closer(&text).filter(|_| !self.previous.is_empty()) {
+                let both = [end_of_speech(&self.previous), audio.clone()].concat();
+                if let Ok(again) = hear(both, Vec::new(), String::new()).await {
+                    if dict::times_at_end(&again, &word) <= dict::times_at_end(&said, &word) {
+                        log::info!("dictation: a closer nobody said was dropped");
+                        text.clear();
+                    }
+                }
+            }
             let audio = self.waiting.pop_front().unwrap_or_default();
             if self.pieces {
                 self.before = audio[audio.len().saturating_sub(super::lsmodel::CONTEXT)..].to_vec();
             }
             if !text.is_empty() {
                 self.texts.push(text);
+                if !self.pieces {
+                    self.previous = audio;
+                }
             }
         }
         Ok(())
@@ -2320,6 +2360,66 @@ mod uploader_tests {
             let (_, _) = tokio::join!(feed, run_uploader(&mut rx, Backlog::new(false), engine));
             text.await.unwrap()
         })
+    }
+
+    /// A phrase (1.0) and what was left at the stop (2.0), which on its own is
+    /// heard as `rest`, and as `together` with the phrase before it. Answers
+    /// the text and how many times the engine was asked.
+    fn stop_after(phrase: &str, rest: &str, together: AppResult<&str>) -> (String, usize) {
+        let calls = std::cell::Cell::new(0);
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let text = rt.block_on(async {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Up>();
+            let (reply, text) = tokio::sync::oneshot::channel();
+            let _ = tx.send(Up::Chunk(vec![1.0]));
+            let _ = tx.send(Up::Finish(vec![2.0], reply));
+            run_uploader(&mut rx, Backlog::new(false), |audio: Vec<f32>, _, said: String| {
+                calls.set(calls.get() + 1);
+                let res = match audio[..] {
+                    [1.0] => Ok(phrase.to_string()),
+                    [2.0] => Ok(rest.to_string()),
+                    [1.0, 2.0] => {
+                        assert_eq!(said, "", "the words to be heard again are not given away");
+                        together.as_ref().map(|t| t.to_string()).map_err(|e| AppError::new(&e.code, "x"))
+                    }
+                    _ => panic!("unexpected audio {audio:?}"),
+                };
+                async move { res }
+            })
+            .await;
+            text.await.unwrap()
+        });
+        (text.unwrap(), calls.get())
+    }
+
+    // The hotkey that ends a dictation leaves a moment of air after the last
+    // phrase; sent alone, Whisper hears "¡Gracias!" in it.
+    #[test]
+    fn a_thanks_invented_in_the_air_before_the_stop_is_dropped() {
+        assert_eq!(stop_after("Mandame las fotos.", "¡Gracias!", Ok("Mandame las fotos.")), ("Mandame las fotos.".into(), 3));
+        let own = "Mandame las fotos, gracias.";
+        assert_eq!(stop_after(own, "¡Gracias!", Ok(own)).0, own, "the thanks that was said stays, once");
+    }
+
+    #[test]
+    fn a_thanks_that_was_said_stays() {
+        assert_eq!(stop_after("Mandame las fotos.", "Gracias.", Ok("Mandame las fotos. Gracias.")).0, "Mandame las fotos. Gracias.");
+        assert_eq!(stop_after("Las fotos, gracias.", "Gracias.", Ok("Las fotos, gracias. Gracias.")).0, "Las fotos, gracias. Gracias.");
+        // Nothing to go by: words are never lost to a doubt.
+        assert_eq!(stop_after("Las fotos.", "Gracias.", Err(AppError::new("offline", "x"))).0, "Las fotos. Gracias.");
+    }
+
+    #[test]
+    fn any_other_last_phrase_is_heard_once() {
+        assert_eq!(stop_after("Mandame las fotos.", "Las de ayer.", Ok("")), ("Mandame las fotos. Las de ayer.".into(), 2));
+    }
+
+    #[test]
+    fn a_closer_with_no_voice_in_the_audio_was_not_said() {
+        let voice: Vec<f32> = (0..RATE).map(|i| 0.1 * (i as f32 * 180.0 * std::f32::consts::TAU / RATE as f32).sin()).collect();
+        assert!(!invented("Gracias.", &voice));
+        assert!(invented("¡Gracias!", &vec![0.0; RATE as usize]));
+        assert!(!invented("Las fotos.", &vec![0.0; RATE as usize]), "only the known closers are in doubt");
     }
 
     #[test]

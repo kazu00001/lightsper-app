@@ -155,6 +155,32 @@ pub fn strip_hallucination(text: &str) -> String {
     }
 }
 
+/// What Whisper answers when a piece holds only air, a hum or a chair. All of
+/// them can be said too, so they are only a reason to listen again.
+const CLOSERS: [&str; 10] = [
+    "gracias",
+    "muchas gracias",
+    "suscribete al canal",
+    "un saludo",
+    "amen",
+    "oh",
+    "thank you",
+    "obrigado",
+    "obrigada",
+    "muito obrigado",
+];
+
+/// The last word of `text` when the whole of it is one of `CLOSERS`.
+pub fn lone_closer(text: &str) -> Option<String> {
+    let words: Vec<String> = text.split_whitespace().map(word_key).filter(|w| !w.is_empty()).collect();
+    CLOSERS.contains(&words.join(" ").as_str()).then(|| words.last().cloned()).flatten()
+}
+
+/// How many times in a row `text` ends in `word` (as `lone_closer` gives it).
+pub fn times_at_end(text: &str, word: &str) -> usize {
+    text.split_whitespace().rev().map(word_key).filter(|w| !w.is_empty()).take_while(|w| w == word).count()
+}
+
 /// A run at the end of a dictation counts as a loop from this many repeats,
 /// of one word and of a group of two or more words. Under them it can be
 /// something that was said. The two go together: one word eight times is
@@ -347,6 +373,26 @@ mod tests {
         ] {
             assert_eq!(strip_trailing_hallucination(said), said);
         }
+    }
+
+    #[test]
+    fn a_text_that_is_only_a_closer_is_told_apart() {
+        assert_eq!(lone_closer("¡Gracias!").as_deref(), Some("gracias"));
+        assert_eq!(lone_closer(" Muchas gracias. ").as_deref(), Some("gracias"));
+        assert_eq!(lone_closer("¡Suscríbete al canal!").as_deref(), Some("canal"));
+        assert_eq!(lone_closer("Amén.").as_deref(), Some("amen"));
+        for said in ["Gracias, nos vemos.", "Dale, gracias.", "Listo.", "Chau.", "...", ""] {
+            assert_eq!(lone_closer(said), None, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_closer_is_counted_only_at_the_end() {
+        assert_eq!(times_at_end("Mandame las fotos.", "gracias"), 0);
+        assert_eq!(times_at_end("Gracias por las fotos.", "gracias"), 0);
+        assert_eq!(times_at_end("Mandame las fotos. ¡Gracias!", "gracias"), 1);
+        assert_eq!(times_at_end("Las fotos, gracias. Gracias.", "gracias"), 2);
+        assert_eq!(times_at_end("", "gracias"), 0);
     }
 
     fn rule(from: &str, to: &str) -> DictRule {
