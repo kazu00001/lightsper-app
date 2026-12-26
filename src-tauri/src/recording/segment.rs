@@ -18,6 +18,8 @@ use crate::platform::Rect;
 const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(8);
 /// Seconds to wait for ffmpeg to finalize after `q`.
 const STOP_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long a recording stopped right after it began waits for its sound.
+const EARLY_AUDIO: Duration = Duration::from_millis(150);
 /// A capture that breaks this soon was never going to work.
 const EARLY_END: Duration = Duration::from_secs(10);
 
@@ -275,6 +277,12 @@ impl Origin {
         if self.starts.len() < Self::FRAMES && now.saturating_duration_since(first) < Self::WAIT {
             return None;
         }
+        self.guess()
+    }
+
+    /// The best answer so far; none before the first frame.
+    fn guess(&self) -> Option<Instant> {
+        let first = self.first?;
         let mut s = self.starts.clone();
         s.sort();
         Some(s.get(s.len() / 2).copied().unwrap_or(first))
@@ -478,8 +486,17 @@ fn run_attempt(
         if stop.load(Ordering::Relaxed) && stop_sent_at.is_none() {
             requested = true;
             stop_sent_at = Some(Instant::now());
+            // Stopped before the sync settled: the sound takes its place with
+            // what is known, and is handed over before ffmpeg stops reading.
+            let early = gate.opened().is_none().then(|| origin.guess()).flatten();
+            if let Some(zero) = early {
+                gate.open(zero);
+            }
             // Audio first (EOF), then `q` so ffmpeg flushes and closes the file.
             feeds.iter().for_each(|f| f.signal_stop());
+            while early.is_some() && !feeds.iter().all(Feed::finished) && stop_sent_at.is_some_and(|t| t.elapsed() < EARLY_AUDIO) {
+                std::thread::sleep(Duration::from_millis(2));
+            }
             if let Some(mut s) = stdin.take() {
                 let _ = s.write_all(b"q");
                 let _ = s.flush();
@@ -692,6 +709,9 @@ mod tests {
         assert_eq!(bare.settled(t0), None);
         bare.frame(t0, None);
         assert_eq!(bare.settled(t0 + Origin::WAIT), Some(t0));
+        // A stop takes the best answer there is.
+        assert_eq!(o.guess(), Some(t0 + Duration::from_millis(520)));
+        assert_eq!(Origin::default().guess(), None);
     }
 
     /// The real thing on this machine, screen and system sound, written to the
@@ -704,7 +724,7 @@ mod tests {
         let ffmpeg = PathBuf::from(std::env::var("LIGHTSPER_FFMPEG").expect("LIGHTSPER_FFMPEG"));
         for o in crate::recording::dxgi::enumerate() {
             let native = crate::recording::encoder::for_vendor(o.vendor);
-            for no_gpu in [true, false, true, false] {
+            for (no_gpu, hold_ms) in [(true, 3000), (false, 3000), (true, 100), (false, 100)] {
                 let route = Route { no_gpu, ..Route::new(native.unwrap_or(Encoder::X264), native) };
                 let size = (o.rect.w as u32 & !1, o.rect.h as u32 & !1);
                 let spec = Spec {
@@ -725,11 +745,11 @@ mod tests {
                     }
                 });
                 let (at, attempt) = rx.recv_timeout(Duration::from_secs(20)).expect("a first frame");
-                std::thread::sleep(Duration::from_secs(3));
+                std::thread::sleep(Duration::from_millis(hold_ms));
                 let stop = Instant::now();
                 let end = seg.stop_and_wait();
                 println!(
-                    "{}x{} {:?} gpu={} attempt={attempt} start={} ms stop={} ms error={:?} audio={:?}",
+                    "{}x{} {:?} gpu={} hold={hold_ms} ms attempt={attempt} start={} ms stop={} ms error={:?} audio={:?}",
                     size.0,
                     size.1,
                     native,

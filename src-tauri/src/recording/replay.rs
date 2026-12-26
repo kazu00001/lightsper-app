@@ -392,26 +392,23 @@ pub fn save(app: &AppHandle) {
         super::tools_not_ready_toast(app);
         return;
     };
-    let (running, stored_error) = {
+    // The buffer keeps the sound it was started with, whatever the settings
+    // say by now.
+    let (sound, stored_error) = {
         let st = STATE.lock();
-        (
-            st.run
-                .as_ref()
-                .map(|r| r.first_frame.is_some())
-                .unwrap_or(false),
-            st.error.clone(),
-        )
+        let run = st.run.as_ref().filter(|r| r.first_frame.is_some());
+        (run.map(|r| r.config.audio.clone()), st.error.clone())
     };
-    if !running {
+    let Some(sound) = sound else {
         crate::toast::error(app, &not_running_message(stored_error.as_deref()));
         return;
-    }
+    };
     if let Err(e) = crate::busy::ensure_not_installing() {
         crate::toast::error(app, &e.message);
         return;
     }
     crate::toast::show(app, "Guardando lo último…", crate::toast::Kind::Info);
-    let voice_only = audio::voice_only(&audio::sources(&s.replay.audio, None, None));
+    let voice_only = audio::voice_only(&audio::sources(&sound, None, None));
     let export = crate::busy::export_guard();
     let app = app.clone();
     let want_ms = s.replay.duration_secs.clamp(5, 600) as i64 * 1000;
