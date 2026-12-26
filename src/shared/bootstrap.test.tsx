@@ -122,12 +122,13 @@ describe("settings changes", () => {
   it("re-applies the theme when the power level changes", async () => {
     const { mount } = await import("./bootstrap");
     const { applyTheme } = await import("./theme");
+    delete events["settings:changed"];
     await mount(<div />);
-    await wait(20);
+    // Until this window listens: a fixed wait is too short on a busy machine.
+    await vi.waitFor(() => expect(events["settings:changed"]).toBeDefined());
     vi.mocked(applyTheme).mockClear();
     const next = { appearance: { customBackground: null, power: "light" } };
     events["settings:changed"](next);
-    await wait(20);
-    expect(applyTheme).toHaveBeenCalledWith(next, expect.anything());
+    await vi.waitFor(() => expect(applyTheme).toHaveBeenCalledWith(next, expect.anything()));
   });
 });
