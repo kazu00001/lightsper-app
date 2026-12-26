@@ -90,3 +90,8 @@ Approved work. Route: T4, T5 (engine) and T6 inline; the other areas one writer 
   - Cost: 5 to 12 ms per minute of audio against 1 to 6 before. In 60 simulated dictations in noisy rooms none had to be encoded again at the stop.
   - Checks: `cargo test` 882 passed, 11 ignored; `npx vitest run` 973 passed; typecheck and build fine. Not tried: the installed app, the owner's voice or how low their microphone comes in, Groq itself, whisper.cpp with the raised audio.
   - Risk: item 3 (the trim and the upload are shared by every dictation).
+- L21 (2026-12-26, owner, verbatim): "cuando aprieto el atajo para terminar de dictar, no se porque se pone un gracias aunque haya dicho algo y me haya captado, tiene que ser un error eso". Fixed by the session that started this one.
+  - Cause: past 20 s a dictation is cut at a pause, and the rest left at the stop is sent alone. With only air, a hum or a chair in it, Whisper Turbo answers "¡Gracias!" (synthetic audio on the RTX). In 120 clips with that same rest after its phrase, in one piece, it never did.
+  - Now a piece whose whole text is one of the known closers is heard again with up to 6 s of the speech before it, and dropped unless the closer is still there; with no vowel in the audio it is dropped without asking. Measured: 0 of 9 invented closers kept, 36 of 36 spoken ones ("gracias", "muchas gracias", down to rms 0.006) kept. One more request, only in that case.
+  - Checks: `cargo test --lib` 888 passed, 11 ignored; `npx vitest run` 973 passed; typecheck and build fine. Not tried: the installed app, the owner's voice, Groq itself.
+  - Risk: item 3 (every dictation goes through this).
