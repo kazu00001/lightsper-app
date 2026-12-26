@@ -30,7 +30,7 @@ Approved work. Route: T4, T5 (engine) and T6 inline; the other areas one writer 
 - [x] T10 (S3, S4) Settings: S2 to S13.
 - [x] T11 (S4) Look and accessibility: V2 to V11, I11, I12.
 - [x] T12 (S5) Code and checks: faster vitest, dead code, clippy warnings, CI time.
-- [ ] T13 (S1, S6) Measure again, full checks, report for the owner with the feature ideas.
+- [x] T13 (S1, S6) Measure again, full checks, report for the owner with the feature ideas.
 
 ## Log
 
@@ -67,3 +67,10 @@ Approved work. Route: T4, T5 (engine) and T6 inline; the other areas one writer 
   - The app log shows a cold ffmpeg taking up to 1.27 s to load, against 0.13 s; it is loaded while the area is chosen. The gain is not measured.
   - New nullable column `media_history.voice_only`: only trims of videos known to hold the microphone alone are transcribed. Risk: items 1, 4 and 6.
 - L17 (2026-12-25) Code and checks (T12), commits aaef7e9 and a2673d5. Vitest 971 tests, 18.0 -> 13.8 s: 40 files no longer build a DOM. `--no-isolate` was faster (8.4 s) but failed 3 tests in one of two runs, so it stays out. Unused animations, colours and one export removed; the Rust build has no warnings. CI time (14.5 min: installer 395 s, tests 338 s) was left alone: a change there cannot be measured without pushing. Risk: none.
+- L18 (2026-12-25) Independent review (T13) of the whole diff against `main` by a read-only agent: nothing serious, two small findings, both confirmed and fixed in 558941d.
+  - A recording stopped before the sync settled lost its sound. Test first (`sound_captured_before_the_stop_is_written`); in the real engine, 100 ms recorded went from 2 to 104-120 ms of sound.
+  - A saved replay was marked as voice only by the current settings, not by the sound its buffer was started with.
+  - Seen earlier and closed now: Print Screen stayed taken while a hotkey was being edited (6ec7daf, no test: it needs the running app), and the last two endless animations in settings were laid out or painted on every frame (de5cb98; measured in the preview, the bars keep their exact sizes).
+  - The start of a recording measured again, alternating both builds on a busier machine: same as before these fixes. Frames on the GPU against frames through memory: 3440x1440 on Intel about 460 against 660 ms; 1920x1080 on NVIDIA about the same (485 against 490), so the 34 ms of L16 there are within the noise. Stop 100-230 ms.
+  - Final checks: `cargo test --lib` 865 passed, 11 ignored; `npm run typecheck` clean; `npx vitest run` 971 passed; `npm run build` fine. Clippy is not installed here, so it was not run. Nothing was tried in the installed app.
+  - Risk: item 4 (order of the stop), item 6 (Print Screen).
