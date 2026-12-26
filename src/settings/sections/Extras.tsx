@@ -220,7 +220,7 @@ function Wave({ n, max = 26 }: { n: number; max?: number }) {
   return (
     <span className="wave" aria-hidden>
       {Array.from({ length: n }, (_, i) => (
-        <i key={i} style={{ "--h": `${Math.round(max * (0.45 + 0.55 * Math.abs(Math.sin(i * 0.9 + 0.6))))}px`, animationDelay: `${(i * 0.07).toFixed(2)}s` } as CSSProperties} />
+        <i key={i} style={{ "--h": Math.round(max * (0.45 + 0.55 * Math.abs(Math.sin(i * 0.9 + 0.6)))), animationDelay: `${(i * 0.07).toFixed(2)}s` } as CSSProperties} />
       ))}
     </span>
   );
