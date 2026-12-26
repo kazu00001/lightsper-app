@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const css = (path) => readFileSync(resolve(root, path), "utf8");
+// Windows checkouts may carry CRLF, and selectors are compared across lines.
+const css = (path) => readFileSync(resolve(root, path), "utf8").replaceAll("\r\n", "\n");
 
 const sheets = readdirSync(resolve(root, "src"), { recursive: true })
   .map((path) => `src/${String(path).replaceAll("\\", "/")}`)
