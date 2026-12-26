@@ -65,8 +65,10 @@ pub async fn probe(path: PathBuf) -> AppResult<ProbeInfo> {
 /// `mute` leaves its sound out; the original file is never touched.
 pub async fn trim(app: &AppHandle, path: PathBuf, start: f64, end: f64, mute: bool) -> AppResult<PathBuf> {
     let tools = tools::get().ok_or_else(not_ready)?;
+    crate::busy::ensure_not_installing()?;
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || -> AppResult<PathBuf> {
+        let _export = crate::busy::export_guard();
         let t0 = Instant::now();
         let info = probe_path(&tools.ffprobe, &path)
             .ok_or_else(|| AppError::new("probe_failed", "No se pudo leer el video."))?;
@@ -117,6 +119,7 @@ pub async fn trim(app: &AppHandle, path: PathBuf, start: f64, end: f64, mute: bo
         // transcript that needs its id, in the background, so the page shows
         // the result as the "Video copiado" toast appears.
         let (ffmpeg, out2) = (tools.ffmpeg.clone(), out.clone());
+        let voice_only = has_audio && crate::media_history::is_voice_only(&app, &path);
         std::thread::spawn(move || {
             let item = finish::add_to_history(
                 &app,
@@ -125,10 +128,13 @@ pub async fn trim(app: &AppHandle, path: PathBuf, start: f64, end: f64, mute: bo
                 (info.width, info.height),
                 ((e - s) * 1000.0) as u64,
                 has_audio,
+                voice_only,
             );
             // "Guardar: guarda solo ese tramo, con su transcripción si tiene audio".
-            // Only when "Voz de los videos" is on: it sends the audio to Groq.
-            if has_audio && crate::settings::get(&app).clipboard.transcribe_video_voice {
+            // Only when "Voz de los videos" is on, since it sends the audio to
+            // Groq, and never what the computer played: that audio must be
+            // known to be the microphone alone.
+            if voice_only && crate::settings::get(&app).clipboard.transcribe_video_voice {
                 finish::transcript(&app, &ffmpeg, &out2, &item.id, &out2, seq);
             }
         });

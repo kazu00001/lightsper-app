@@ -6,6 +6,10 @@ use tauri::{AppHandle, WebviewWindow};
 
 use crate::error::{AppError, AppResult};
 
+/// The real helpers: pure code the recording module uses too.
+#[path = "../dictation/dsp.rs"]
+pub(crate) mod dsp;
+
 pub fn init(_app: &AppHandle) -> anyhow::Result<()> {
     Ok(())
 }
