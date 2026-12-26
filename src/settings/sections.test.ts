@@ -78,6 +78,7 @@ describe("settings sections model", () => {
     { query: "Captura con espera", section: "extras" },
     { query: "Resaltar los clics", section: "extras" },
     { query: "Iniciar con la computadora", section: "app" },
+    { query: "Iniciar con la PC", section: "app" },
     { query: "Exportar configuración", section: "app" },
     { query: "Importar configuración", section: "app" },
     { query: "Importar", section: "app" },

@@ -1,6 +1,6 @@
 import react from "@vitejs/plugin-react";
 import { resolve } from "node:path";
-import { defineConfig } from "vitest/config";
+import { defineConfig } from "vite";
 
 const pages = ["tray", "settings", "onboarding", "toast", "capture", "dictation", "recorder", "clipboard", "shelf", "recbar", "recframe", "trimmer"];
 
@@ -15,9 +15,5 @@ export default defineConfig({
     rollupOptions: {
       input: Object.fromEntries(pages.map((p) => [p, resolve(import.meta.dirname, `${p}.html`)])),
     },
-  },
-  test: {
-    environment: "jsdom",
-    include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
   },
 });

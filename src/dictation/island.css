@@ -1,11 +1,18 @@
 /* The dictation island: a matte black pill hanging from the top of the
    screen. Its width follows the state; the turquoise Flujo light is drawn on
-   the canvas laid over its border (Island.tsx). */
+   the canvas laid over its border (Island.tsx).
+
+   The box never changes size. The pill is drawn by two halves that slide, and
+   the content is clipped to it, all from --isl-inset, which Island.tsx eases
+   on each frame: nothing is laid out again and the light stays on the edge.
+   No CSS transition on it, or it would trail the light. */
 
 .isl {
   --isl-spring: var(--spring);
-  /* Dragged by its body to anywhere on screen; the keys keep a pointer. */
-  cursor: grab;
+  /* How far each side of the pill comes in from the box. */
+  --isl-inset: 4px;
+  /* Only the pill itself (the body) takes the pointer. */
+  pointer-events: none;
   position: relative;
   display: flex;
   align-items: center;
@@ -13,40 +20,62 @@
   /* Size from Apariencia (Island.tsx sets it): the whole island, text and
      keys included, grows or shrinks; the window follows its measured box. */
   zoom: var(--isl-zoom, 1);
-  width: 272px;
+  width: 280px;
   height: 48px;
-  border-radius: 24px;
-  background: #0c0c0e;
   color: #f3f4f5;
   font-family: var(--font);
   font-size: 13px;
+  /* It opens and closes from the edge it hangs from. The window ends 4 px
+     above it: coming from any further up, it would be cut by a straight edge. */
+  transform-origin: 50% 0;
+  transition:
+    transform 0.24s var(--isl-spring),
+    opacity 0.12s ease-out;
+}
+/* Gone within EXIT_MS (Island.tsx), before Rust hides the window. */
+.isl[data-shown="false"] {
+  opacity: 0;
+  transform: scale(0.88);
+  transition:
+    transform 0.2s var(--isl-spring),
+    opacity 0.16s ease;
+}
+
+/* Each half shows one side of a full-width pill and its shadow. */
+.isl__half {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(-60px 50% -60px -60px);
+}
+.isl__half--right {
+  clip-path: inset(-60px -60px -60px 50%);
+}
+.isl__half i,
+.isl__seam {
+  position: absolute;
+  background: #0c0c0e;
+}
+.isl__half i {
+  inset: 0;
+  border-radius: 24px;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.05),
     0 12px 30px rgba(0, 0, 0, 0.45),
     0 2px 6px rgba(0, 0, 0, 0.35);
-  transition:
-    width 0.55s var(--isl-spring),
-    transform 0.5s var(--isl-spring),
-    opacity 0.28s ease;
+  translate: var(--isl-inset) 0;
+  will-change: translate;
 }
-/* Paused shows a wider tag ("En pausa") and three keys: the stop key keeps
-   the same 7 px from the rim as while listening. */
-.isl[data-state="paused"] {
-  width: 280px;
+.isl__half--right i {
+  translate: calc(-1 * var(--isl-inset)) 0;
 }
-.isl[data-state="transcribing"] {
-  width: 196px;
-}
-.isl[data-state="done"] {
-  width: 148px;
-}
-.isl[data-state="error"] {
-  width: 164px;
-}
-.isl[data-shown="false"] {
-  opacity: 0;
-  transform: translateY(-64px) scale(0.94);
-  pointer-events: none;
+/* Covers the hairline where the halves meet on a fractional pixel. */
+.isl__seam {
+  top: 0;
+  left: calc(50% - 2px);
+  width: 4px;
+  /* While the pill grows, a full height rounds to a pixel below its edge. */
+  height: calc(100% - 1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 .isl__rim {
@@ -66,9 +95,15 @@
   height: 100%;
   box-sizing: border-box;
   padding: 0 7px 0 18px;
-  overflow: hidden;
-  border-radius: inherit;
-  animation: isl-in 0.32s 0.08s var(--snap) both;
+  /* The pill's shape: what is outside it is neither seen nor clicked. */
+  clip-path: inset(0 var(--isl-inset) round 24px);
+  /* Dragged by its body to anywhere on screen; the keys keep a pointer. */
+  cursor: grab;
+  pointer-events: auto;
+  animation: isl-in 0.29s var(--snap) both;
+}
+.isl[data-shown="false"] .isl__body {
+  pointer-events: none;
 }
 .isl:not([data-state="listening"]):not([data-state="paused"]) .isl__body {
   justify-content: center;
@@ -78,7 +113,6 @@
    it comes in at once and quicker, so it is read for longer. */
 .isl[data-state="done"] .isl__body {
   animation-duration: 0.2s;
-  animation-delay: 0s;
 }
 @keyframes isl-in {
   from {
@@ -115,6 +149,17 @@
   color: #8ff2e6;
   font-size: 12px;
   font-weight: 500;
+}
+
+/* The capture content is laid out on the widest pill and moved in with the
+   sides, so it keeps its place against them. */
+.isl__bars,
+.isl__tag,
+.isl__time {
+  translate: var(--isl-inset) 0;
+}
+.isl__keys {
+  translate: calc(-1 * var(--isl-inset)) 0;
 }
 
 .isl__time {

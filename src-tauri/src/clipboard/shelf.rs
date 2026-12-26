@@ -83,10 +83,14 @@ pub fn open(app: &AppHandle) {
     if fresh {
         let a = app.clone();
         platform::on_dropped_files(&w, is_drop_message, move |list| {
-            if let Err(e) = add_paths(&a, &list) {
-                log::warn!("shelf drop: {}", e.message);
-                toast::error(&a, &e.message);
-            }
+            // This runs on the UI thread: the disk work happens elsewhere.
+            let a = a.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = add_paths(&a, &list) {
+                    log::warn!("shelf drop: {}", e.message);
+                    toast::error(&a, &e.message);
+                }
+            });
         });
         // First open: dock to the right edge of the monitor under the cursor.
         if let Some(m) = platform::monitor_under_cursor() {
@@ -115,48 +119,67 @@ fn name_of(p: &Path) -> String {
         .unwrap_or_else(|| p.to_string_lossy().to_string())
 }
 
-pub fn add_paths(app: &AppHandle, list: &[String]) -> AppResult<bool> {
-    let now = db::now_ms();
-    let mut added = 0;
-    let mut images: Vec<(String, PathBuf)> = Vec::new();
-    {
-        let conn = db::conn(app);
-        let temp = std::env::temp_dir();
-        for (i, s) in list.iter().enumerate() {
-            let mut p = PathBuf::from(s);
-            if !p.exists() {
-                continue;
-            }
-            if p.is_file() && needs_own_copy(&p, &temp) {
-                p = keep_copy(app, &p);
-            }
-            let s = &p.to_string_lossy().to_string();
-            let kind = if p.is_file() && classify::is_image_path(&p) {
-                "image"
-            } else {
-                "file"
-            };
-            // Keep drop order: the first dropped file ends on top.
-            let id = store::shelf_add(
-                &conn,
-                kind,
-                None,
-                Some(s),
-                &name_of(&p),
-                now + (list.len() - i) as i64,
-            )?;
-            if kind == "image" {
-                images.push((id, p));
-            }
-            added += 1;
+/// A dropped file that exists, ready to store.
+struct Dropped {
+    kind: &'static str,
+    path: PathBuf,
+    /// Added to the time of the drop: the first dropped file ends on top.
+    rank: i64,
+}
+
+/// Everything a drop needs from the disk (checks, and copies of temp files).
+/// Runs before the database is locked: a large video or a sleeping drive
+/// must not stall every window.
+fn prepare_drop(list: &[String], temp: &Path, keep: impl Fn(&Path) -> PathBuf) -> Vec<Dropped> {
+    let mut out = Vec::new();
+    for (i, s) in list.iter().enumerate() {
+        let mut p = PathBuf::from(s);
+        if !p.exists() {
+            continue;
+        }
+        if p.is_file() && needs_own_copy(&p, temp) {
+            p = keep(&p);
+        }
+        let kind = if p.is_file() && classify::is_image_path(&p) {
+            "image"
+        } else {
+            "file"
+        };
+        out.push(Dropped { kind, path: p, rank: (list.len() - i) as i64 });
+    }
+    out
+}
+
+/// Stores the prepared files; returns `(id, path)` of the images.
+fn store_drop(conn: &rusqlite::Connection, files: Vec<Dropped>, now: i64) -> rusqlite::Result<Vec<(String, PathBuf)>> {
+    let mut images = Vec::new();
+    for f in files {
+        let s = f.path.to_string_lossy().to_string();
+        let id = store::shelf_add(conn, f.kind, None, Some(&s), &name_of(&f.path), now + f.rank)?;
+        if f.kind == "image" {
+            images.push((id, f.path));
         }
     }
-    if added == 0 {
-        return Err(AppError::new(
-            "missing_file",
-            "No se encontraron esos archivos. Probá arrastrarlos de nuevo.",
-        ));
-    }
+    Ok(images)
+}
+
+/// One drop at a time: two copies must not pick the same free file name.
+static DROPS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+pub fn add_paths(app: &AppHandle, list: &[String]) -> AppResult<bool> {
+    let now = db::now_ms();
+    let images = {
+        let _one = DROPS.lock();
+        let files = prepare_drop(list, &std::env::temp_dir(), |p| keep_copy(app, p));
+        if files.is_empty() {
+            return Err(AppError::new(
+                "missing_file",
+                "No se encontraron esos archivos. Probá arrastrarlos de nuevo.",
+            ));
+        }
+        let conn = db::conn(app);
+        store_drop(&conn, files, now)?
+    };
     changed(app);
     // After the shelf was told and outside the database lock: the first
     // display of an item loads the original, later ones the thumbnail.
@@ -352,8 +375,14 @@ pub fn start_drag(app: &AppHandle, window: &WebviewWindow, id: &str) -> AppResul
         return Ok(false);
     }
     let p = existing_path(&r)?;
-    let preview = (r.kind == "image").then(|| p.clone());
+    let preview = drag_preview(&thumbs_dir(app), &r, &p);
     actions::drag_files(app, window, vec![p], preview, false)
+}
+
+/// What the drag ghost shows: the drag decodes it on the UI thread, so the
+/// thumbnail when there is one. The dragged file is always the original.
+fn drag_preview(thumbs: &Path, r: &ShelfRow, original: &Path) -> Option<PathBuf> {
+    (r.kind == "image").then(|| served_file(thumbs, &r.id, original.to_path_buf()))
 }
 
 pub fn image_path(app: &AppHandle, id: &str) -> Option<PathBuf> {
@@ -1216,6 +1245,55 @@ mod drop_tests {
         assert!(needs_own_copy(Path::new("c:/users/U/appdata/local/temp/x.mp4"), temp));
         assert!(!needs_own_copy(Path::new("C:/Users/u/Videos/clip.mp4"), temp));
         assert!(!needs_own_copy(Path::new("C:/Users/u/AppData/Local/Temporal/x.png"), temp));
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ls-drop-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn a_drop_is_stored_with_the_first_file_on_top_and_temp_files_copied() {
+        let dir = scratch("order");
+        let (temp, docs) = (dir.join("temp"), dir.join("docs"));
+        std::fs::create_dir_all(&temp).unwrap();
+        std::fs::create_dir_all(docs.join("carpeta.png")).unwrap();
+        let (doc, shot) = (docs.join("a.txt"), temp.join("b.png"));
+        std::fs::write(&doc, b"a").unwrap();
+        std::fs::write(&shot, b"b").unwrap();
+        let kept = dir.join("kept.png");
+        let list: Vec<String> = [&doc, &docs.join("gone.txt"), &shot, &docs.join("carpeta.png")]
+            .iter()
+            .map(|p| p.to_string_lossy().to_string())
+            .collect();
+        let files = prepare_drop(&list, &temp, |p| {
+            std::fs::copy(p, &kept).unwrap();
+            kept.clone()
+        });
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        store::create_tables(&conn).unwrap();
+        let images = store_drop(&conn, files, 1000).unwrap();
+        let rows = store::shelf_list(&conn).unwrap();
+        let got: Vec<(&str, &str)> = rows.iter().map(|r| (r.name.as_str(), r.kind.as_str())).collect();
+        assert_eq!(got, [("a.txt", "file"), ("kept.png", "image"), ("carpeta.png", "file")]);
+        assert_eq!(images.iter().map(|i| i.1.clone()).collect::<Vec<_>>(), [kept]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_drag_ghost_is_the_thumbnail_when_there_is_one() {
+        let dir = scratch("ghost");
+        let thumbs = dir.join("shelf-thumbs");
+        let original = dir.join("o.png");
+        image::RgbaImage::from_pixel(800, 700, image::Rgba([1, 2, 3, 255])).save(&original).unwrap();
+        let row = |kind: &str| ShelfRow { id: "x".into(), kind: kind.into(), text: None, path: None, name: "o".into(), added_at: 0 };
+        assert_eq!(drag_preview(&thumbs, &row("image"), &original), Some(original.clone()), "none built yet");
+        let built = build_thumbnail_file(&original, &thumbs, "x").expect("thumbnail file");
+        assert_eq!(drag_preview(&thumbs, &row("image"), &original), Some(built));
+        assert_eq!(drag_preview(&thumbs, &row("file"), &original), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -283,3 +283,26 @@ describe("Shelf drags of its own items", () => {
     expect(state.added).toEqual(["otra nota"]);
   });
 });
+
+describe("Shelf failed first load", () => {
+  const retry = () => Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "Reintentar");
+
+  it("says so and loads again with Reintentar", async () => {
+    state.listError = new Error("boom");
+    await mount();
+    expect(host.querySelector(".sh-empty")?.textContent).toContain("No se pudo cargar. Probá de nuevo.");
+    state.listError = null;
+    state.items = [item({})];
+    await act(async () => retry()!.click());
+    expect(host.querySelectorAll(".sh-item").length).toBe(1);
+  });
+
+  it("loads again when the window opens again", async () => {
+    state.listError = new Error("boom");
+    await mount();
+    state.listError = null;
+    state.items = [item({})];
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(host.querySelectorAll(".sh-item").length).toBe(1);
+  });
+});

@@ -6,6 +6,7 @@ import { ISLAND_SCALE, Island } from "../../dictation/Island";
 import { app } from "../../shared/api";
 import type { DeepPartial, FolderModel, Settings } from "../../shared/types";
 import { Button, Field, Group, Segmented, Slider } from "../../shared/ui";
+import { useRovingChoice } from "../../shared/ui/roving";
 import { ColorField, Notice, SectionHeader, dirOf, fileSrc } from "../parts";
 import { errorText, useSectionSave } from "../useSectionSave";
 
@@ -43,6 +44,8 @@ export function AppearanceSection() {
   const onSecretTitle = useSecretClicks(() => sv.save({ dev: { prototypes: true } }));
   const a = sv.settings.appearance;
   const set = (p: DeepPartial<A>) => sv.save({ appearance: p });
+  const models = useRovingChoice();
+  const modes = useRovingChoice();
 
   // Live values while dragging; persisted on release.
   const [liveColor, setLiveColor] = useState<string | null>(a.folderColor);
@@ -123,7 +126,7 @@ export function AppearanceSection() {
           Indicador de dictado
         </h2>
         <p className="ap-lead">Lo que ves mientras hablás. Elegilo por cómo se ve; la vista previa de arriba lo muestra en vivo.</p>
-        <div className="ap-picks ap-picks--models" role="radiogroup" aria-label="Indicador de dictado">
+        <div {...models} className="ap-picks ap-picks--models" role="radiogroup" aria-label="Indicador de dictado">
           {MODELS.map((m) => (
             <button
               key={m.id}
@@ -207,7 +210,7 @@ export function AppearanceSection() {
       <section className="ap-block">
         <h2>Modo de color</h2>
         <p className="ap-lead">«Como Windows» cambia solo cuando cambia el tema del sistema. Una imagen de fondo oscura mantiene sus colores.</p>
-        <div className="ap-picks ap-picks--modes" role="radiogroup" aria-label="Modo de color">
+        <div {...modes} className="ap-picks ap-picks--modes" role="radiogroup" aria-label="Modo de color">
           {COLOR_MODES.map((m) => (
             <button key={m.value} type="button" role="radio" aria-checked={mode === m.value} className="ap-pick" onClick={() => set({ mode: m.value })}>
               <span className="ap-pick__art" aria-hidden="true">

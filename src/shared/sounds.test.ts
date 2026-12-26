@@ -3,6 +3,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const clientLog = vi.fn(() => Promise.resolve(true));
+vi.mock("./api", () => ({ app: { clientLog } }));
+
 class FakeContext {
   static made: FakeContext[] = [];
   static autoplay = true;
@@ -45,6 +48,7 @@ const flush = () => vi.advanceTimersByTimeAsync(0);
 
 beforeEach(() => {
   vi.useFakeTimers();
+  clientLog.mockClear();
   FakeContext.made = [];
   FakeContext.autoplay = true;
   vi.stubGlobal("AudioContext", FakeContext);
@@ -55,13 +59,13 @@ afterEach(() => {
 });
 
 describe("sound engine sleep", () => {
-  it("sleeps 20 s after the last sound and wakes for the next one", async () => {
+  it("sleeps 2 min after the last sound and wakes for the next one", async () => {
     const s = await load();
     s.warmUpSounds();
     await flush();
     s.playSound("original", true, 0.5);
     const ctx = FakeContext.made[0];
-    await vi.advanceTimersByTimeAsync(19_000);
+    await vi.advanceTimersByTimeAsync(119_000);
     expect(ctx.state).toBe("running");
     await vi.advanceTimersByTimeAsync(1_000);
     expect(ctx.state).toBe("suspended");
@@ -70,15 +74,15 @@ describe("sound engine sleep", () => {
     expect(FakeContext.made).toHaveLength(1);
   });
 
-  it("stays awake while kept awake, then sleeps 20 s after release", async () => {
+  it("stays awake while kept awake, then sleeps 2 min after release", async () => {
     const s = await load();
     s.keepSoundsAwake(true);
     await flush();
     const ctx = FakeContext.made[0];
-    await vi.advanceTimersByTimeAsync(120_000);
+    await vi.advanceTimersByTimeAsync(600_000);
     expect(ctx.suspends).toBe(0);
     s.keepSoundsAwake(false);
-    await vi.advanceTimersByTimeAsync(20_000);
+    await vi.advanceTimersByTimeAsync(120_000);
     expect(ctx.state).toBe("suspended");
   });
 
@@ -86,8 +90,31 @@ describe("sound engine sleep", () => {
     FakeContext.autoplay = false;
     const s = await load();
     s.warmUpSounds();
-    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(300_000);
     expect(FakeContext.made[0].suspends).toBe(0);
+  });
+
+  it("logs how long a start sound waited for a sleeping engine", async () => {
+    let now = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const s = await load();
+    s.warmUpSounds();
+    await flush();
+    s.playSound("original", true, 0.5);
+    expect(clientLog).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(120_000);
+    // Asleep: the device takes a while to open again.
+    FakeContext.autoplay = false;
+    const ctx = FakeContext.made[0];
+    s.playSound("original", true, 0.5);
+    now = 1180;
+    ctx.set("running");
+    expect(clientLog).toHaveBeenCalledExactlyOnceWith("warn", "latency: start sound waited 180ms for the audio engine");
+    ctx.set("suspended");
+    s.playSound("original", false, 0.5);
+    ctx.set("running");
+    expect(clientLog).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
   });
 });
 

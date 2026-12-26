@@ -662,12 +662,32 @@ fn write_atomic(path: &Path, s: &Settings) -> std::io::Result<()> {
     use std::io::Write;
     let tmp = path.with_extension("json.tmp");
     let body = serde_json::to_vec_pretty(s).map_err(std::io::Error::other)?;
-    let mut f = std::fs::File::create(&tmp)?;
-    f.write_all(&body)?;
-    // Flush to disk before the rename so a crash can't leave an empty file.
-    f.sync_all()?;
-    drop(f);
-    std::fs::rename(&tmp, path)
+    let written = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(&body)?;
+        // Flush to disk before the rename so a crash can't leave an empty file.
+        f.sync_all()?;
+        drop(f);
+        // Kept short: the settings write lock is held meanwhile.
+        retry_passing(3, std::time::Duration::from_millis(30), || std::fs::rename(&tmp, path))
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
+}
+
+/// Run `f` again, up to `retries` times, while it fails with an error that
+/// passes by itself: access denied (5) or sharing violation (32), what an
+/// antivirus or a sync client holding the file gives. The last error stands.
+fn retry_passing(retries: u32, delay: std::time::Duration, mut f: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+    for _ in 0..retries {
+        match f() {
+            Err(e) if matches!(e.raw_os_error(), Some(5 | 32)) => std::thread::sleep(delay),
+            r => return r,
+        }
+    }
+    f()
 }
 
 /// Read the settings file. Defaults are used only when the file is missing or
@@ -1341,6 +1361,39 @@ mod tests {
         s.appearance.theme = "night".into();
         write_atomic(&p, &s).unwrap();
         assert_eq!(parse(&std::fs::read_to_string(&p).unwrap()).unwrap().appearance.theme, "night");
+        assert!(!p.with_extension("json.tmp").exists());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_write_that_is_briefly_refused_is_tried_again() {
+        use std::io::Error;
+        let run = |errors: Vec<i32>| {
+            let mut left = errors.into_iter();
+            let mut calls = 0;
+            let r = retry_passing(3, NO_WAIT, || {
+                calls += 1;
+                match left.next() {
+                    Some(code) => Err(Error::from_raw_os_error(code)),
+                    None => Ok(()),
+                }
+            });
+            (r.map_err(|e| e.raw_os_error()), calls)
+        };
+        // Access denied and sharing violation: an antivirus or sync client.
+        assert_eq!(run(vec![5, 32]), (Ok(()), 3));
+        assert_eq!(run(vec![32, 32, 32]), (Ok(()), 4));
+        assert_eq!(run(vec![5, 5, 5, 32]), (Err(Some(32)), 4), "the last error");
+        // Disk full does not pass.
+        assert_eq!(run(vec![112]), (Err(Some(112)), 1));
+    }
+
+    #[test]
+    fn a_failed_write_leaves_no_temporary_file() {
+        let d = scratch("atomic-fail");
+        let p = d.join("settings.json");
+        std::fs::create_dir(&p).unwrap();
+        assert!(write_atomic(&p, &Settings::default()).is_err());
         assert!(!p.with_extension("json.tmp").exists());
         let _ = std::fs::remove_dir_all(d);
     }

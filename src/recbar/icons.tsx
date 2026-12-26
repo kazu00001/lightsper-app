@@ -14,12 +14,6 @@ export const IconPlay = () => (
   </svg>
 );
 
-export const IconStop = () => (
-  <svg {...base} aria-hidden>
-    <rect x="5" y="5" width="10" height="10" rx="2" fill="currentColor" stroke="none" />
-  </svg>
-);
-
 export const IconPhoto = () => (
   <svg {...base} aria-hidden>
     <path d="M3 7.2c0-1 .8-1.7 1.7-1.7h1.8l1.2-1.8h4.6l1.2 1.8h1.8c1 0 1.7.8 1.7 1.7v7.1c0 1-.8 1.7-1.7 1.7H4.7c-1 0-1.7-.8-1.7-1.7z" />

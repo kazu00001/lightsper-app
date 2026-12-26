@@ -225,7 +225,6 @@ export const clipboard = {
   paste: (id: string) => call<boolean>("clipboard", "paste", { id }),
   pin: (id: string, pinned: boolean) => call<boolean>("clipboard", "pin", { id, pinned }),
   remove: (id: string) => call<boolean>("clipboard", "remove", { id }),
-  update: (id: string, text: string) => call<boolean>("clipboard", "update", { id, text }),
   clearAll: () => call<number>("clipboard", "clearAll"),
   startDrag: (id: string) => call<boolean>("clipboard", "startDrag", { id }),
   editImage: (id: string) => call<boolean>("clipboard", "editImage", { id }),

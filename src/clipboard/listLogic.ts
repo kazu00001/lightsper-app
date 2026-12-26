@@ -15,11 +15,11 @@ export function selectionAfterRefresh(selectedId: string | null, prevIndex: numb
   return Math.min(Math.max(0, prevIndex), next.length - 1);
 }
 
-/** Put a refreshed first page in front of the rows already loaded, keeping
- *  the loaded rows below it (pages the user scrolled through) instead of
- *  cutting the list down to the refreshed page. */
-export function mergeFirstPage<T extends { id: string }>(loaded: T[], firstPage: T[]): T[] {
-  if (loaded.length <= firstPage.length) return firstPage;
+/** The list after a refresh of its first `requested` rows. Rows loaded beyond
+ *  that window stay below it (pages the user scrolled through); inside the
+ *  window the refresh is the truth, so deleted rows cannot come back. */
+export function mergeFirstPage<T extends { id: string }>(loaded: T[], firstPage: T[], total: number, requested: number): T[] {
+  if (loaded.length <= requested || firstPage.length >= total) return firstPage;
   const pos = new Map(loaded.map((r, i) => [r.id, i]));
   // Anchor: the last refreshed row that was already loaded; what follows it
   // in the old list is the part the refresh did not cover.
@@ -33,7 +33,9 @@ export function mergeFirstPage<T extends { id: string }>(loaded: T[], firstPage:
   }
   if (anchor < 0) return firstPage;
   const seen = new Set(firstPage.map((r) => r.id));
-  return [...firstPage, ...loaded.slice(anchor + 1).filter((r) => !seen.has(r.id))];
+  // Expired and capped items leave from the end of the list: never keep
+  // more rows than the history now has.
+  return [...firstPage, ...loaded.slice(anchor + 1).filter((r) => !seen.has(r.id))].slice(0, total);
 }
 
 /** Insert into a cache keeping only the newest `max` entries. */

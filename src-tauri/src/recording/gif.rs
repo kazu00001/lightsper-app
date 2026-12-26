@@ -66,8 +66,10 @@ pub async fn copy(app: &AppHandle, path: PathBuf, start: f64, end: f64) -> AppRe
         ));
     }
     let tools = tools::get().ok_or_else(trim::not_ready)?;
+    crate::busy::ensure_not_installing()?;
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || -> AppResult<PathBuf> {
+        let _export = crate::busy::export_guard();
         let t0 = Instant::now();
         let info = trim::probe_path(&tools.ffprobe, &path)
             .ok_or_else(|| AppError::new("probe_failed", "No se pudo leer el video."))?;

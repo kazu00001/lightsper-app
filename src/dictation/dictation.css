@@ -557,10 +557,17 @@
   transition-duration: var(--dur-press);
 }
 .dw-x--s {
+  position: relative;
   width: 20px;
   height: 20px;
   margin-left: 2px;
   border-radius: 6px;
+}
+/* It looks 20 px and takes the pointer over 24. */
+.dw-x--s::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
 }
 
 @keyframes dw-in {

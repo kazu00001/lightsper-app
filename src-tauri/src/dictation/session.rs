@@ -11,6 +11,7 @@
 //! grabás", sends 20–45 s chunks cut at pauses to the engine in the
 //! background. Stopping only uploads the tail.
 
+use std::collections::VecDeque;
 use std::sync::mpsc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -47,6 +48,8 @@ pub struct DictationState {
     pub phase: Phase,
     pub elapsed_ms: u64,
     pub muted: bool,
+    /// The microphone is delivering: from here on nothing said is lost.
+    pub mic_open: bool,
     pub text: Option<String>,
     pub error: Option<AppError>,
     pub session_id: Option<String>,
@@ -122,8 +125,13 @@ type Waiter = tokio::sync::oneshot::Sender<AppResult<Option<String>>>;
 struct Inner {
     phase: Phase,
     kind: Kind,
+    /// The window a recorder session was started from.
+    owner: Option<String>,
     clock: Clock,
     muted: bool,
+    mic_open: bool,
+    /// When the hotkey started this session, until the page says it painted.
+    unpainted: Option<Instant>,
     session_id: Option<String>,
     text: Option<String>,
     error: Option<AppError>,
@@ -134,6 +142,8 @@ struct Inner {
     waiter: Option<Waiter>,
     /// The user is reading the bubble: do not auto-hide.
     held: bool,
+    /// Counts the auto-hide timers: only the latest one closes the folder.
+    hide_seq: u64,
     /// "Dictar y enviar": press Enter after the paste.
     send: bool,
     /// "Editar con la voz": what this session's dictation rewrites.
@@ -153,8 +163,11 @@ static S: Lazy<Mutex<Inner>> = Lazy::new(|| {
     Mutex::new(Inner {
         phase: Phase::Idle,
         kind: Kind::Folder,
+        owner: None,
         clock: Clock::default(),
         muted: false,
+        mic_open: false,
+        unpainted: None,
         session_id: None,
         text: None,
         error: None,
@@ -164,6 +177,7 @@ static S: Lazy<Mutex<Inner>> = Lazy::new(|| {
         target: None,
         waiter: None,
         held: false,
+        hide_seq: 0,
         send: false,
         editing: None,
         sound_files: Vec::new(),
@@ -177,6 +191,7 @@ fn snapshot(s: &Inner) -> DictationState {
         phase: s.phase,
         elapsed_ms: s.clock.elapsed(Instant::now()).as_millis() as u64,
         muted: s.muted,
+        mic_open: s.mic_open,
         text: s.text.clone(),
         error: s.error.clone(),
         session_id: s.session_id.clone(),
@@ -359,7 +374,27 @@ async fn transcribe_chunk(app: &AppHandle, samples: Vec<f32>, before: &[f32], cf
         let source = source.as_ref().map(|(raw, keep)| (&raw[..], &keep[..]));
         groq::transcribe(&audio, source, &cfg.groq_model, &cfg.language, prompt.as_deref()).await?
     };
-    Ok(dict::strip_hallucination(&text))
+    let text = dict::strip_hallucination(&text);
+    Ok(if invented(&text, &audio) { String::new() } else { text })
+}
+
+/// Whether `text` is one of the closers Whisper invents, heard in audio where
+/// nobody spoke (no vowel in it).
+fn invented(text: &str, audio: &[f32]) -> bool {
+    dict::lone_closer(text).is_some() && dsp::voiced_frames(audio) < 3
+}
+
+/// How much of the phrase before goes with a piece that is heard again.
+const HEARD_AGAIN: usize = 6 * RATE as usize;
+
+/// The end of what was said in `previous`, without its silences: a pause
+/// before a piece tells the model nothing.
+fn end_of_speech(previous: &[f32]) -> Vec<f32> {
+    let mut said = dsp::pick(previous, 0, &dsp::kept_frames(previous));
+    if said.is_empty() {
+        said = previous.to_vec();
+    }
+    said.split_off(said.len().saturating_sub(HEARD_AGAIN))
 }
 
 /// Whole buffer, split into ≤10 min pieces at pauses (files, retries).
@@ -376,6 +411,72 @@ pub async fn transcribe_all(app: &AppHandle, pcm: &[f32], cfg: &Transcription) -
     Ok(texts.join(" "))
 }
 
+/// The pieces of a dictation in the order they were said, until each one has
+/// its text. A piece that fails stays in front with the ones after it, so a
+/// short network cut costs another try and not the whole dictation.
+struct Backlog {
+    waiting: VecDeque<Vec<f32>>,
+    texts: Vec<String>,
+    /// Lightsper Model's short pieces, joined with `lsmodel::join`.
+    pieces: bool,
+    /// The end of the previous piece, in memory only while this dictation lasts.
+    before: Vec<f32>,
+    /// The previous piece with words, for the other engines: see `drain`.
+    previous: Vec<f32>,
+}
+
+impl Backlog {
+    fn new(pieces: bool) -> Self {
+        Self { waiting: VecDeque::new(), texts: Vec::new(), pieces, before: Vec::new(), previous: Vec::new() }
+    }
+
+    /// Transcribe what is waiting, in order, up to the first failure.
+    /// `hear(audio, before, said)`: `said` is the text so far.
+    ///
+    /// The rest left at the stop can be a moment of air, where Whisper hears
+    /// "¡Gracias!". It does not when the phrase before is there too, so a
+    /// piece that is only such a closer is heard again with it, and dropped
+    /// unless the closer is still there.
+    async fn drain<F, R>(&mut self, mut hear: F) -> AppResult<()>
+    where
+        F: FnMut(Vec<f32>, Vec<f32>, String) -> R,
+        R: std::future::Future<Output = AppResult<String>>,
+    {
+        while let Some(audio) = self.waiting.front() {
+            let said = self.texts.join(" ");
+            let mut text = hear(audio.clone(), self.before.clone(), said.clone()).await?;
+            if let Some(word) = dict::lone_closer(&text).filter(|_| !self.previous.is_empty()) {
+                let both = [end_of_speech(&self.previous), audio.clone()].concat();
+                if let Ok(again) = hear(both, Vec::new(), String::new()).await {
+                    if dict::times_at_end(&again, &word) <= dict::times_at_end(&said, &word) {
+                        log::info!("dictation: a closer nobody said was dropped");
+                        text.clear();
+                    }
+                }
+            }
+            let audio = self.waiting.pop_front().unwrap_or_default();
+            if self.pieces {
+                self.before = audio[audio.len().saturating_sub(super::lsmodel::CONTEXT)..].to_vec();
+            }
+            if !text.is_empty() {
+                self.texts.push(text);
+                if !self.pieces {
+                    self.previous = audio;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn text(&self) -> String {
+        if self.pieces {
+            super::lsmodel::join(&self.texts, &super::learn::is_common)
+        } else {
+            self.texts.join(" ")
+        }
+    }
+}
+
 /// Sequential background transcriber for streamed chunks.
 struct Uploader {
     tx: tokio::sync::mpsc::UnboundedSender<Up>,
@@ -387,43 +488,57 @@ enum Up {
     Finish(Vec<f32>, tokio::sync::oneshot::Sender<AppResult<String>>),
 }
 
+/// Transcribes each chunk as it comes and answers the `Finish` with the whole
+/// text. What failed is tried again with the next chunk and at the end.
+async fn run_uploader<F, R>(rx: &mut tokio::sync::mpsc::UnboundedReceiver<Up>, mut backlog: Backlog, mut hear: F)
+where
+    F: FnMut(Vec<f32>, Vec<f32>, String) -> R,
+    R: std::future::Future<Output = AppResult<String>>,
+{
+    while let Some(m) = rx.recv().await {
+        let reply = match m {
+            Up::Chunk(c) => {
+                backlog.waiting.push_back(c);
+                None
+            }
+            Up::Finish(c, r) => {
+                backlog.waiting.push_back(c);
+                Some(r)
+            }
+        };
+        let res = backlog.drain(&mut hear).await;
+        if let Some(r) = reply {
+            let _ = r.send(res.map(|()| backlog.text()));
+            return;
+        }
+        let Err(e) = res else { continue };
+        log::warn!("dictation: a piece failed ({}), {} waiting for another try", e.code, backlog.waiting.len());
+        // The user stopped while that try was failing: say so now instead of
+        // making them wait for one more.
+        while let Ok(m) = rx.try_recv() {
+            match m {
+                Up::Chunk(c) => backlog.waiting.push_back(c),
+                Up::Finish(_, r) => {
+                    let _ = r.send(Err(e));
+                    return;
+                }
+            }
+        }
+    }
+}
+
 impl Uploader {
     /// `pieces`: Lightsper Model's short pieces, joined with `lsmodel::join`.
     fn spawn(app: AppHandle, cfg: Transcription, pieces: bool) -> Self {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Up>();
         let handle = tauri::async_runtime::spawn(async move {
             let vocab = vocab(&app);
-            let mut texts: Vec<String> = Vec::new();
-            let mut err: Option<AppError> = None;
-            // The end of the previous chunk, in memory only while this dictation lasts.
-            let mut before: Vec<f32> = Vec::new();
-            while let Some(m) = rx.recv().await {
-                let (audio, reply) = match m {
-                    Up::Chunk(c) => (c, None),
-                    Up::Finish(c, r) => (c, Some(r)),
-                };
-                if err.is_none() {
-                    let prompt = dict::build_prompt(vocab.as_deref(), &texts.join(" "), PROMPT_MAX);
-                    let heard = pieces.then(|| audio[audio.len().saturating_sub(super::lsmodel::CONTEXT)..].to_vec());
-                    let res = transcribe_chunk(&app, audio, &before, &cfg, prompt).await;
-                    if let Some(h) = heard {
-                        before = h;
-                    }
-                    match res {
-                        Ok(t) if !t.is_empty() => texts.push(t),
-                        Ok(_) => {}
-                        Err(e) => err = Some(e),
-                    }
-                }
-                if let Some(r) = reply {
-                    let _ = r.send(match err.take() {
-                        Some(e) => Err(e),
-                        None if pieces => Ok(super::lsmodel::join(&texts, &super::learn::is_common)),
-                        None => Ok(texts.join(" ")),
-                    });
-                    return;
-                }
-            }
+            let hear = |audio: Vec<f32>, before: Vec<f32>, said: String| {
+                let (app, cfg) = (&app, &cfg);
+                let prompt = dict::build_prompt(vocab.as_deref(), &said, PROMPT_MAX);
+                async move { transcribe_chunk(app, audio, &before, cfg, prompt).await }
+            };
+            run_uploader(&mut rx, Backlog::new(pieces), hear).await;
         });
         Self { tx, handle }
     }
@@ -472,8 +587,9 @@ fn busy_error(phase: Phase) -> AppError {
 
 /// Start a session. Blocking (waits for the mic stream): call from a
 /// worker thread, never the main thread.
-pub fn start(app: &AppHandle, kind: Kind) -> AppResult<()> {
-    let gen = start_with(app, kind, false, None)?;
+/// `owner`: the window that asked, for a recording that ends with it.
+pub fn start(app: &AppHandle, kind: Kind, owner: &str) -> AppResult<()> {
+    let gen = start_with(app, kind, false, None, Some(owner.to_string()))?;
     let s = S.lock();
     if s.gen != gen {
         return Ok(());
@@ -495,7 +611,7 @@ fn start_reply(kind: Kind, phase: Phase, error: Option<&AppError>) -> AppResult<
 /// `start`, returning the new session's generation. `send`: "Dictar y
 /// enviar" (press Enter after the paste). `editing`: "Editar con la voz"
 /// (the dictation is the instruction for that selection).
-fn start_with(app: &AppHandle, kind: Kind, send: bool, editing: Option<Editing>) -> AppResult<u64> {
+fn start_with(app: &AppHandle, kind: Kind, send: bool, editing: Option<Editing>, owner: Option<String>) -> AppResult<u64> {
     // An update is replacing the app: starting now would be cut off mid-way.
     crate::busy::ensure_not_installing()?;
     let t0 = Instant::now();
@@ -510,8 +626,11 @@ fn start_with(app: &AppHandle, kind: Kind, send: bool, editing: Option<Editing>)
         s.gen += 1;
         s.phase = next;
         s.kind = kind;
+        s.owner = owner;
         s.clock = Clock::started(t0);
         s.muted = false;
+        s.mic_open = capture::is_live();
+        s.unpainted = Some(t0);
         s.session_id = Some(sid.clone());
         s.text = None;
         s.error = None;
@@ -527,7 +646,7 @@ fn start_with(app: &AppHandle, kind: Kind, send: bool, editing: Option<Editing>)
     };
     // The recorder can record without an engine ("Guardar sin transcribir").
     let preflight = if kind == Kind::Folder { engine_ready(app, &cfg) } else { Ok(()) };
-    let open = preflight.is_ok().then(|| capture::begin(cfg.mic_device.clone()));
+    let open = preflight.is_ok().then(|| capture::begin(gen, cfg.mic_device.clone()));
     emit_state(app);
     if kind == Kind::Folder {
         window::show_folder(app);
@@ -541,17 +660,25 @@ fn start_with(app: &AppHandle, kind: Kind, send: bool, editing: Option<Editing>)
     let rate = match open.expect("begin").recv_timeout(Duration::from_secs(3)) {
         Ok(Ok(rate)) => rate,
         Ok(Err(e)) => {
-            capture::end();
+            capture::end(gen);
             fail(app, gen, mic_error(e));
             return Ok(gen);
         }
         Err(_) => {
-            capture::end();
+            capture::end(gen);
             fail(app, gen, mic_error("el micrófono no respondió"));
             return Ok(gen);
         }
     };
     log::info!("latency: dictation hotkey->stream open {}ms", t0.elapsed().as_millis());
+    let opened = {
+        let mut s = S.lock();
+        s.gen == gen && !std::mem::replace(&mut s.mic_open, true)
+    };
+    if opened {
+        // The page waited for this to play its "talk now" sound.
+        emit_state(app);
+    }
     if let Some(missing) = capture::take_fallback_notice() {
         log::warn!("dictation: chosen mic '{missing}' not found, using the default");
         crate::toast::show(app, "No encontramos el micrófono elegido: usamos el predeterminado.", crate::toast::Kind::Info);
@@ -562,7 +689,7 @@ fn start_with(app: &AppHandle, kind: Kind, send: bool, editing: Option<Editing>)
         .name("ct-dictation".into())
         .spawn(move || session_thread(app2, gen, sid, kind, rate, t0, cfg2, ctl_rx));
     if let Err(e) = spawned {
-        capture::end();
+        capture::end(gen);
         fail(app, gen, AppError::internal(e));
         return Ok(gen);
     }
@@ -586,12 +713,11 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
     // Lightsper Model cuts at every pause (see ChunkCfg::LOCAL_STREAM), so
     // stopping leaves only the last phrase to transcribe; Groq keeps 20–45 s.
     let pieces = cfg.engine == "local" && super::lsmodel::is_usable(&app);
-    let (plan_every, plan) = if pieces {
-        (Duration::from_millis(300), dsp::plan_pause_cut as fn(&[f32], usize, ChunkCfg) -> Option<usize>)
+    let (plan_every, chunk_cfg) = if pieces {
+        (Duration::from_millis(300), ChunkCfg::LOCAL_STREAM)
     } else {
-        (Duration::from_secs(1), dsp::plan_cut as fn(&[f32], usize, ChunkCfg) -> Option<usize>)
+        (Duration::from_secs(1), ChunkCfg::STREAM)
     };
-    let chunk_cfg = if pieces { ChunkCfg::LOCAL_STREAM } else { ChunkCfg::STREAM };
     let mut uploader = cfg.stream_chunks.then(|| Uploader::spawn(app.clone(), cfg.clone(), pieces));
     groq::forget_stream();
     let mut prep = Streamer::new(cfg.engine != "local" && cfg.trim_silence);
@@ -604,6 +730,7 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
     let quiet = kind == Kind::Folder && crate::settings::get(&app).appearance.is_light();
     let mut auto_stop = auto_stop_after(kind, cfg.hold_to_talk, cfg.auto_stop_secs).map(AutoStop::new);
     let mut last_reading = Instant::now();
+    let mut stall = capture::StallWatch::default();
     let mut disk = DiskCopy::new(&app, &sid);
     let (label, event) = match kind {
         Kind::Folder => (window::FOLDER, "dictation:level"),
@@ -614,14 +741,14 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
     let mut sounds = super::sounds::SoundTake::new(rate);
     loop {
         let msg = rx.recv_timeout(Duration::from_millis(50));
-        if take_block(&mut sounds, &mut rs, &mut pcm) {
+        if take_block(gen, &mut sounds, &mut rs, &mut pcm) {
             let _ = app.emit_to(label, "dictation:sound", false);
         }
         match msg {
             Ok(Ctl::Stop { transcribe }) => {
                 groq::stream_seal();
-                capture::end();
-                take_block(&mut sounds, &mut rs, &mut pcm);
+                capture::end(gen);
+                take_block(gen, &mut sounds, &mut rs, &mut pcm);
                 if sounds.holding() {
                     if let Some(tap) = sounds.end() {
                         rs.process(&tap, &mut pcm);
@@ -643,8 +770,8 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
                 if sounds.holding() {
                     let _ = app.emit_to(label, "dictation:sound", false);
                 }
-                capture::end();
-                rs.process(&capture::drain(), &mut pcm);
+                capture::end(gen);
+                rs.process(&capture::drain(gen), &mut pcm);
                 if let Some(u) = uploader.take() {
                     u.abort();
                 }
@@ -665,8 +792,8 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
                 if sounds.holding() {
                     let _ = app.emit_to(label, "dictation:sound", false);
                 }
-                capture::end();
-                let _ = capture::drain();
+                capture::end(gen);
+                let _ = capture::drain(gen);
                 if let Some(u) = uploader.take() {
                     u.abort();
                 }
@@ -709,7 +836,7 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
             last_level = lvl;
         }
         if !auto_stopped {
-            if let Some(err) = capture::stream_error() {
+            if let Some(err) = capture::stream_error().or_else(|| stall.feed(capture::last_callback_at(), Duration::from_secs_f64(since_reading))) {
                 auto_stopped = true;
                 log::warn!("dictation: mic lost ({err}), transcribing what was recorded");
                 crate::toast::error(&app, "Se desconectó el micrófono. Transcribimos lo grabado.");
@@ -733,7 +860,7 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
         if let Some(up) = &uploader {
             if last_plan.elapsed() >= plan_every {
                 last_plan = Instant::now();
-                if let Some(c) = plan(&pcm, cut, chunk_cfg) {
+                if let Some(c) = dsp::plan_pause_cut(&pcm, cut, chunk_cfg) {
                     up.push(pcm[cut..c].to_vec());
                     cut = c;
                 }
@@ -746,9 +873,9 @@ fn session_thread(app: AppHandle, gen: u64, sid: String, kind: Kind, rate: u32, 
 /// The mic audio captured since the last look: into the sound being held,
 /// or resampled into the speech. True when a sound just ended by itself
 /// (it reached its longest length).
-fn take_block(sounds: &mut super::sounds::SoundTake, rs: &mut Resampler, pcm: &mut Vec<f32>) -> bool {
+fn take_block(gen: u64, sounds: &mut super::sounds::SoundTake, rs: &mut Resampler, pcm: &mut Vec<f32>) -> bool {
     let holding = sounds.holding();
-    let speech = sounds.feed(&capture::drain());
+    let speech = sounds.feed(&capture::drain(gen));
     rs.process(&speech, pcm);
     holding && !sounds.holding()
 }
@@ -1030,7 +1157,7 @@ async fn complete(app: &AppHandle, gen: u64, result: AppResult<Option<String>>) 
         if editing.is_none() {
             match &result {
                 Ok(text) => s.text = text.clone(),
-                Err(e) => s.error = Some(e.clone()),
+                Err(e) => s.error = Some(with_audio_note(e.clone())),
             }
         }
         s.task = None;
@@ -1172,6 +1299,16 @@ fn emit_delivery(app: &AppHandle, outcome: paste::Outcome, note: Option<&str>) {
     let _ = app.emit_to(window::FOLDER, "dictation:delivery", delivery_payload(outcome, note));
 }
 
+/// A transcription that failed keeps its audio ("Pendientes", 48 h): the
+/// error says so, or the dictation looks lost.
+fn with_audio_note(mut e: AppError) -> AppError {
+    let failed_to_transcribe = e.code.starts_with("groq_") || matches!(e.code.as_str(), "offline" | "timeout" | "local_failed");
+    if failed_to_transcribe {
+        e.message.push_str(" El audio quedó guardado.");
+    }
+    e
+}
+
 /// Nothing was heard: the folder just closes, with no error bubble.
 fn closes_silently(e: &AppError) -> bool {
     e.code == "no_speech"
@@ -1231,18 +1368,32 @@ fn fail(app: &AppHandle, gen: u64, e: AppError) {
     }
 }
 
+/// Close the folder in `ms`, unless something newer happens in it. It
+/// replaces the timer that was running: a retry's result stays up its own
+/// time, not what was left of the error before it.
 fn schedule_hide(app: &AppHandle, gen: u64, ms: u64) {
     let app = app.clone();
+    let seq = {
+        let mut s = S.lock();
+        s.hide_seq += 1;
+        s.hide_seq
+    };
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_millis(ms)).await;
         let go = {
             let s = S.lock();
-            s.gen == gen && matches!(s.phase, Phase::Done | Phase::Error) && !s.held
+            s.gen == gen && hides(s.phase, s.held, s.hide_seq == seq)
         };
         if go {
             to_idle(&app, gen);
         }
     });
+}
+
+/// Whether an auto-hide timer that ran out closes the folder. `latest`: no
+/// other timer was set after it.
+fn hides(phase: Phase, held: bool, latest: bool) -> bool {
+    latest && !held && matches!(phase, Phase::Done | Phase::Error)
 }
 
 /// Done/Error/cancel → Idle: let the page play its exit, then hide.
@@ -1352,7 +1503,7 @@ fn begin_edit(app: &AppHandle) -> Result<(), EditRefusal> {
         return Err(EditRefusal::Note(edit::MSG_NO_SELECTION));
     }
     let selection = edit::selection(edit::grab()).map_err(EditRefusal::Note)?;
-    start_with(app, Kind::Folder, false, Some(Editing { selection, hwnd })).map(|_| ()).map_err(|e| EditRefusal::Error(e.message))
+    start_with(app, Kind::Folder, false, Some(Editing { selection, hwnd }), None).map(|_| ()).map_err(|e| EditRefusal::Error(e.message))
 }
 
 /// Whether a session's text is a dictation to paste, which the AI polish may
@@ -1378,7 +1529,7 @@ fn toggle_as(app: &AppHandle, send: bool) -> Option<u64> {
         return None;
     }
     match state::toggle_cmd(phase) {
-        Some(Cmd::Start) => match start_with(app, Kind::Folder, send, None) {
+        Some(Cmd::Start) => match start_with(app, Kind::Folder, send, None, None) {
             Ok(gen) => return Some(gen),
             Err(e) => crate::toast::error(app, &e.message),
         },
@@ -1673,6 +1824,32 @@ pub fn dismiss(app: &AppHandle) -> bool {
             false
         }
     }
+}
+
+/// The page drew its first frame of this dictation: how long the user waited
+/// to see it (latency log, once per dictation).
+pub fn painted() {
+    if let Some(t0) = S.lock().unpainted.take() {
+        log::info!("latency: dictation hotkey->painted {}ms", t0.elapsed().as_millis());
+    }
+}
+
+/// A window was closed for good. A recording that belongs to it (the
+/// microphone test of the settings) has nobody left to stop it: it would go
+/// on for an hour and then be transcribed. It is thrown away.
+pub fn on_window_destroyed(app: &AppHandle, label: &str) {
+    let orphan = {
+        let s = S.lock();
+        is_orphan(s.kind, s.phase, s.owner.as_deref(), label)
+    };
+    if orphan {
+        log::info!("dictation: '{label}' was closed, its recording is discarded");
+        cancel(app);
+    }
+}
+
+fn is_orphan(kind: Kind, phase: Phase, owner: Option<&str>, closed: &str) -> bool {
+    kind == Kind::Recorder && phase.capturing() && owner == Some(closed)
 }
 
 pub fn hold(held: bool) {
@@ -2157,5 +2334,162 @@ mod uploader_tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(Arc::strong_count(&held), 1, "the uploader task kept running after its uploader was dropped");
+    }
+
+    /// Runs an uploader over `script` with `hear` as the engine, and answers
+    /// what the stop gets.
+    fn upload(chunks: &[f32], tail: f32, hear: impl Fn(f32, usize) -> AppResult<String>) -> AppResult<String> {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Up>();
+            let (reply, text) = tokio::sync::oneshot::channel();
+            let feed = async {
+                for c in chunks {
+                    let _ = tx.send(Up::Chunk(vec![*c]));
+                    // The uploader gets to it before the next one is said.
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                let _ = tx.send(Up::Finish(vec![tail], reply));
+            };
+            let calls = std::cell::Cell::new(0usize);
+            let engine = |audio: Vec<f32>, _: Vec<f32>, _: String| {
+                calls.set(calls.get() + 1);
+                let res = hear(audio[0], calls.get());
+                async move { res }
+            };
+            let (_, _) = tokio::join!(feed, run_uploader(&mut rx, Backlog::new(false), engine));
+            text.await.unwrap()
+        })
+    }
+
+    /// A phrase (1.0) and what was left at the stop (2.0), which on its own is
+    /// heard as `rest`, and as `together` with the phrase before it. Answers
+    /// the text and how many times the engine was asked.
+    fn stop_after(phrase: &str, rest: &str, together: AppResult<&str>) -> (String, usize) {
+        let calls = std::cell::Cell::new(0);
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let text = rt.block_on(async {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Up>();
+            let (reply, text) = tokio::sync::oneshot::channel();
+            let _ = tx.send(Up::Chunk(vec![1.0]));
+            let _ = tx.send(Up::Finish(vec![2.0], reply));
+            run_uploader(&mut rx, Backlog::new(false), |audio: Vec<f32>, _, said: String| {
+                calls.set(calls.get() + 1);
+                let res = match audio[..] {
+                    [1.0] => Ok(phrase.to_string()),
+                    [2.0] => Ok(rest.to_string()),
+                    [1.0, 2.0] => {
+                        assert_eq!(said, "", "the words to be heard again are not given away");
+                        together.as_ref().map(|t| t.to_string()).map_err(|e| AppError::new(&e.code, "x"))
+                    }
+                    _ => panic!("unexpected audio {audio:?}"),
+                };
+                async move { res }
+            })
+            .await;
+            text.await.unwrap()
+        });
+        (text.unwrap(), calls.get())
+    }
+
+    // The hotkey that ends a dictation leaves a moment of air after the last
+    // phrase; sent alone, Whisper hears "¡Gracias!" in it.
+    #[test]
+    fn a_thanks_invented_in_the_air_before_the_stop_is_dropped() {
+        assert_eq!(stop_after("Mandame las fotos.", "¡Gracias!", Ok("Mandame las fotos.")), ("Mandame las fotos.".into(), 3));
+        let own = "Mandame las fotos, gracias.";
+        assert_eq!(stop_after(own, "¡Gracias!", Ok(own)).0, own, "the thanks that was said stays, once");
+    }
+
+    #[test]
+    fn a_thanks_that_was_said_stays() {
+        assert_eq!(stop_after("Mandame las fotos.", "Gracias.", Ok("Mandame las fotos. Gracias.")).0, "Mandame las fotos. Gracias.");
+        assert_eq!(stop_after("Las fotos, gracias.", "Gracias.", Ok("Las fotos, gracias. Gracias.")).0, "Las fotos, gracias. Gracias.");
+        // Nothing to go by: words are never lost to a doubt.
+        assert_eq!(stop_after("Las fotos.", "Gracias.", Err(AppError::new("offline", "x"))).0, "Las fotos. Gracias.");
+    }
+
+    #[test]
+    fn any_other_last_phrase_is_heard_once() {
+        assert_eq!(stop_after("Mandame las fotos.", "Las de ayer.", Ok("")), ("Mandame las fotos. Las de ayer.".into(), 2));
+    }
+
+    #[test]
+    fn a_closer_with_no_voice_in_the_audio_was_not_said() {
+        let voice: Vec<f32> = (0..RATE).map(|i| 0.1 * (i as f32 * 180.0 * std::f32::consts::TAU / RATE as f32).sin()).collect();
+        assert!(!invented("Gracias.", &voice));
+        assert!(invented("¡Gracias!", &vec![0.0; RATE as usize]));
+        assert!(!invented("Las fotos.", &vec![0.0; RATE as usize]), "only the known closers are in doubt");
+    }
+
+    #[test]
+    fn a_piece_that_failed_is_tried_again_and_keeps_its_place() {
+        // The network drops for the second piece and is back for the third.
+        let text = upload(&[1.0, 2.0, 3.0], 4.0, |piece, call| {
+            if call == 2 { Err(AppError::new("offline", "x")) } else { Ok(format!("p{piece}")) }
+        });
+        assert_eq!(text.unwrap(), "p1 p2 p3 p4");
+    }
+
+    #[test]
+    fn a_piece_that_failed_last_is_tried_again_at_the_stop() {
+        let text = upload(&[1.0], 2.0, |piece, call| {
+            if call == 1 { Err(AppError::new("timeout", "x")) } else { Ok(format!("p{piece}")) }
+        });
+        assert_eq!(text.unwrap(), "p1 p2");
+    }
+
+    #[test]
+    fn a_dictation_whose_network_never_came_back_still_ends_in_its_error() {
+        let text = upload(&[1.0, 2.0], 3.0, |_, _| Err(AppError::new("offline", "x")));
+        assert_eq!(text.unwrap_err().code, "offline");
+    }
+
+    #[test]
+    fn a_stop_during_a_failing_try_does_not_wait_for_another() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let tries = std::cell::Cell::new(0);
+        let res = rt.block_on(async {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Up>();
+            let (reply, text) = tokio::sync::oneshot::channel();
+            let _ = tx.send(Up::Chunk(vec![1.0]));
+            let _ = tx.send(Up::Finish(vec![2.0], reply));
+            run_uploader(&mut rx, Backlog::new(false), |_, _, _| {
+                tries.set(tries.get() + 1);
+                async { Err(AppError::new("timeout", "x")) }
+            })
+            .await;
+            text.await.unwrap()
+        });
+        assert_eq!(res.unwrap_err().code, "timeout");
+        assert_eq!(tries.get(), 1);
+    }
+
+    // After "Reintentar", the timer of the error it replaced closed the new
+    // bubble a few seconds in.
+    #[test]
+    fn only_the_latest_timer_closes_the_folder() {
+        assert!(hides(Phase::Done, false, true));
+        assert!(hides(Phase::Error, false, true));
+        assert!(!hides(Phase::Error, false, false), "a newer bubble has its own timer");
+        assert!(!hides(Phase::Done, true, true), "the user is reading it");
+        assert!(!hides(Phase::Transcribing, false, true));
+    }
+
+    // Closing Settings destroys its page, so the page's own cleanup never ran
+    // and the microphone test went on for an hour.
+    #[test]
+    fn a_microphone_test_ends_with_the_window_that_started_it() {
+        assert!(is_orphan(Kind::Recorder, Phase::Recording, Some("settings"), "settings"));
+        assert!(is_orphan(Kind::Recorder, Phase::Paused, Some("settings"), "settings"));
+        assert!(!is_orphan(Kind::Recorder, Phase::Recording, Some("recorder"), "settings"));
+        assert!(!is_orphan(Kind::Folder, Phase::Recording, None, "settings"), "a hotkey dictation has no window");
+        assert!(!is_orphan(Kind::Recorder, Phase::Transcribing, Some("settings"), "settings"), "already stopped");
+    }
+
+    #[test]
+    fn a_failed_transcription_says_the_audio_is_safe() {
+        assert_eq!(with_audio_note(AppError::new("offline", "Sin conexión.")).message, "Sin conexión. El audio quedó guardado.");
+        assert_eq!(with_audio_note(AppError::new("mic_silent", "Sin sonido.")).message, "Sin sonido.");
     }
 }

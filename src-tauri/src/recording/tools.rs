@@ -223,6 +223,18 @@ fn probe_encoder(ffmpeg: &Path, cache: &Path) -> Encoder {
     enc
 }
 
+/// Load ffmpeg and these encoders for nothing, at low priority. After a while
+/// unused, the first run spends over a second on the disk, the antivirus and
+/// the video driver, and a recording that starts then waits for all of it.
+pub fn warm(encoders: &[Encoder]) {
+    let Some(t) = get() else { return };
+    let t0 = Instant::now();
+    for e in encoders {
+        let _ = proc::run(&t.ffmpeg, &args::probe_encoder_args(*e), Priority::Low, Duration::from_secs(8));
+    }
+    log::debug!("recording tools warmed in {} ms", t0.elapsed().as_millis());
+}
+
 /// Retry from the UI ("Reintentar").
 pub fn install(app: &AppHandle) {
     if get().is_none() {

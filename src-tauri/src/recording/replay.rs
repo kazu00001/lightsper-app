@@ -16,7 +16,7 @@ use super::args::Profile;
 use super::audio;
 use super::proc::Priority;
 use super::ring::{self, SegFile};
-use super::segment::{self, Event, Out, Segment, Spec};
+use super::segment::{self, Event, Out, Route, Segment, Spec};
 use super::{dxgi, finish, tools};
 use crate::settings::Settings;
 
@@ -255,7 +255,7 @@ fn start(app: &AppHandle, cfg: Config) {
     let found = dxgi::find_output(&outputs, &mon.id);
     let dda = found.map(|o| (o.adapter, o.output, o.rect));
     let native = found.and_then(|o| super::encoder::for_vendor(o.vendor));
-    let attempts = segment::attempts_with(dda, native, rect, out, cfg.fps, cfg.cursor, tools.encoder, false);
+    let attempts = segment::attempts(dda, rect, out, cfg.fps, cfg.cursor, &Route::new(tools.encoder, native));
     let wrap = ring::wrap_for(cfg.duration_secs, SEG_SECS);
     let spec = Spec {
         ffmpeg: tools.ffmpeg.clone(),
@@ -392,21 +392,24 @@ pub fn save(app: &AppHandle) {
         super::tools_not_ready_toast(app);
         return;
     };
-    let (running, stored_error) = {
+    // The buffer keeps the sound it was started with, whatever the settings
+    // say by now.
+    let (sound, stored_error) = {
         let st = STATE.lock();
-        (
-            st.run
-                .as_ref()
-                .map(|r| r.first_frame.is_some())
-                .unwrap_or(false),
-            st.error.clone(),
-        )
+        let run = st.run.as_ref().filter(|r| r.first_frame.is_some());
+        (run.map(|r| r.config.audio.clone()), st.error.clone())
     };
-    if !running {
+    let Some(sound) = sound else {
         crate::toast::error(app, &not_running_message(stored_error.as_deref()));
+        return;
+    };
+    if let Err(e) = crate::busy::ensure_not_installing() {
+        crate::toast::error(app, &e.message);
         return;
     }
     crate::toast::show(app, "Guardando lo último…", crate::toast::Kind::Info);
+    let voice_only = audio::voice_only(&audio::sources(&sound, None, None));
+    let export = crate::busy::export_guard();
     let app = app.clone();
     let want_ms = s.replay.duration_secs.clamp(5, 600) as i64 * 1000;
     std::thread::Builder::new()
@@ -454,6 +457,7 @@ pub fn save(app: &AppHandle) {
                 t0.elapsed().as_millis(),
                 copies.len()
             );
+            drop(export);
             super::trim::open(&app, out.clone());
             let info = super::trim::probe_path(&tools.ffprobe, &out).unwrap_or_default();
             finish::add_to_history(
@@ -463,6 +467,7 @@ pub fn save(app: &AppHandle) {
                 (info.width, info.height),
                 info.duration_ms,
                 info.has_audio,
+                voice_only,
             );
         })
         .ok();

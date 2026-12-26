@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type Drop = { payload: { type: string; paths?: string[] } };
 const web = vi.hoisted(() => ({ handler: null as null | ((e: Drop) => void) }));
 const api = vi.hoisted(() => ({
-  dictation: { transcribeFile: vi.fn(), recentFiles: vi.fn(), copyText: vi.fn(() => Promise.resolve(true)) },
+  dictation: { transcribeFile: vi.fn(), recentFiles: vi.fn(), historyUpdate: vi.fn(), copyText: vi.fn(() => Promise.resolve(true)) },
+  app: { toast: vi.fn(() => Promise.resolve(true)) },
 }));
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({
@@ -29,6 +30,7 @@ beforeEach(() => {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   api.dictation.transcribeFile.mockReset();
   api.dictation.recentFiles.mockReset().mockResolvedValue([]);
+  api.dictation.historyUpdate.mockReset().mockResolvedValue(true);
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -135,5 +137,72 @@ describe("Transcribir un archivo", () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toBe("No hay conexión.");
     expect(tape().dataset.state).toBe("idle");
     expect(rows()).toEqual([]);
+  });
+});
+
+/** Another section, then back: the page is keyed, so this one unmounts. */
+async function leaveAndReturn() {
+  await act(async () => root.render(<></>));
+  await show();
+}
+async function edit(value: string) {
+  const ta = host.querySelector("textarea")!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+  await act(async () => {
+    ta.focus();
+    setter.call(ta, value);
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  return ta;
+}
+
+describe("Transcribir un archivo, leaving the section", () => {
+  it("keeps a running transcription, refuses a second one, and shows the result on return", async () => {
+    let finish: (v: unknown) => void = () => {};
+    api.dictation.transcribeFile.mockReturnValue(new Promise((r) => (finish = r)));
+    await show();
+    await drop("drop", ["C:\\a.wav"]);
+    await leaveAndReturn();
+    expect(tape().dataset.state).toBe("work");
+    await drop("drop", ["C:\\a.wav"]);
+    expect(api.dictation.transcribeFile).toHaveBeenCalledTimes(1);
+    await act(async () => root.render(<></>));
+    await act(async () => finish({ text: "Lo dicho", historyId: "h1", durationMs: 1000, name: "a.wav" }));
+    await show();
+    expect(host.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("Lo dicho");
+  });
+
+  it("tells a failure that happened while away", async () => {
+    let fail: (e: unknown) => void = () => {};
+    api.dictation.transcribeFile.mockReturnValue(new Promise((_r, j) => (fail = j)));
+    await show();
+    await drop("drop", ["C:\\a.wav"]);
+    await act(async () => root.render(<></>));
+    await act(async () => fail({ message: "No hay conexión." }));
+    await show();
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("No hay conexión.");
+  });
+
+  it("saves the edited text on leaving the box, once, and keeps it in the list", async () => {
+    api.dictation.recentFiles.mockResolvedValue([file("a", "x.m4a", 1000, "antes")]);
+    await show();
+    await act(async () => host.querySelector<HTMLButtonElement>(".tf-row")!.click());
+    const ta = await edit("después");
+    expect(api.dictation.historyUpdate).not.toHaveBeenCalled();
+    await act(async () => ta.blur());
+    const back = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Últimos archivos"))!;
+    await act(async () => back.click());
+    expect(api.dictation.historyUpdate.mock.calls).toEqual([["a", "después"]]);
+    await act(async () => host.querySelector<HTMLButtonElement>(".tf-row")!.click());
+    expect(host.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("después");
+  });
+
+  it("saves the edited text on a section change", async () => {
+    api.dictation.recentFiles.mockResolvedValue([file("a", "x.m4a", 1000, "antes")]);
+    await show();
+    await act(async () => host.querySelector<HTMLButtonElement>(".tf-row")!.click());
+    await edit("después");
+    await act(async () => root.render(<></>));
+    expect(api.dictation.historyUpdate.mock.calls).toEqual([["a", "después"]]);
   });
 });

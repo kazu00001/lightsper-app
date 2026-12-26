@@ -80,7 +80,7 @@ pub fn needs_move(current: Option<Rect>, target: Rect) -> bool {
 }
 
 #[cfg(windows)]
-fn current_rect(w: &WebviewWindow) -> Option<Rect> {
+pub fn current_rect(w: &WebviewWindow) -> Option<Rect> {
     use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
     let hwnd = platform::hwnd_of(w);
@@ -93,7 +93,7 @@ fn current_rect(w: &WebviewWindow) -> Option<Rect> {
 }
 
 #[cfg(not(windows))]
-fn current_rect(w: &WebviewWindow) -> Option<Rect> {
+pub fn current_rect(w: &WebviewWindow) -> Option<Rect> {
     let (p, s) = (w.outer_position().ok()?, w.outer_size().ok()?);
     Some(Rect::new(p.x, p.y, s.width as i32, s.height as i32))
 }

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // A section can send the user to another one (a link such as "Ir a
 // Transcripción"); the settings window listens and switches.
 

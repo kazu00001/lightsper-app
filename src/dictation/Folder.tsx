@@ -13,7 +13,7 @@
 // microphone grille with the light rising behind its holes.
 
 import type { CSSProperties, ReactNode } from "react";
-import type { ControlsPosition, FolderModel, PapersMotion } from "../shared/types";
+import type { FolderModel, PapersMotion } from "../shared/types";
 import { folderColor } from "./logic";
 import "./folder.css";
 
@@ -192,8 +192,4 @@ function Badge({ state }: { state: FolderVisualState }) {
       )}
     </span>
   );
-}
-
-export interface FolderControlsLayout {
-  position: ControlsPosition;
 }

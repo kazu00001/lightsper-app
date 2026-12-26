@@ -158,14 +158,14 @@ export function HotkeysSection() {
         {sv.settings.transcription.soundEffects && (
           <div className="hk-row" {...pick("soundEffect")}>
           <Field
-            label="Sonido en el dictado"
+            label="Sonidos en el dictado"
             hint={
               <>
                 Mantenelo apretado mientras dictás para grabar un sonido. Se activa en <SectionLink to="extras">Funciones opcionales</SectionLink>.
               </>
             }
           >
-            <HotkeyField action="soundEffect" label="Sonido en el dictado" value={hk.soundEffect} locked={locked} track={sv.track} />
+            <HotkeyField action="soundEffect" label="Sonidos en el dictado" value={hk.soundEffect} locked={locked} track={sv.track} />
           </Field>
           </div>
         )}

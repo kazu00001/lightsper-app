@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // Custom background: the measured ink is remembered across windows, so a
 // window that already knows it renders at once instead of decoding first.
 

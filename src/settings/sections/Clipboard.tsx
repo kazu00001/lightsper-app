@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { app, clipboard, settingsApi } from "../../shared/api";
 import type { DeepPartial, Settings } from "../../shared/types";
 import { Button, ConfirmButton, Field, Group, Select, Slider, TextField, Toggle, formatBytes } from "../../shared/ui";
+import { useFocusNeighbour } from "../focus";
 import { ColorField, Notice, SectionHeader, themeHex, useEvent } from "../parts";
 import { pruneWarning } from "../prune";
 import { errorText, useSectionSave } from "../useSectionSave";
@@ -67,6 +68,7 @@ export function ClipboardSection() {
       .catch((e) => setError(errorText(e)));
 
   const [newApp, setNewApp] = useState("");
+  const focusNext = useFocusNeighbour("[data-excluded]", c.excludedApps.length);
   const addApp = () => {
     const name = newApp.trim().toLowerCase();
     if (!name) return;
@@ -162,9 +164,9 @@ export function ClipboardSection() {
           <code>1password.exe</code>). Las extensiones del navegador copian desde el navegador, así que no se pueden distinguir de él.
         </p>
         {c.excludedApps.length === 0 && <p className="group-text">No hay apps excluidas.</p>}
-        {c.excludedApps.map((name) => (
+        {c.excludedApps.map((name, i) => (
           <Field key={name} label={name}>
-            <Button size="s" variant="ghost" onClick={() => set({ excludedApps: c.excludedApps.filter((n) => n !== name) })}>
+            <Button size="s" variant="ghost" data-excluded onClick={() => (focusNext(i), set({ excludedApps: c.excludedApps.filter((n) => n !== name) }))}>
               Quitar
             </Button>
           </Field>

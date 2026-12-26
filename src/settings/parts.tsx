@@ -8,7 +8,9 @@ import { app, dictation, media } from "../shared/api";
 import { orTell } from "../shared/tell";
 import { on } from "../shared/rpc";
 import type { AppStatus, AudioDevice, MediaItem } from "../shared/types";
-import { Button, IconButton, SaveIndicator, Select, Slider, Spinner, TextField, formatDuration, formatWhen } from "../shared/ui";
+import { Button, IconButton, SaveIndicator, Select, Slider, Spinner, TextField, formatDuration, formatWhen, useConfirm } from "../shared/ui";
+import { useRovingChoice } from "../shared/ui/roving";
+import { useFocusNeighbour } from "./focus";
 import { hexToHsv, hsvToHex, normalizeHex } from "./color";
 import { SECTIONS, type SectionId } from "./sections";
 import { errorText, type SectionSave } from "./useSectionSave";
@@ -178,26 +180,15 @@ export function CopyButton({ onCopy, label = "Copiar", size = "s" }: { onCopy: (
 
 /** Icon button that asks once before a destructive action. */
 export function ConfirmIconButton({ label, confirmLabel, onConfirm, children }: { label: string; confirmLabel: string; onConfirm: () => void; children: ReactNode }) {
-  const [armed, setArmed] = useState(false);
-  const t = useRef(0);
-  useEffect(() => () => window.clearTimeout(t.current), []);
+  const { armed, press, disarm } = useConfirm(onConfirm);
   return (
     <IconButton
       size="s"
       tone="danger"
       label={armed ? confirmLabel : label}
       className={armed ? "is-armed" : ""}
-      onBlur={() => setArmed(false)}
-      onClick={() => {
-        if (armed) {
-          setArmed(false);
-          onConfirm();
-        } else {
-          setArmed(true);
-          window.clearTimeout(t.current);
-          t.current = window.setTimeout(() => setArmed(false), 3000);
-        }
-      }}
+      onBlur={disarm}
+      onClick={press}
     >
       {armed ? <Check size={16} /> : children}
     </IconButton>
@@ -303,6 +294,8 @@ export function ColorField({
     setInvalid(false);
   }, [shown]);
 
+  const swatches = useRovingChoice();
+
   const fromHsv = (h: number, s: number, v: number) => {
     const hex = hsvToHex(h, s, v);
     setHsv({ h, s, v });
@@ -383,7 +376,7 @@ export function ColorField({
       </div>
       <div className="color-field__side">
         <span className="color-field__caption">Colores rápidos</span>
-        <div className="color-field__swatches" role="radiogroup" aria-label="Colores rápidos">
+        <div {...swatches} className="color-field__swatches" role="radiogroup" aria-label="Colores rápidos">
           {palette.map((c) => (
             <button
               key={c}
@@ -453,6 +446,8 @@ export function MediaGrid({ pageSize = 12, pageable = false, query = "", onClear
   }, [load, limit]);
   useEvent("media:changed", () => void load(limit));
 
+  const focusNext = useFocusNeighbour(".media-card__actions button:last-child", items?.length ?? 0);
+
   const act = (fn: () => Promise<unknown>) => () => void fn().catch((e) => setError(errorText(e)));
 
   if (error && !items) return <Notice tone="error" action={<Button size="s" onClick={() => void load(limit)}>Reintentar</Button>}>{error}</Notice>;
@@ -485,7 +480,7 @@ export function MediaGrid({ pageSize = 12, pageable = false, query = "", onClear
     <>
       {error && <Notice tone="error">{error}</Notice>}
       <div className="media-grid">
-        {items.map((m) => (
+        {items.map((m, i) => (
           <article key={m.id} className={`media-card ${m.missing ? "is-missing" : ""}`}>
             <div className="media-card__thumb">
               {m.thumb && !m.missing ? <img src={fileSrc(m.thumb)!} alt="" loading="lazy" decoding="async" /> : m.kind === "video" ? <Film size={22} /> : <ImageIcon size={22} />}
@@ -502,7 +497,7 @@ export function MediaGrid({ pageSize = 12, pageable = false, query = "", onClear
               </span>
             </div>
             <div className="media-card__actions">
-              <MediaCopy disabled={m.missing} onCopy={() => media.copy(m.id)} />
+              <MediaCopy disabled={m.missing} onCopy={() => media.copy(m.id)} onError={(e) => setError(errorText(e, "No se pudo copiar."))} />
               <IconButton size="s" label="Abrir archivo" disabled={m.missing} onClick={act(() => media.open(m.id))}>
                 <ExternalLink size={16} />
               </IconButton>
@@ -510,7 +505,7 @@ export function MediaGrid({ pageSize = 12, pageable = false, query = "", onClear
                 <FolderOpen size={16} />
               </IconButton>
               <span className="grow" />
-              <ConfirmIconButton label="Quitar del historial" confirmLabel="Confirmar: quitar del historial" onConfirm={act(() => media.remove(m.id))}>
+              <ConfirmIconButton label="Quitar del historial" confirmLabel="Confirmar: quitar del historial" onConfirm={() => (focusNext(i), act(() => media.remove(m.id))())}>
                 <Trash2 size={16} />
               </ConfirmIconButton>
             </div>
@@ -526,7 +521,7 @@ export function MediaGrid({ pageSize = 12, pageable = false, query = "", onClear
   );
 }
 
-function MediaCopy({ onCopy, disabled }: { onCopy: () => Promise<unknown>; disabled?: boolean }) {
+function MediaCopy({ onCopy, onError, disabled }: { onCopy: () => Promise<unknown>; onError: (e: unknown) => void; disabled?: boolean }) {
   const [ok, setOk] = useState(false);
   const t = useRef(0);
   useEffect(() => () => window.clearTimeout(t.current), []);
@@ -543,7 +538,7 @@ function MediaCopy({ onCopy, disabled }: { onCopy: () => Promise<unknown>; disab
             window.clearTimeout(t.current);
             t.current = window.setTimeout(() => setOk(false), 1300);
           })
-          .catch(() => {})
+          .catch(onError)
       }
     >
       {ok ? <Check size={16} /> : <Copy size={16} />}

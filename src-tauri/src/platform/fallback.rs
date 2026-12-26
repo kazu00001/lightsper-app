@@ -102,7 +102,9 @@ pub fn set_window_rect<R: Runtime>(w: &WebviewWindow<R>, r: Rect) {
 pub fn wait_modifiers_released(_t: Duration) -> bool {
     true
 }
-pub fn send_paste() {}
+pub fn send_paste() -> std::time::Duration {
+    std::time::Duration::ZERO
+}
 pub fn send_copy() {}
 pub fn window_class(_h: isize) -> String {
     String::new()

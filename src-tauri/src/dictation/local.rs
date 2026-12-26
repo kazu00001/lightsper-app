@@ -523,7 +523,7 @@ async fn run_cli(
     let out_base = tmp.join(&stem);
     // Removed when this future ends, also when a cancelled dictation drops it.
     let _cleanup = TempFiles(vec![wav.clone(), out_base.with_extension(ext)]);
-    tokio::fs::write(&wav, super::dsp::wav_bytes(samples16k)).await?;
+    tokio::fs::write(&wav, super::dsp::whisper_wav(samples16k)).await?;
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
     let mut cmd = tokio::process::Command::new(cli_path(app));
     let secs = samples16k.len() as f32 / super::dsp::RATE as f32;
@@ -650,7 +650,7 @@ pub async fn transcribe(app: &AppHandle, samples16k: &[f32], language: &str, pro
 async fn run_text(app: &AppHandle, samples16k: &[f32], language: &str, prompt: Option<&str>) -> AppResult<String> {
     let secs = samples16k.len() as f32 / super::dsp::RATE as f32;
     let t0 = Instant::now();
-    let wav = super::dsp::wav_bytes(samples16k);
+    let wav = super::dsp::whisper_wav(samples16k);
     if let Some(r) = super::resident::transcribe(app, wav, language, prompt, audio_ctx(secs), secs).await {
         match r {
             Ok(txt) => {

@@ -17,12 +17,6 @@ export type Ann =
    *  number is its place among the steps (see stepNumbers), not stored. */
   | { id: string; kind: "step"; color: string; r: number; at: Point };
 
-export const SHAPE_KINDS: ShapeKind[] = ["rect", "ellipse", "triangle", "rhombus", "hexagon", "star"];
-
-export function isShape(kind: string): kind is ShapeKind {
-  return (SHAPE_KINDS as string[]).includes(kind);
-}
-
 /** Polygon vertices fitted to `box` (every side of the box is touched). */
 export function polygonPoints(kind: PolygonKind, box: Rect): Point[] {
   const { x, y, w, h } = box;

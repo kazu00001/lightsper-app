@@ -69,11 +69,15 @@ impl PreRoll {
 }
 
 /// Session audio and idle pre-roll share one lock, so the switch from idle to
-/// capturing (in `begin`) never drops or duplicates a callback.
+/// capturing (in `claim`) never drops or duplicates a callback.
 #[derive(Default)]
 struct Audio {
     buf: Vec<f32>,
     pre: PreRoll,
+    /// The dictation (its generation) the microphone was last given to. One
+    /// that was cancelled while its stream opened ends late: it must not turn
+    /// off, or empty, the one that started after it.
+    owner: u64,
 }
 
 pub struct Shared {
@@ -91,7 +95,7 @@ pub struct Shared {
     error: Mutex<Option<String>>,
 }
 
-static SHARED: Lazy<Arc<Shared>> = Lazy::new(|| {
+fn shared() -> Arc<Shared> {
     Arc::new(Shared {
         capturing: AtomicBool::new(false),
         muted: AtomicBool::new(false),
@@ -104,7 +108,9 @@ static SHARED: Lazy<Arc<Shared>> = Lazy::new(|| {
         last_callback: Mutex::new(None),
         error: Mutex::new(None),
     })
-});
+}
+
+static SHARED: Lazy<Arc<Shared>> = Lazy::new(shared);
 
 static KEEP_READY: AtomicBool = AtomicBool::new(false);
 /// A ready check is already queued: `keep_alive` adds no more behind it.
@@ -525,12 +531,18 @@ pub fn prewarm(device: Option<String>) {
     send(Msg::Prewarm(device));
 }
 
-/// Apply the "micrófono siempre listo" setting for `device`.
+/// The ready stream is open and delivering: a dictation that starts now
+/// hears from its first instant.
+pub fn is_live() -> bool {
+    keep_ready() && SHARED.error.lock().is_none() && SHARED.last_callback.lock().is_some_and(|t| t.elapsed() <= STALE_AFTER)
+}
+
 /// Whether "Micrófono siempre listo" is on.
 pub fn keep_ready() -> bool {
     KEEP_READY.load(Ordering::Relaxed)
 }
 
+/// Apply the "Micrófono siempre listo" setting for `device`.
 pub fn set_keep_ready(on: bool, device: Option<String>) {
     let was = KEEP_READY.swap(on, Ordering::Relaxed);
     if on {
@@ -562,27 +574,49 @@ pub fn reset() {
     send(Msg::Reset);
 }
 
-/// Start capturing. Returns a receiver for the stream-open result (device
-/// sample rate) so the caller can show feedback while the stream opens.
-pub fn begin(device: Option<String>) -> mpsc::Receiver<Result<u32, String>> {
-    let sh = &*SHARED;
+/// Give the microphone to the dictation `gen`, starting with the pre-roll.
+fn claim(sh: &Shared, gen: u64) {
     sh.muted.store(false, Ordering::Relaxed);
     sh.peak_bits.store(0, Ordering::Relaxed);
     sh.got_first.store(false, Ordering::Relaxed);
     *sh.first_sample.lock() = None;
     *sh.first_signal.lock() = None;
-    {
-        let mut audio = sh.audio.lock();
-        let pre = audio.pre.take(Instant::now(), Duration::from_millis(100));
-        if !pre.is_empty() {
-            let peak = super::dsp::peak(&pre);
-            sh.peak_bits.fetch_max(peak.to_bits(), Ordering::Relaxed);
-            log::info!("mic: started with {} ms of pre-roll", pre.len() as u64 * 1000 / sh.rate.load(Ordering::Relaxed).max(1) as u64);
-        }
-        audio.buf = pre;
-        IN_SESSION.store(true, Ordering::Release);
-        sh.capturing.store(true, Ordering::Release);
+    let mut audio = sh.audio.lock();
+    let pre = audio.pre.take(Instant::now(), Duration::from_millis(100));
+    if !pre.is_empty() {
+        let peak = super::dsp::peak(&pre);
+        sh.peak_bits.fetch_max(peak.to_bits(), Ordering::Relaxed);
+        log::info!("mic: started with {} ms of pre-roll", pre.len() as u64 * 1000 / sh.rate.load(Ordering::Relaxed).max(1) as u64);
     }
+    audio.buf = pre;
+    audio.owner = gen;
+    IN_SESSION.store(true, Ordering::Release);
+    sh.capturing.store(true, Ordering::Release);
+}
+
+/// Take the microphone back from `gen`; false when a newer dictation has it.
+fn let_go(sh: &Shared, gen: u64) -> bool {
+    // The lock of `claim`: a start cannot land between the check and the
+    // switch-off.
+    let audio = sh.audio.lock();
+    if audio.owner != gen {
+        return false;
+    }
+    sh.capturing.store(false, Ordering::Release);
+    IN_SESSION.store(false, Ordering::Release);
+    true
+}
+
+fn take_audio(sh: &Shared, gen: u64) -> Vec<f32> {
+    let mut audio = sh.audio.lock();
+    if audio.owner == gen { std::mem::take(&mut audio.buf) } else { Vec::new() }
+}
+
+/// Start capturing for the dictation `gen`. Returns a receiver for the
+/// stream-open result (device sample rate) so the caller can show feedback
+/// while the stream opens.
+pub fn begin(gen: u64, device: Option<String>) -> mpsc::Receiver<Result<u32, String>> {
+    claim(&SHARED, gen);
     let (tx, rx) = mpsc::channel();
     send(Msg::Open { device, reply: tx });
     rx
@@ -596,16 +630,17 @@ pub fn set_muted(m: bool) {
     SHARED.muted.store(m, Ordering::Relaxed);
 }
 
-/// Stop capturing; the stream closes unless the microphone is kept ready.
-pub fn end() {
-    SHARED.capturing.store(false, Ordering::Release);
-    IN_SESSION.store(false, Ordering::Release);
-    send(Msg::Release);
+/// Stop capturing for `gen`; the stream closes unless the microphone is kept
+/// ready. Nothing happens when a newer dictation has the microphone.
+pub fn end(gen: u64) {
+    if let_go(&SHARED, gen) {
+        send(Msg::Release);
+    }
 }
 
-/// Take everything captured since the last call (mono, device rate).
-pub fn drain() -> Vec<f32> {
-    std::mem::take(&mut SHARED.audio.lock().buf)
+/// Take everything captured for `gen` since the last call (mono, device rate).
+pub fn drain(gen: u64) -> Vec<f32> {
+    take_audio(&SHARED, gen)
 }
 
 /// Peak since the last call.
@@ -622,6 +657,40 @@ pub fn first_signal_at() -> Option<Instant> {
     *SHARED.first_signal.lock()
 }
 
+/// When the open stream last delivered audio; `None` before its first time.
+pub fn last_callback_at() -> Option<Instant> {
+    *SHARED.last_callback.lock()
+}
+
+/// A stream can stop delivering audio without reporting an error (after the
+/// PC slept, or when a headset changes profile). The callbacks go on while a
+/// dictation is muted or paused, so a silence of them is a lost microphone.
+#[derive(Default)]
+pub struct StallWatch {
+    seen: Option<Instant>,
+    quiet: Duration,
+}
+
+impl StallWatch {
+    /// Longer than any headset takes to switch profiles.
+    const LIMIT: Duration = Duration::from_secs(3);
+    /// One look never adds more than this: the loop itself can stop for hours
+    /// while the PC sleeps, and the stream deserves its time to come back.
+    const STEP_MAX: Duration = Duration::from_millis(200);
+
+    /// `last`: the latest callback; `dt`: time since the previous look. Says
+    /// what is wrong once the stream has been quiet for too long.
+    pub fn feed(&mut self, last: Option<Instant>, dt: Duration) -> Option<String> {
+        if last != self.seen {
+            self.seen = last;
+            self.quiet = Duration::ZERO;
+            return None;
+        }
+        self.quiet += dt.min(Self::STEP_MAX);
+        (self.quiet >= Self::LIMIT).then(|| "the stream stopped delivering audio".to_string())
+    }
+}
+
 pub fn stream_error() -> Option<String> {
     SHARED.error.lock().clone()
 }
@@ -629,6 +698,55 @@ pub fn stream_error() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // After the PC slept, a stream can stay open and deliver nothing: the
+    // timer went on and everything said was missing, with no warning.
+    #[test]
+    fn a_stream_that_stops_delivering_is_a_lost_microphone() {
+        let tick = Duration::from_millis(50);
+        let mut w = StallWatch::default();
+        let t = Instant::now();
+        assert_eq!(w.feed(Some(t), tick), None);
+        let mut looks = 0;
+        while w.feed(Some(t), tick).is_none() {
+            looks += 1;
+            assert!(looks < 100, "never noticed");
+        }
+        assert_eq!(looks + 1, 60, "3 s of 50 ms looks");
+    }
+
+    #[test]
+    fn a_stream_that_keeps_delivering_is_never_stalled() {
+        let mut w = StallWatch::default();
+        let t = Instant::now();
+        for i in 0..400u32 {
+            // A slow device: a callback every fourth look.
+            assert_eq!(w.feed(Some(t + Duration::from_millis(200 * (i / 4) as u64)), Duration::from_millis(50)), None);
+        }
+    }
+
+    #[test]
+    fn a_long_sleep_of_the_pc_counts_as_one_look() {
+        let mut w = StallWatch::default();
+        let t = Instant::now();
+        w.feed(Some(t), Duration::from_millis(50));
+        assert_eq!(w.feed(Some(t), Duration::from_secs(3600)), None);
+        assert_eq!(w.feed(Some(t + Duration::from_secs(3600)), Duration::from_millis(50)), None);
+    }
+
+    #[test]
+    fn a_dictation_that_ends_late_leaves_the_newer_one_alone() {
+        let sh = shared();
+        claim(&sh, 1);
+        claim(&sh, 2);
+        sh.audio.lock().buf = vec![0.5; 4];
+        assert!(!let_go(&sh, 1));
+        assert!(sh.capturing.load(Ordering::Acquire), "still recording");
+        assert!(take_audio(&sh, 1).is_empty());
+        assert_eq!(take_audio(&sh, 2).len(), 4);
+        assert!(let_go(&sh, 2));
+        assert!(!sh.capturing.load(Ordering::Acquire));
+    }
 
     #[test]
     fn pre_roll_keeps_only_the_last_samples() {

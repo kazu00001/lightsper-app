@@ -6,29 +6,20 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { ArrowDownToLine, ArrowLeft, Copy, FileAudio, FileVideo, Upload } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { dictation } from "../../shared/api";
+import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { app, dictation } from "../../shared/api";
 import { orTell } from "../../shared/tell";
 import type { TranscriptItem } from "../../shared/types";
-import { Button } from "../../shared/ui";
+import { Button, formatDuration } from "../../shared/ui";
 import { fileName, isMediaPath, MEDIA_EXTS } from "../../recorder/logic";
 import { dayLabel } from "../historyList";
+import { useKeptDraft } from "../keptDraft";
 import { SectionHeader } from "../parts";
 import { SectionLink } from "../ShortcutChip";
-
-const errorOf = (e: unknown) =>
-  typeof e === "object" && e !== null && typeof (e as { message?: unknown }).message === "string"
-    ? (e as { message: string }).message
-    : "No se pudo transcribir el archivo. Probá de nuevo.";
+import { errorText } from "../useSectionSave";
 
 /** How long a file plays: "1:01", "51:30", "1:01:40". */
-export function clock(ms: number): string {
-  const s = Math.round(ms / 1000);
-  const two = (n: number) => String(n).padStart(2, "0");
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  return h > 0 ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
-}
+export const clock = (ms: number) => formatDuration(Math.round(ms / 1000) * 1000);
 
 const VIDEO = /\.(mp4|mov|mkv|webm|avi|m4v)$/i;
 const FileIcon = ({ name }: { name: string }) =>
@@ -37,46 +28,99 @@ const FileIcon = ({ name }: { name: string }) =>
 /** The tape's bars: a fixed, voice-like outline (heights in px). */
 const BARS = Array.from({ length: 90 }, (_, i) => 10 + Math.round(70 * Math.abs(Math.sin(i * 0.37) * Math.cos(i * 0.11 + 1))));
 
-type Open = { name: string; text: string; durationMs: number };
+/** `saved` is the text the history has; `text` is what the box shows. */
+type Open = { id: string; name: string; text: string; saved: string; durationMs: number };
 type TapeState = "idle" | "drag" | "work" | "done";
+
+// The transcription in progress lives outside the section: leaving it must not
+// lose a long file, nor let the same one be sent (and paid for) twice.
+type Job = { working: string | null; done: { open: Open } | { error: string } | null };
+let job: Job = { working: null, done: null };
+const watchers = new Set<() => void>();
+function setJob(next: Job) {
+  job = next;
+  watchers.forEach((w) => w());
+}
+const watchJob = (w: () => void) => {
+  watchers.add(w);
+  return () => void watchers.delete(w);
+};
+
+async function transcribe(path: string) {
+  setJob({ working: fileName(path), done: null });
+  try {
+    const r = await dictation.transcribeFile(path);
+    const open = { id: r.historyId, name: r.name || fileName(path), text: r.text, saved: r.text, durationMs: r.durationMs };
+    setJob({ working: null, done: { open } });
+  } catch (e) {
+    setJob({ working: null, done: { error: errorText(e, "No se pudo transcribir el archivo. Probá de nuevo.") } });
+  }
+}
+
+/** The text of one file, editable; what was typed is kept like in the Historial. */
+function FileText({ open, onText, onSaved }: { open: Open; onText: (text: string) => void; onSaved: (id: string, text: string) => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const persist = async (value: string) => {
+    const ok = await dictation.historyUpdate(open.id, value).catch(() => false);
+    if (ok) onSaved(open.id, value);
+    setError(ok ? null : "No se pudieron guardar los cambios. Probá de nuevo.");
+    return ok;
+  };
+  const kept = useKeptDraft(open.text, open.saved, persist, () => {
+    void app.toast("No se pudieron guardar los cambios de la transcripción.", "error").catch(() => {});
+  });
+  return (
+    <>
+      <textarea
+        className="textarea tf-text"
+        value={open.text}
+        onChange={(e) => onText(e.target.value)}
+        onBlur={() => void kept.commit()}
+        aria-label={`Texto de ${open.name}`}
+        spellCheck
+      />
+      {error && <span className="field-error">{error}</span>}
+    </>
+  );
+}
 
 export function TranscribeFileSection() {
   const [hover, setHover] = useState(false);
-  const [working, setWorking] = useState<string | null>(null);
+  const { working, done } = useSyncExternalStore(watchJob, () => job);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
   const [recent, setRecent] = useState<TranscriptItem[]>([]);
-  const busy = useRef(false);
 
   const reload = useCallback(() => {
     dictation.recentFiles().then(setRecent, () => {});
   }, []);
   useEffect(reload, [reload]);
 
-  const run = useCallback(
-    async (path: string) => {
-      if (busy.current) return;
-      if (!isMediaPath(path)) {
-        setError("Ese archivo no es un audio o un video. Probá con mp3, wav, m4a, mp4 o mov.");
-        return;
-      }
-      busy.current = true;
-      setWorking(fileName(path));
-      setError(null);
-      setOpen(null);
-      try {
-        const r = await dictation.transcribeFile(path);
-        setOpen({ name: r.name || fileName(path), text: r.text, durationMs: r.durationMs });
-        reload();
-      } catch (e) {
-        setError(errorOf(e));
-      } finally {
-        busy.current = false;
-        setWorking(null);
-      }
-    },
-    [reload],
-  );
+  // A result is taken once, here or when the section is opened again. Before
+  // paint, so the tape never shows idle between working and the text.
+  useLayoutEffect(() => {
+    if (!done) return;
+    setJob({ ...job, done: null });
+    if ("error" in done) return setError(done.error);
+    setOpen(done.open);
+    reload();
+  }, [done, reload]);
+
+  const run = useCallback((path: string) => {
+    if (job.working) return;
+    if (!isMediaPath(path)) {
+      setError("Ese archivo no es un audio o un video. Probá con mp3, wav, m4a, mp4 o mov.");
+      return;
+    }
+    setError(null);
+    setOpen(null);
+    void transcribe(path);
+  }, []);
+
+  const saved = (id: string, text: string) => {
+    setRecent((list) => list.map((f) => (f.id === id ? { ...f, text } : f)));
+    setOpen((o) => (o?.id === id ? { ...o, saved: text } : o));
+  };
 
   useEffect(() => {
     let un: (() => void) | null = null;
@@ -170,13 +214,7 @@ export function TranscribeFileSection() {
         </div>
         {open ? (
           <div className="tf-panel__text">
-            <textarea
-              className="textarea tf-text"
-              value={open.text}
-              onChange={(e) => setOpen({ ...open, text: e.target.value })}
-              aria-label={`Texto de ${open.name}`}
-              spellCheck
-            />
+            <FileText key={open.id} open={open} onText={(text) => setOpen({ ...open, text })} onSaved={saved} />
             <span className="muted small">
               Quedó guardado en el Historial. <SectionLink to="history">Abrir Historial</SectionLink>
             </span>
@@ -200,7 +238,7 @@ export function TranscribeFileSection() {
                   type="button"
                   key={f.id}
                   className="tf-row"
-                  onClick={() => setOpen({ name, text: f.text, durationMs: f.durationMs })}
+                  onClick={() => setOpen({ id: f.id, name, text: f.text, saved: f.text, durationMs: f.durationMs })}
                 >
                   <FileIcon name={name} />
                   <span className="tf-row__main">

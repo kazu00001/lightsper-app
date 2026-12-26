@@ -19,7 +19,6 @@
   --accent-glow: rgba(84, 224, 208, 0.6);
   --accent-haze: rgba(84, 224, 208, 0.3);
   --focus: #54e0d0;
-  --glow-amber: 0 0 6px 1px rgba(84, 224, 208, 0.75), 0 0 18px rgba(84, 224, 208, 0.35);
   --lit: linear-gradient(180deg, #8ff2e6 0%, #54e0d0 48%, #2fc3b2 100%);
   --lit-hover: linear-gradient(180deg, #a8f6ec 0%, #66e6d6 48%, #3bcbbb 100%);
   --lit-border: #1f9e90;
@@ -59,8 +58,10 @@
   --glass: rgba(22, 22, 25, 0.96);
   --popup: #17171a;
 }
-/* On light paper the light needs a deeper ink to stay readable. */
-:root:has(.settings)[data-mode="light"]:not([data-ink="light"]) {
+/* On light paper, or a bright custom picture, the light needs a deeper ink to
+   stay readable. */
+:root:has(.settings)[data-mode="light"]:not([data-ink="light"]),
+:root:has(.settings)[data-custom-bg="true"][data-ink="dark"] {
   --accent-text: #0b7a6e;
   --focus: #0b7a6e;
 }
@@ -168,7 +169,6 @@ body {
   /* The sheet: content pane and active tab share this tint, so they read as
      one piece over any background (the room or a custom image). */
   --sheet: color-mix(in srgb, var(--text) 5.5%, transparent);
-  --tab-r: 12px;
   display: grid;
   grid-template-columns: var(--side-w) 1fr;
   flex: 1;
@@ -442,8 +442,11 @@ body {
   outline: none;
   color: var(--text);
 }
+/* The tick at full length and twice as thick: only the keyboard shows it, so
+   it also marks the current section. */
 .nav-item:focus-visible::before {
-  transform: scaleX(0.8);
+  transform: scale(1, 2);
+  background: var(--focus);
   opacity: 1;
 }
 .nav-item__icon {
@@ -1341,7 +1344,7 @@ body {
   bottom: 6px;
   padding: 1px 6px;
   border-radius: 6px;
-  background: rgba(20, 15, 12, 0.82);
+  background: rgba(14, 14, 16, 0.82);
   border: 1px solid var(--key-border);
   color: var(--accent);
   font-family: var(--font-display);
@@ -1580,46 +1583,8 @@ body {
 
 /* --------------------------------------------------------- appearance -- */
 
-.bg-thumb {
-  width: 56px;
-  height: 34px;
-  object-fit: cover;
-  border-radius: 6px;
-  border: 1px solid var(--key-border);
-  box-shadow: 0 2px 0 var(--key-drop), var(--lift-s);
-}
-
 /* The monitor on top, the four model keys under it: the content column is
    never wide enough for both side by side without squeezing the preview. */
-.folder-editor {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--line);
-}
-.folder-editor__preview {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.folder-stage {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 200px;
-  border-radius: var(--r-m);
-  /* A recessed monitor in the console: the live folder sits inside it. */
-  background:
-    radial-gradient(ellipse 70% 65% at 50% 42%, color-mix(in srgb, var(--raised) 55%, var(--well)) 0%, transparent 72%),
-    var(--well);
-  border: 1px solid var(--key-border);
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55), inset 0 0 0 4px color-mix(in srgb, var(--well) 70%, transparent), 0 1px 0 rgba(255, 255, 255, 0.05);
-  overflow: hidden;
-}
 .controls-dots {
   position: absolute;
   display: flex;
@@ -1653,12 +1618,6 @@ body {
   bottom: 12px;
   left: 50%;
   transform: translateX(-50%);
-}
-.folder-editor__models {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  align-content: start;
 }
 
 /* Option cards (folder models, sound pairs) are keys: the selected one
@@ -1721,39 +1680,6 @@ body {
 
 .secret-title {
   cursor: default;
-}
-.samples {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px 32px;
-  padding: 16px 0;
-}
-.samples figure {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.samples figcaption {
-  font-size: var(--fs-s);
-  color: var(--text-2);
-}
-.samples__row {
-  display: flex;
-  align-items: flex-end;
-  gap: 16px;
-  min-height: 36px;
-}
-.tray-sample {
-  position: relative;
-  display: inline-grid;
-}
-.tray-sample i {
-  position: absolute;
-  right: -1px;
-  bottom: -1px;
-  border-radius: 50%;
-  box-shadow: 0 0 0 1.5px var(--bg);
 }
 
 .proto-stage {
@@ -2027,66 +1953,6 @@ body {
   gap: 8px 12px;
 }
 /* Steps as lamps joined by a wire. */
-.stepper {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: var(--fs-s);
-  color: var(--text-3);
-}
-.stepper li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-.stepper li + li::before {
-  content: "";
-  width: 12px;
-  height: 1px;
-  margin-right: 2px;
-  background: var(--key-border);
-}
-.stepper li.is-done + li::before {
-  background: color-mix(in srgb, var(--st-ready) 55%, var(--key-border));
-}
-.stepper li span {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: 1px solid var(--key-border);
-  background: var(--well);
-  box-shadow: var(--well-shadow);
-  font-family: var(--font-display);
-  font-size: 12px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-.stepper li.is-done {
-  color: var(--text-2);
-}
-.stepper li.is-done span {
-  background: var(--st-ready);
-  border-color: var(--st-ready);
-  color: #13240c;
-  box-shadow: var(--glow-green);
-}
-.stepper li.is-current {
-  color: var(--accent-text);
-  font-weight: 600;
-}
-.stepper li.is-current span {
-  border-color: var(--accent);
-  color: var(--accent-text);
-  box-shadow: var(--well-shadow), 0 0 10px color-mix(in srgb, var(--accent) 35%, transparent);
-}
 .notes {
   padding: 16px 0;
   white-space: pre-wrap;
@@ -2169,22 +2035,6 @@ body {
     opacity: 0;
   }
 }
-@keyframes set-lamp-on {
-  from {
-    opacity: 0;
-    transform: scale(0.4);
-  }
-}
-@keyframes set-lamp-light {
-  from {
-    opacity: 0.45;
-  }
-}
-@keyframes set-lamp-breathe {
-  50% {
-    opacity: 0.55;
-  }
-}
 
 /* Appearing feedback (mounted on demand by the sections). */
 .notice,
@@ -2206,18 +2056,12 @@ body {
     opacity var(--dur-exit) var(--ease-out),
     visibility var(--dur-exit);
 }
-.bg-thumb,
 .groq-key > .ok-text {
   animation: set-fade 180ms var(--ease-out) backwards;
 }
 
-.stepper li.is-done span,
-.stepper li.is-current span {
-  animation: set-lamp-light 180ms var(--ease-out) backwards;
-}
-
 /* Keys: the press dips quickly; the release (base transition) eases back. */
-:is(.update-notice, .model-card, .sound-card, .dock-key, .nav-item, .collapse-btn, .swatch):active {
+:is(.update-notice, .model-card, .sound-card, .nav-item, .collapse-btn, .swatch):active {
   transition-duration: 60ms;
 }
 
@@ -2236,27 +2080,27 @@ body {
 
 /* Lists and option cards stagger their first appearance (six at most). */
 @media (prefers-reduced-motion: no-preference) {
-  :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card, .folder-editor__models > .model-card):nth-child(-n + 6) {
+  :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card):nth-child(-n + 6) {
     animation: set-rise 200ms var(--ease-out) backwards;
   }
-  :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card, .folder-editor__models > .model-card):nth-child(2) {
+  :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card):nth-child(2) {
     animation-delay: 25ms;
   }
-  :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card, .folder-editor__models > .model-card):nth-child(3) {
+  :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card):nth-child(3) {
     animation-delay: 50ms;
   }
-  :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card, .folder-editor__models > .model-card):nth-child(4) {
+  :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card):nth-child(4) {
     animation-delay: 75ms;
   }
-  :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card, .folder-editor__models > .model-card):nth-child(5) {
+  :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card):nth-child(5) {
     animation-delay: 100ms;
   }
-  :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card, .folder-editor__models > .model-card):nth-child(6) {
+  :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card):nth-child(6) {
     animation-delay: 125ms;
   }
   /* Not when the window opens: it is shown mid-rise, like the page fade. */
   .settings__content.is-initial
-    :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card, .folder-editor__models > .model-card):not(.is-skeleton) {
+    :is(.list > .list-row, .media-grid > .media-card, .sound-lab > .sound-card):not(.is-skeleton) {
     animation: none;
   }
   /* Skeletons keep their own loading blink; the swapped-in edit row its rise. */
@@ -2296,8 +2140,7 @@ body {
   }
 }
 @container (max-width: 560px) {
-  .sound-lab,
-  .folder-editor__models {
+  .sound-lab {
     grid-template-columns: minmax(0, 1fr);
   }
   .dict-add {
@@ -2370,18 +2213,6 @@ body {
   .collapse-btn:focus-visible {
     outline: 2px solid CanvasText;
   }
-  .dock-key {
-    border-color: transparent;
-    color: ButtonText;
-  }
-  .dock-key:hover {
-    border-color: Highlight;
-  }
-  .dock-key.is-active {
-    background: Highlight;
-    color: HighlightText;
-    border-color: HighlightText;
-  }
   .model-card,
   .sound-card,
   .hotkey__field,
@@ -2425,7 +2256,6 @@ body {
   --ink-4: color-mix(in srgb, var(--text) 30%, transparent);
   --light: var(--accent);
   --light-2: var(--accent-hi);
-  --light-deep: #17a596;
   --light-wash: color-mix(in srgb, var(--accent) 12%, transparent);
   --cloud: #9db6ff;
   --bounce: cubic-bezier(0.34, 1.36, 0.64, 1);
@@ -2646,9 +2476,14 @@ body {
 
 /* Wave: smooth, staggered sine; it only moves while someone is "speaking". */
 .settings .wave { display: flex; align-items: center; gap: 3px; height: 34px; }
-.settings .wave i { display: block; width: 3px; height: 6px; border-radius: 2px; background: var(--ink-3); transition: height .4s var(--snap), background .3s; }
+.settings .wave i {
+  --low: 6;
+  display: block; width: 3px; height: calc(var(--h) * 1px); border-radius: 2px; background: var(--ink-3);
+  /* Each bar has its full height and is squashed to rest: only its layer moves. */
+  transform: scaleY(calc(var(--low) / var(--h))); transition: transform .4s var(--snap), background .3s;
+}
 .settings .speaking .wave i { background: var(--light); animation: fx-talk 1.1s ease-in-out infinite; }
-@keyframes fx-talk { 0%, 100% { height: 6px; } 50% { height: var(--h, 26px); } }
+@keyframes fx-talk { 0%, 100% { transform: scaleY(calc(6 / var(--h))); } 50% { transform: none; } }
 
 /* Autostop scene */
 .settings .d-auto .pillrec {
@@ -2692,7 +2527,7 @@ body {
 .settings .d-edit .hud { position: absolute; top: 12px; left: 50%; transform: translate(-50%, -8px); opacity: 0; display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 8px; border-radius: 999px; background: rgba(18, 18, 21, .92); box-shadow: 0 0 0 1px rgba(255, 255, 255, .1) inset, 0 10px 24px -10px #000; transition: opacity .3s, transform .5s var(--spring); white-space: nowrap; font-size: 12px; color: var(--ink-2); z-index: 2; }
 .settings .d-edit.s2 .hud, .settings .d-edit.s3 .hud { opacity: 1; transform: translate(-50%, 0); }
 .settings .d-edit .hud .wave { height: 18px; gap: 2px; }
-.settings .d-edit .hud .wave i { width: 2px; height: 4px; }
+.settings .d-edit .hud .wave i { --low: 4; width: 2px; }
 .settings .d-edit .say { color: var(--ink); opacity: 0; max-width: 0; overflow: hidden; transition: opacity .3s, max-width .6s var(--spring); }
 .settings .d-edit.s3 .say { opacity: 1; max-width: 160px; }
 .settings .toast { position: absolute; left: 50%; bottom: 12px; transform: translate(-50%, 8px); opacity: 0; display: flex; align-items: center; gap: 8px; padding: 6px 11px; border-radius: 9px; background: rgba(24, 24, 28, .95); box-shadow: 0 0 0 1px rgba(255, 255, 255, .1) inset, 0 12px 24px -12px #000; font-size: 12px; color: var(--ink-2); white-space: nowrap; transition: opacity .3s, transform .5s var(--spring); z-index: 2; }
@@ -2729,7 +2564,9 @@ body {
 /* Search scene */
 .settings .d-find .find { position: absolute; top: 14px; left: 14px; right: 14px; display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border-radius: 8px; background: var(--well); box-shadow: 0 0 0 1px var(--hair) inset; font-size: 12.5px; color: var(--ink); }
 .settings .d-find .find svg { width: 13px; height: 13px; color: var(--ink-3); }
-.settings .d-find .fx-caret { width: 1px; height: 14px; background: var(--light); animation: fx-caret 1.1s steps(1) infinite; }
+.settings .d-find .fx-caret { width: 1px; height: 14px; background: var(--light); }
+/* The demo stays drawn while folded: the caret only blinks where it is seen. */
+.settings .feat.open .d-find .fx-caret { animation: fx-caret 1.1s steps(1) infinite; }
 @keyframes fx-caret { 50% { opacity: 0; } }
 .settings .d-find .grid { position: absolute; top: 56px; left: 14px; right: 14px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
 .settings .d-find .grid i { position: relative; display: block; height: 36px; border-radius: 6px; background: linear-gradient(135deg, rgba(255, 255, 255, .08), rgba(255, 255, 255, .03)); box-shadow: 0 0 0 1px rgba(255, 255, 255, .06) inset; transition: opacity .4s, transform .5s var(--spring), box-shadow .3s; }
@@ -2813,7 +2650,7 @@ body {
   background: rgba(255, 255, 255, 0.04); box-shadow: 0 0 0 1px var(--hair) inset;
 }
 .settings .d-send .input .wave { height: 16px; gap: 2px; }
-.settings .d-send .input .wave i { width: 2px; height: 3px; }
+.settings .d-send .input .wave i { --low: 3; width: 2px; }
 .settings .d-send.s3 .bubble { opacity: 1; transform: none; }
 .settings .d-send.s3 .input span { opacity: 0; transition: opacity 0.15s; }
 
@@ -2832,7 +2669,7 @@ body {
 .settings .d-sound .sfx__voice,
 .settings .d-sound .sfx__rec { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); transition: opacity 0.3s; }
 .settings .d-sound .sfx__voice .wave { height: 16px; gap: 2px; }
-.settings .d-sound .sfx__voice .wave i { width: 2px; height: 3px; }
+.settings .d-sound .sfx__voice .wave i { --low: 3; width: 2px; }
 .settings .d-sound .sfx__rec { opacity: 0; padding: 6px 11px; border-radius: 999px; color: var(--ink); background: rgba(84, 224, 208, 0.12); box-shadow: 0 0 0 1px rgba(84, 224, 208, 0.35) inset; }
 .settings .d-sound .sfx__rec svg,
 .settings .d-sound .sfx__clip svg { width: 15px; height: 15px; color: var(--light); }
@@ -3214,15 +3051,11 @@ body {
   background: #000;
   box-shadow: 0 0 0 1px rgba(84, 224, 208, 0.7), 0 0 10px rgba(84, 224, 208, 0.35);
 }
-.ap-art--animated,
-.ap-art--metallic,
 .ap-art--realistic {
   position: relative;
   width: 40px;
   height: 30px;
 }
-.ap-art--animated::before,
-.ap-art--metallic::before,
 .ap-art--realistic::before {
   content: "";
   position: absolute;
@@ -3231,8 +3064,6 @@ body {
   background: var(--c);
   filter: brightness(0.65);
 }
-.ap-art--animated::after,
-.ap-art--metallic::after,
 .ap-art--realistic::after {
   content: "";
   position: absolute;
@@ -3242,9 +3073,6 @@ body {
   height: 19px;
   border-radius: 4px;
   background: var(--c);
-}
-.ap-art--metallic::after {
-  background: linear-gradient(180deg, #c9d0dc, #8a93a3);
 }
 .ap-art--realistic::after {
   background: linear-gradient(180deg, #2a2730, #141218);
@@ -3300,13 +3128,6 @@ body {
     0 0 6px rgba(84, 224, 208, 0.45),
     inset 0 0 6px rgba(84, 224, 208, 0.2);
   background: linear-gradient(var(--c), var(--c)) 7px 12px / 18px 2px no-repeat, linear-gradient(var(--c), var(--c)) 7px 18px / 12px 2px no-repeat;
-}
-.ap-art--pill {
-  width: 54px;
-  height: 20px;
-  border-radius: 10px;
-  background: linear-gradient(180deg, #2a2a2f, #151518);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 .ap-picks--modes .ap-pick__art {
   height: 76px;
@@ -3630,7 +3451,6 @@ body {
   justify-content: flex-end;
   gap: 8px;
 }
-.cv-line > .ct-progress,
 .cv-line > progress {
   flex: 1;
 }
@@ -4380,6 +4200,7 @@ button.tf-row:hover {
   background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 35%, transparent), var(--accent));
   transition: width 900ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+.upd-rail__fill::before,
 .upd-rail__fill::after {
   content: "";
   position: absolute;
@@ -4393,13 +4214,19 @@ button.tf-row:hover {
     0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent),
     0 0 16px var(--accent-glow);
   transform: translate(50%, -50%);
+}
+/* The brighter glow lies under the head and fades: a shadow that changes
+   size would be painted again on every frame. */
+.upd-rail__fill::before {
+  box-shadow:
+    0 0 0 5px color-mix(in srgb, var(--accent) 25%, transparent),
+    0 0 22px var(--accent-glow);
+  opacity: 0;
   animation: upd-breathe 1.6s ease-in-out infinite;
 }
 @keyframes upd-breathe {
   50% {
-    box-shadow:
-      0 0 0 5px color-mix(in srgb, var(--accent) 25%, transparent),
-      0 0 22px var(--accent-glow);
+    opacity: 1;
   }
 }
 .upd-rail__stages {
@@ -4428,7 +4255,7 @@ button.tf-row:hover {
   font-weight: 600;
 }
 @media (prefers-reduced-motion: reduce) {
-  .upd-rail__fill::after {
+  .upd-rail__fill::before {
     animation: none;
   }
 }

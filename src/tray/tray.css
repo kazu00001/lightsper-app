@@ -59,84 +59,12 @@ body,
   color: var(--text-3);
 }
 
-.tray__big {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.tray-big {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-  padding: 12px 10px 10px;
-  border-radius: var(--r-m);
-  border: 1px solid var(--key-border);
-  background: var(--key);
-  box-shadow: var(--key-shadow);
-  color: var(--text);
-  text-align: left;
-  /* Releasing returns the key in --dur-release; the press dips faster. */
-  transition-property: transform, box-shadow, border-color;
-  transition-duration: var(--dur-release);
-  transition-timing-function: var(--ease-out);
-}
-/* is-active is both hover and keyboard focus (aria-activedescendant):
-   the key lifts 1 px and brightens; its hard drop grows by the same pixel. */
-.tray-big.is-active {
-  background: var(--key-hover);
-  border-color: color-mix(in srgb, var(--focus) 45%, var(--key-border));
-  box-shadow: var(--key-shadow-hover);
-  transform: translateY(-1px);
-}
-.tray-big:active:not([aria-disabled="true"]) {
-  transform: translateY(2px);
-  box-shadow: var(--key-shadow-pressed);
-  transition-duration: var(--dur-press);
-}
-.tray-big[aria-disabled="true"].is-active {
-  box-shadow: var(--key-shadow);
-  transform: none;
-}
-.tray-big[aria-disabled="true"] {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.tray-big__icon {
-  display: grid;
-  place-items: center;
-  height: 26px;
-  color: var(--text);
-  transition: color var(--dur) var(--ease-out);
-}
-.tray-big__label {
-  min-width: 0;
-  max-width: 100%;
-  font-size: 13.5px;
-  font-weight: 700;
-  line-height: 1.2;
-  text-wrap: balance;
-}
-.tray-big .ct-keycaps {
-  flex-wrap: wrap;
-}
 /* One stroke weight across the menu: lucide draws 2 on a 24 viewBox, the
    shared spinner 3 (keys and the update row alike). */
 .tray .ct-spinner > * {
   stroke-width: 2;
 }
 
-.tray-big.is-lit .tray-big__icon {
-  color: var(--accent-text);
-}
-
-.tray-big--video.is-lit .tray-big__icon {
-  color: var(--danger);
-}
 .tray__list {
   display: flex;
   flex-direction: column;
@@ -379,7 +307,7 @@ body,
     box-shadow 0.3s ease;
 }
 .tray__state:is([data-label="recording"], [data-label="paused"], [data-label="transcribing"]) {
-  color: #8ff2e6;
+  color: var(--accent-text);
 }
 .tray__state:is([data-label="recording"], [data-label="paused"], [data-label="transcribing"])::after {
   background: #54e0d0;
@@ -435,15 +363,21 @@ body,
 
 /* ---- the three keys: real keys that seat when lit ---- */
 .tray__big {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 7px;
   margin-bottom: 6px;
   padding: 0 2px;
 }
 .tray-big {
+  position: relative;
   isolation: isolate;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 7px;
+  min-width: 0;
   height: auto;
   padding: 12px 6px 10px;
   border: 0;
@@ -454,16 +388,14 @@ body,
     inset 0 0 0 1px rgba(255, 255, 255, 0.04),
     0 3px 0 #050506,
     0 6px 12px rgba(0, 0, 0, 0.45);
+  color: var(--text);
   text-align: center;
   transition:
     transform 0.16s var(--snap),
     box-shadow 0.25s ease,
     background-color 0.2s ease;
 }
-.tray-big::before,
-.tray-big::after {
-  content: none;
-}
+/* is-active is both hover and keyboard focus (aria-activedescendant). */
 .tray-big.is-active {
   background: linear-gradient(180deg, #242528, #18191c);
   box-shadow:
@@ -471,7 +403,6 @@ body,
     inset 0 0 0 1px rgba(255, 255, 255, 0.05),
     0 3px 0 #050506,
     0 6px 12px rgba(0, 0, 0, 0.45);
-  transform: none;
 }
 .tray-big.is-active .tray-sock::after {
   opacity: 1;
@@ -481,6 +412,16 @@ body,
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.06),
     0 1px 0 #050506;
+  /* The press dips faster than the release. */
+  transition-duration: var(--dur-press);
+}
+.tray-big[aria-disabled="true"].is-active {
+  box-shadow: var(--key-shadow);
+  transform: none;
+}
+.tray-big[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
 }
 .tray-big__icon {
   --sz: 36px;
@@ -497,12 +438,16 @@ body,
   color: inherit;
 }
 .tray-big__label {
+  min-width: 0;
+  max-width: 100%;
   font-size: 12.5px;
   font-weight: 600;
   line-height: 1.15;
+  text-wrap: balance;
 }
 .tray-big .ct-keycaps {
   display: inline-flex;
+  flex-wrap: wrap;
 }
 /* Lit: the key seats down and its socket ring carries the light. */
 .tray-big.is-lit {
@@ -543,8 +488,9 @@ body,
   background: linear-gradient(180deg, #ffb3a7, #ff7d6b);
 }
 
-/* "Corriente": a conic light masked to the socket's ring. --a, --al and
-   --tl are set every frame by CurrentLight. */
+/* "Corriente": a conic light masked to the socket's ring. CurrentLight turns
+   the whole ring (it is round, so only the light seems to move) and sets
+   --al and --tl. */
 .tray-big__light {
   position: absolute;
   inset: 0;
@@ -554,7 +500,6 @@ body,
   pointer-events: none;
   opacity: var(--al, 0);
   background: conic-gradient(
-    from var(--a, 0deg),
     rgba(84, 224, 208, 0.16) 0,
     rgba(84, 224, 208, 0.16) calc(100% - var(--tl, 15%)),
     rgb(233, 255, 252) 99.4%,

@@ -35,8 +35,8 @@ export function AppSection() {
       <SectionHeader id="app" save={sv} />
 
       <Group title="Arranque">
-        <Field label="Iniciar con la computadora" hint="Lightsper arranca oculta en la bandeja, lista para usar.">
-          <Toggle label="Iniciar con la computadora" checked={autostart} onChange={(on) => void toggleAutostart(on)} />
+        <Field label="Iniciar con la PC" hint="Lightsper arranca oculta en la bandeja, lista para usar.">
+          <Toggle label="Iniciar con la PC" checked={autostart} onChange={(on) => void toggleAutostart(on)} />
         </Field>
       </Group>
 
