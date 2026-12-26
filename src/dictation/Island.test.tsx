@@ -374,16 +374,40 @@ describe("Island waiting for the delivery", () => {
 describe("Island motion", () => {
   // Vitest empties imported stylesheets: read the file itself.
   let css = "";
+  let windowCss = "";
   beforeEach(async () => {
     const fs = (await import(/* @vite-ignore */ "node:fs" as string)) as { readFileSync: (p: string, enc: string) => string };
-    css = fs.readFileSync(`${(import.meta as unknown as { dirname: string }).dirname}/island.css`, "utf8");
+    const read = (file: string) => fs.readFileSync(`${(import.meta as unknown as { dirname: string }).dirname}/${file}`, "utf8");
+    css = read("island.css");
+    windowCss = read("dictation.css");
   });
+  const rule = (text: string, selector: string) => text.split(`\n${selector} {`)[1].split("}")[0];
+  /** Seconds each property of a rule's transition takes. */
+  const seconds = (body: string) => Object.fromEntries([...(body.match(/transition:([^;]+);/)?.[1] ?? "").matchAll(/([a-z-]+) ([\d.]+)s/g)].map((m) => [m[1], +m[2]]));
 
   // Widths are never animated: the shape moves by transform and clipping.
   it("never transitions a layout property, and moves in under 0.3 s", () => {
     const moving = [...css.matchAll(/transition:\s*([^;]+);/g)].map((m) => m[1]).join();
-    expect(moving).toContain("transform 0.29s");
+    expect(seconds(rule(css, ".isl")).transform).toBeLessThan(0.3);
     expect(moving).not.toMatch(/width|height|padding|margin|left|top/);
+  });
+
+  // The window ends a few px above the pill: one that comes from further up
+  // is cut by a straight edge, and looks like it starts halfway.
+  it("comes and goes inside its window, never cut by the edge", () => {
+    const away = rule(css, '.isl[data-shown="false"]');
+    const up = -Math.min(0, parseFloat(away.match(/translateY\((-?[\d.]+)px\)/)?.[1] ?? "0"));
+    const room = parseFloat(rule(windowCss, ".dw--island").match(/padding:\s*([\d.]+)px/)![1]);
+    expect(up * ISLAND_SCALE.max).toBeLessThanOrEqual(room);
+    // It shrinks toward the top edge it hangs from.
+    expect(rule(css, ".isl")).toMatch(/transform-origin: 50% 0;/);
+  });
+
+  it("is solid almost at once, and gone before Rust hides the window (220 ms)", () => {
+    expect(seconds(rule(css, ".isl")).opacity).toBeLessThanOrEqual(0.14);
+    const out = seconds(rule(css, '.isl[data-shown="false"]'));
+    expect(out.opacity).toBeLessThanOrEqual(0.2);
+    expect(out.transform).toBeLessThanOrEqual(0.2);
   });
 
   it("brings the content in at once, with no delay", () => {

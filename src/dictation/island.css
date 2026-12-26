@@ -25,13 +25,20 @@
   color: #f3f4f5;
   font-family: var(--font);
   font-size: 13px;
+  /* It opens and closes from the edge it hangs from. The window ends 4 px
+     above it: coming from any further up, it would be cut by a straight edge. */
+  transform-origin: 50% 0;
   transition:
-    transform 0.29s var(--isl-spring),
-    opacity 0.28s ease;
+    transform 0.24s var(--isl-spring),
+    opacity 0.12s ease-out;
 }
+/* Gone within EXIT_MS (Island.tsx), before Rust hides the window. */
 .isl[data-shown="false"] {
   opacity: 0;
-  transform: translateY(-64px) scale(0.94);
+  transform: scale(0.88);
+  transition:
+    transform 0.2s var(--isl-spring),
+    opacity 0.16s ease;
 }
 
 /* Each half shows one side of a full-width pill and its shadow. */
@@ -66,7 +73,8 @@
   top: 0;
   left: calc(50% - 2px);
   width: 4px;
-  height: 100%;
+  /* While the pill grows, a full height rounds to a pixel below its edge. */
+  height: calc(100% - 1px);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 

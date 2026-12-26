@@ -65,8 +65,8 @@ const insetFor = (s: FolderVisualState) => (BOX_W - WIDTH[s]) / 2;
 /** A change of shape, on the same curve as --spring. */
 const MORPH_MS = 290;
 const spring = cubicBezier(0.32, 0.72, 0, 1);
-/** The pill's own fade and slide out (island.css). */
-const EXIT_MS = 300;
+/** The pill's own way out (island.css). */
+const EXIT_MS = 200;
 /** Time between two pulses while transcribing. */
 const PULSE_MS = 420;
 /** Laps per second of the green "done" lap: the whole rim is lit within a
