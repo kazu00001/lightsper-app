@@ -14,7 +14,7 @@ use cpal::traits::{DeviceTrait, StreamTrait};
 use parking_lot::Mutex;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -270,10 +270,14 @@ impl Feed {
         })
     }
 
-    /// Stop writing; ffmpeg sees EOF on this input.
+    /// Write what was captured so far and finish; ffmpeg sees EOF on this input.
     pub fn signal_stop(&self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.stop.store(true, Ordering::Release);
         pipe::unblock(&self.input.pipe);
+    }
+
+    pub fn finished(&self) -> bool {
+        self.thread.as_ref().is_none_or(|t| t.is_finished())
     }
 
     pub fn join(mut self) -> FeedStats {
@@ -573,11 +577,13 @@ impl Sink {
         self.pipe.write_all(&self.bytes).is_ok()
     }
 
-    /// `frames` of silence, in pieces, so a stop is noticed in between.
+    /// `frames` of silence, in pieces, so a stop is noticed in between when
+    /// there is more than a second of it.
     fn silence(&mut self, frames: u64, stop: &AtomicBool) -> bool {
+        let short = frames <= self.fmt.rate as u64;
         chunk_frames(frames, self.fmt.rate, PAD_CHUNK_MS)
             .into_iter()
-            .all(|n| !stop.load(Ordering::Relaxed) && self.write(&vec![0.0; n as usize * self.fmt.channels as usize]))
+            .all(|n| (short || !stop.load(Ordering::Relaxed)) && self.write(&vec![0.0; n as usize * self.fmt.channels as usize]))
     }
 }
 
@@ -592,7 +598,6 @@ fn run(
     tee: Option<WavTee>,
     on_error: Option<ErrorCb>,
 ) -> FeedStats {
-    let ch = (fmt.channels as usize).max(1);
     let mut st = FeedStats {
         kind: Some(kind),
         rate: fmt.rate,
@@ -606,25 +611,30 @@ fn run(
     if pipe.connect().is_err() || stop.load(Ordering::Relaxed) {
         return st;
     }
-    let connected = Instant::now();
-    log::debug!(
-        "recording audio {kind:?}: pipe connected after {} ms",
-        (connected - t_wait).as_millis()
-    );
-    let mut sink = Sink { pipe, tee, fmt, bytes: Vec::new(), frames: 0 };
+    log::debug!("recording audio {kind:?}: pipe connected after {} ms", t_wait.elapsed().as_millis());
+    pump(&mut source, &rx, Sink { pipe, tee, fmt, bytes: Vec::new(), frames: 0 }, &gate, &stop, &mut st);
+    st
+}
+
+/// Sound from the device to ffmpeg, from the moment it opened the pipe.
+fn pump(source: &mut Source, rx: &Receiver<Chunk>, mut sink: Sink, gate: &Gate, stop: &AtomicBool, st: &mut FeedStats) {
+    let (kind, fmt, connected) = (source.kind, sink.fmt, Instant::now());
+    let ch = (fmt.channels as usize).max(1);
 
     // Primer: 2 ms of silence lets ffmpeg finish probing this input.
     if !sink.write(&vec![0.0; (fmt.rate as usize / 500).max(1) * ch]) {
-        return st;
+        return;
     }
 
     let mut held: VecDeque<Chunk> = VecDeque::new();
     let zero = loop {
+        // Read before the gate: a stop opens it first when there is a picture.
+        let stopping = stop.load(Ordering::Acquire);
         if let Some(t) = gate.opened() {
             break t;
         }
-        if stop.load(Ordering::Relaxed) {
-            return st;
+        if stopping {
+            return;
         }
         if let Ok(c) = rx.recv_timeout(Duration::from_millis(20)) {
             held.push_back(c);
@@ -637,8 +647,19 @@ fn run(
 
     let mut track = Timeline::new(zero, fmt.rate);
     let mut ok = true;
-    while ok && !stop.load(Ordering::Relaxed) {
-        let next = held.pop_front().or_else(|| rx.recv_timeout(Duration::from_millis(20)).ok());
+    let mut end: Option<Instant> = None;
+    while ok {
+        if end.is_none() && stop.load(Ordering::Acquire) {
+            end = Some(Instant::now());
+        }
+        let next = held.pop_front().or_else(|| match end {
+            // What was captured before the stop still belongs to the video.
+            Some(_) => rx.try_recv().ok(),
+            None => rx.recv_timeout(Duration::from_millis(20)).ok(),
+        });
+        if end.is_some_and(|e| next.as_ref().is_none_or(|c| c.at >= e)) {
+            break;
+        }
         let silence = match next {
             Some(c) => {
                 let buf = source.convert(&c.samples);
@@ -646,24 +667,25 @@ fn run(
                     MIC_LEVEL.store(chunk_level(&buf).to_bits(), Ordering::Relaxed);
                 }
                 let p = track.place(c.at, (buf.len() / ch) as u64);
-                ok = sink.silence(p.silence, &stop) && sink.write(&buf[p.skip as usize * ch..]);
+                ok = sink.silence(p.silence, stop) && sink.write(&buf[p.skip as usize * ch..]);
                 p.silence
             }
             None => {
                 let n = track.idle(Instant::now(), idle_slack_ms(kind));
-                ok = sink.silence(n, &stop);
+                ok = sink.silence(n, stop);
                 n
             }
         };
         st.padded_frames += silence;
-        source.keep_open();
+        if end.is_none() {
+            source.keep_open();
+        }
     }
     if kind == Kind::Mic {
         MIC_LEVEL.store(0, Ordering::Relaxed);
     }
     st.written_frames = sink.frames;
     st.drift_ms = track.drift_ms(Instant::now());
-    st
 }
 
 #[cfg(test)]
@@ -738,6 +760,38 @@ mod tests {
         g.open(t);
         g.open(t + Duration::from_secs(1));
         assert_eq!(g.opened(), Some(t));
+    }
+
+    /// Runs a feed that is told to stop before it reads anything, with sound
+    /// already waiting. Returns the samples ffmpeg would get after the primer.
+    #[cfg(windows)]
+    fn stopped_at_once(zero: Option<Instant>, sound: Vec<Chunk>) -> Vec<f32> {
+        let fmt = Format { rate: 1000, channels: 1 };
+        let pipe = PipeServer::create("test").unwrap();
+        let name = pipe.name.clone();
+        let reader = std::thread::spawn(move || std::fs::read(name).unwrap());
+        pipe.connect().unwrap();
+        let (tx, rx) = sync_channel(16);
+        sound.into_iter().for_each(|c| tx.send(c).unwrap());
+        let gate = Gate::default();
+        zero.into_iter().for_each(|t| gate.open(t));
+        let sink = Sink { pipe, tee: None, fmt, bytes: Vec::new(), frames: 0 };
+        let mut source = Source::new(Kind::System, None, fmt, tx, None);
+        pump(&mut source, &rx, sink, &gate, &AtomicBool::new(true), &mut FeedStats::default());
+        let bytes = reader.join().unwrap();
+        bytes.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).skip(2).collect()
+    }
+
+    /// A recording stopped right after it began keeps its sound, in its place.
+    #[test]
+    #[cfg(windows)]
+    fn sound_captured_before_the_stop_is_written() {
+        let zero = Instant::now().checked_sub(Duration::from_millis(100)).unwrap();
+        let chunk = |ms, v| Chunk { at: zero + Duration::from_millis(ms), samples: vec![v; 10] };
+        let got = stopped_at_once(Some(zero), vec![chunk(30, 0.5), chunk(40, 0.25)]);
+        assert_eq!(got, [vec![0.0; 30], vec![0.5; 10], vec![0.25; 10]].concat());
+        // Without a picture there is nothing to put it next to.
+        assert!(stopped_at_once(None, vec![chunk(30, 0.5)]).is_empty());
     }
 
     #[test]
