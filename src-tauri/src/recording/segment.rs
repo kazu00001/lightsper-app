@@ -18,6 +18,12 @@ use crate::platform::Rect;
 const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(8);
 /// Seconds to wait for ffmpeg to finalize after `q`.
 const STOP_TIMEOUT: Duration = Duration::from_secs(15);
+/// A capture that breaks this soon was never going to work.
+const EARLY_END: Duration = Duration::from_secs(10);
+
+/// Keeping frames on the GPU failed on this machine: the CPU path is used until
+/// the app restarts, so no later recording waits for the same failure.
+static GPU_FAILED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Clone)]
 pub enum Out {
@@ -76,36 +82,78 @@ pub struct Segment {
     done: Receiver<Outcome>,
 }
 
+/// The same grab worked with its frames going through memory, so keeping them
+/// on the GPU is what failed (and not, say, the whole capture API).
+fn gpu_to_blame(first: &Attempt, worked: &Attempt) -> bool {
+    first.video.gpu && !worked.video.gpu && first.video.grabber == worked.video.grabber
+}
+
+/// What earlier segments showed about this machine, so the next one starts
+/// with what worked instead of failing again.
+#[derive(Debug, Clone)]
+pub struct Route {
+    /// The probed encoder until it fails; then the one that worked.
+    pub encoder: Encoder,
+    /// Hardware encoder of the GPU that drives the monitor. A D3D11 device on
+    /// one GPU cannot feed another GPU's encoder (hybrid laptops: Intel screen
+    /// and NVIDIA probe), so DXGI capture is paired with this one and the
+    /// probed encoder is tried with GDI only.
+    pub native: Option<Encoder>,
+    pub prefer_gdi: bool,
+    /// Frames go through memory: keeping them on the GPU failed here.
+    pub no_gpu: bool,
+    /// Encoder of the last segment that produced frames, and whether it got
+    /// them on the GPU when that shows in the file (see `worked`).
+    last: Option<(Encoder, bool)>,
+    /// Segments do not match: a plain join could break.
+    pub mixed: bool,
+}
+
+impl Route {
+    pub fn new(encoder: Encoder, native: Option<Encoder>) -> Route {
+        Route {
+            encoder,
+            native,
+            prefer_gdi: false,
+            no_gpu: GPU_FAILED.load(Ordering::Relaxed),
+            last: None,
+            mixed: false,
+        }
+    }
+
+    /// Attempt `i` of `tried` produced the first frame of a segment.
+    pub fn worked(&mut self, tried: &[Attempt], i: usize) {
+        let Some(a) = tried.get(i) else { return };
+        if i > 0 {
+            self.prefer_gdi = a.video.grabber == Grabber::Gdi;
+            if gpu_to_blame(&tried[0], a) {
+                self.no_gpu = true;
+            }
+            if a.encoder != self.encoder && !a.encoder.is_hardware() {
+                // Per session: a transient GPU failure must not move every
+                // future recording to the CPU encoder.
+                log::warn!("encoder {} failed; using {}", self.encoder.name(), a.encoder.name());
+                self.encoder = a.encoder;
+            }
+        }
+        // Intel codes some sizes in bigger blocks when frames come from the GPU
+        // (720 lines as 736, cropped), so its two paths do not join plainly.
+        let kind = (a.encoder, a.encoder == Encoder::Qsv && a.video.gpu);
+        self.mixed |= self.last.is_some_and(|l| l != kind);
+        self.last = Some(kind);
+    }
+}
+
 /// Grab + encode attempts, best first. A failure before the first frame moves
-/// to the next one: DXGI with the probed encoder, GDI with it, then the CPU
-/// encoder with each grabber.
-#[cfg(test)]
+/// to the next one: DXGI with frames that never leave the GPU, DXGI through
+/// memory, GDI, then the CPU encoder with each grabber.
 pub fn attempts(
     dda: Option<(u32, u32, Rect)>,
     area: Rect,
     out: (u32, u32),
     fps: u32,
     cursor: bool,
-    enc: Encoder,
-    prefer_gdi: bool,
-) -> Vec<Attempt> {
-    attempts_with(dda, None, area, out, fps, cursor, enc, prefer_gdi)
-}
-
-/// Like [`attempts`], with `native` = the hardware encoder of the GPU that
-/// drives the monitor. A D3D11 device on one GPU cannot feed another GPU's
-/// encoder (hybrid laptops: Intel screen + NVIDIA probe), so DXGI capture is
-/// paired with `native` and the probed encoder is tried with GDI only.
-#[allow(clippy::too_many_arguments)]
-pub fn attempts_with(
-    dda: Option<(u32, u32, Rect)>,
-    native: Option<Encoder>,
-    area: Rect,
-    out: (u32, u32),
-    fps: u32,
-    cursor: bool,
-    enc: Encoder,
-    prefer_gdi: bool,
+    route: &Route,
 ) -> Vec<Attempt> {
     let area = area.even();
     let base = |grabber: Grabber, x: i32, y: i32| VideoSpec {
@@ -118,35 +166,30 @@ pub fn attempts_with(
         out_h: out.1,
         fps,
         cursor,
+        gpu: false,
     };
     let mut grabbers = Vec::new();
-    if let Some((adapter, output, orect)) = dda {
-        if !prefer_gdi {
-            grabbers.push(base(
-                Grabber::Dda { adapter, output },
-                area.x - orect.x,
-                area.y - orect.y,
-            ));
-        }
+    if let Some((adapter, output, orect)) = dda.filter(|_| !route.prefer_gdi) {
+        grabbers.push(base(Grabber::Dda { adapter, output }, area.x - orect.x, area.y - orect.y));
     }
     grabbers.push(base(Grabber::Gdi, area.x, area.y));
-    let mut encs = vec![enc];
-    if enc != Encoder::X264 {
+    let mut encs = vec![route.encoder];
+    if route.encoder != Encoder::X264 {
         encs.push(Encoder::X264);
     }
     let mut v: Vec<Attempt> = Vec::new();
+    if let Some(n) = route.native.filter(|n| route.encoder.is_hardware() && !route.no_gpu && args::stays_on_gpu(&grabbers[0], *n)) {
+        v.push(Attempt { video: VideoSpec { gpu: true, ..grabbers[0].clone() }, encoder: n });
+    }
     for e in encs {
         for g in &grabbers {
-            let encoder = match (g.grabber, native) {
+            let encoder = match (g.grabber, route.native) {
                 // DXGI + hardware encoder: only the monitor GPU's own encoder.
                 (Grabber::Dda { .. }, Some(n)) if e.is_hardware() => n,
                 _ => e,
             };
-            if !v.iter().any(|a| a.video.grabber == g.grabber && a.encoder == encoder) {
-                v.push(Attempt {
-                    video: g.clone(),
-                    encoder,
-                });
+            if !v.iter().any(|a| a.video == *g && a.encoder == encoder) {
+                v.push(Attempt { video: g.clone(), encoder });
             }
         }
     }
@@ -194,8 +237,53 @@ impl Segment {
     }
 }
 
+/// `encoder <- type:video … frame_pts_time:1.234 …`: when a frame belongs in the
+/// video, in seconds. `None` for the lines of other stages.
+fn frame_time(line: &str) -> Option<f64> {
+    if !line.trim_start().starts_with("encoder <-") {
+        return None;
+    }
+    let t = line.split_once("frame_pts_time:")?.1;
+    t.split_whitespace().next()?.parse().ok()
+}
+
+/// Works out when the video's time zero was. The first frame cannot tell: it
+/// waits for the encoder to start (up to 800 ms) while the grab goes on, so
+/// audio started with it ran ahead of the picture. The next frames flow, and
+/// each says it: the moment it arrived minus its place in the video.
+#[derive(Default)]
+struct Origin {
+    first: Option<Instant>,
+    starts: Vec<Instant>,
+}
+
+impl Origin {
+    /// Frames that settle it, and how long to wait for them after the first
+    /// (few frames per second).
+    const FRAMES: usize = 6;
+    const WAIT: Duration = Duration::from_millis(400);
+
+    /// A video line arrived `at`, for a frame `secs` into the video if it said.
+    fn frame(&mut self, at: Instant, secs: Option<f64>) {
+        self.first.get_or_insert(at);
+        let start = secs.filter(|s| *s > 0.0).and_then(|s| at.checked_sub(Duration::from_secs_f64(s)));
+        self.starts.extend(start);
+    }
+
+    fn settled(&self, now: Instant) -> Option<Instant> {
+        let first = self.first?;
+        if self.starts.len() < Self::FRAMES && now.saturating_duration_since(first) < Self::WAIT {
+            return None;
+        }
+        let mut s = self.starts.clone();
+        s.sort();
+        Some(s.get(s.len() / 2).copied().unwrap_or(first))
+    }
+}
+
 enum Line {
-    FirstVideo(Instant),
+    /// One of the first video lines, with the frame's place in the video.
+    Video(Instant, Option<f64>),
     /// "Press [q] to stop": the transcode loop started (fallback start signal).
     Loop(Instant),
     Text(String),
@@ -287,12 +375,20 @@ fn run_attempt(
         .name("rec-ffmpeg-log".into())
         .spawn(move || {
             let Some(e) = stderr else { return };
+            // The first line starts the clock and the next few frames settle
+            // the sync; the rest (30 or 60 a second) wake nobody.
+            let mut frames = 0;
             let mut seen_video = false;
             for line in BufReader::new(e).lines().map_while(Result::ok) {
                 if line.contains("type:video") {
-                    if !seen_video {
-                        seen_video = true;
-                        let _ = tx.send(Line::FirstVideo(Instant::now()));
+                    if frames < 2 * Origin::FRAMES {
+                        let now = Instant::now();
+                        let secs = frame_time(&line);
+                        frames += secs.is_some() as usize;
+                        if !seen_video || secs.is_some() {
+                            seen_video = true;
+                            let _ = tx.send(Line::Video(now, secs));
+                        }
                     }
                     continue;
                 }
@@ -323,17 +419,22 @@ fn run_attempt(
     let t_spawn = Instant::now();
     let mut first: Option<Instant> = None;
     let mut loop_at: Option<Instant> = None;
+    let mut origin = Origin::default();
     let mut requested = false;
     let mut stop_sent_at: Option<Instant> = None;
 
     loop {
         // Lines wake the loop at once; the timeout only paces stop/exit checks.
-        let poll = if first.is_some() { 50 } else { 15 };
+        let poll = if gate.opened().is_some() { 50 } else { 15 };
         match rx.recv_timeout(Duration::from_millis(poll)) {
-            Ok(Line::FirstVideo(t)) => {
+            Ok(Line::Video(t, secs)) => {
+                origin.frame(t, secs);
                 if first.is_none() {
                     first = Some(t);
-                    gate.open(t);
+                    if gpu_to_blame(&spec.attempts[0], at) {
+                        log::warn!("recording: frames could not stay on the GPU; the rest of this run uses the CPU path");
+                        GPU_FAILED.store(true, Ordering::Relaxed);
+                    }
                     on_event(Event::FirstFrame {
                         at: t,
                         attempt: index,
@@ -343,6 +444,19 @@ fn run_attempt(
             Ok(Line::Loop(t)) => loop_at = Some(t),
             Ok(Line::Text(l)) => push_tail(&mut tail, l),
             Err(RecvTimeoutError::Timeout) | Err(RecvTimeoutError::Disconnected) => {}
+        }
+
+        if gate.opened().is_none() {
+            if let Some(zero) = origin.settled(Instant::now()) {
+                gate.open(zero);
+                if let Some(t) = first {
+                    log::info!(
+                        "avsync: video time zero {} ms before its first frame was encoded ({} frames)",
+                        t.saturating_duration_since(zero).as_millis(),
+                        origin.starts.len()
+                    );
+                }
+            }
         }
 
         // No per-frame log line (unexpected ffmpeg build): start from the
@@ -390,6 +504,10 @@ fn run_attempt(
                 if first.is_none() && !requested {
                     return Err(err_text.unwrap_or_else(|| format!("ffmpeg terminó ({status})")));
                 }
+                if at.video.gpu && !requested && first.is_some_and(|t| t.elapsed() < EARLY_END) {
+                    log::warn!("recording: frames on the GPU broke early; next ones go through the CPU");
+                    GPU_FAILED.store(true, Ordering::Relaxed);
+                }
                 let error = (!status.success() && !requested)
                     .then(|| err_text.unwrap_or_else(|| format!("ffmpeg terminó ({status})")));
                 return Ok(Outcome {
@@ -416,43 +534,40 @@ fn run_attempt(
 mod tests {
     use super::*;
 
+    const DDA: Grabber = Grabber::Dda { adapter: 1, output: 0 };
+
+    /// A route that no earlier failure (in another test) has touched.
+    fn route(encoder: Encoder, native: Option<Encoder>) -> Route {
+        Route { no_gpu: false, ..Route::new(encoder, native) }
+    }
+
+    fn kinds(a: &[Attempt]) -> Vec<(Grabber, bool, Encoder)> {
+        a.iter().map(|x| (x.video.grabber, x.video.gpu, x.encoder)).collect()
+    }
+
+    fn full(r: &Route) -> Vec<Attempt> {
+        let mon = Rect::new(0, 0, 1920, 1080);
+        attempts(Some((1, 0, mon)), mon, (1920, 1080), 30, true, r)
+    }
+
     #[test]
-    fn attempts_order_dda_gdi_then_cpu() {
+    fn attempts_go_from_the_gpu_alone_to_the_cpu_alone() {
         let mon = Rect::new(1920, 0, 2560, 1440);
-        let a = attempts(
-            Some((1, 0, mon)),
-            Rect::new(2000, 100, 801, 600),
-            (800, 600),
-            30,
-            true,
-            Encoder::Nvenc,
-            false,
-        );
-        let kinds: Vec<_> = a.iter().map(|x| (x.video.grabber, x.encoder)).collect();
+        let r = route(Encoder::Nvenc, Some(Encoder::Nvenc));
+        let a = attempts(Some((1, 0, mon)), Rect::new(2000, 100, 801, 600), (800, 600), 30, true, &r);
         assert_eq!(
-            kinds,
-            vec![
-                (
-                    Grabber::Dda {
-                        adapter: 1,
-                        output: 0
-                    },
-                    Encoder::Nvenc
-                ),
-                (Grabber::Gdi, Encoder::Nvenc),
-                (
-                    Grabber::Dda {
-                        adapter: 1,
-                        output: 0
-                    },
-                    Encoder::X264
-                ),
-                (Grabber::Gdi, Encoder::X264),
+            kinds(&a),
+            [
+                (DDA, true, Encoder::Nvenc),
+                (DDA, false, Encoder::Nvenc),
+                (Grabber::Gdi, false, Encoder::Nvenc),
+                (DDA, false, Encoder::X264),
+                (Grabber::Gdi, false, Encoder::X264),
             ]
         );
         // DXGI offsets are relative to the output; GDI uses desktop coords.
         assert_eq!((a[0].video.x, a[0].video.y, a[0].video.w), (80, 100, 800));
-        assert_eq!((a[1].video.x, a[1].video.y), (2000, 100));
+        assert_eq!((a[2].video.x, a[2].video.y), (2000, 100));
     }
 
     /// Hybrid laptop: the screen hangs off the Intel GPU, the probe picked
@@ -461,41 +576,170 @@ mod tests {
     /// is only tried with GDI.
     #[test]
     fn hybrid_gpu_pairs_dxgi_with_the_monitor_adapter_encoder() {
-        let mon = Rect::new(0, 0, 1920, 1080);
-        let a = attempts_with(Some((0, 0, mon)), Some(Encoder::Qsv), mon, (1920, 1080), 30, true, Encoder::Nvenc, false);
-        let kinds: Vec<_> = a.iter().map(|x| (x.video.grabber, x.encoder)).collect();
-        let dda = Grabber::Dda { adapter: 0, output: 0 };
         assert_eq!(
-            kinds,
-            vec![(dda, Encoder::Qsv), (Grabber::Gdi, Encoder::Nvenc), (dda, Encoder::X264), (Grabber::Gdi, Encoder::X264)]
+            kinds(&full(&route(Encoder::Nvenc, Some(Encoder::Qsv)))),
+            [
+                (DDA, true, Encoder::Qsv),
+                (DDA, false, Encoder::Qsv),
+                (Grabber::Gdi, false, Encoder::Nvenc),
+                (DDA, false, Encoder::X264),
+                (Grabber::Gdi, false, Encoder::X264),
+            ]
         );
     }
 
     #[test]
-    fn same_vendor_keeps_the_probed_order() {
-        let mon = Rect::new(0, 0, 1920, 1080);
-        let a = attempts_with(Some((0, 0, mon)), Some(Encoder::Nvenc), mon, (1920, 1080), 30, true, Encoder::Nvenc, false);
-        let b = attempts(Some((0, 0, mon)), mon, (1920, 1080), 30, true, Encoder::Nvenc, false);
-        let k = |v: &[Attempt]| v.iter().map(|x| (x.video.grabber, x.encoder)).collect::<Vec<_>>();
-        assert_eq!(k(&a), k(&b));
+    fn frames_leave_the_gpu_when_its_encoder_is_unknown_or_unused() {
+        assert!(full(&route(Encoder::Nvenc, None)).iter().all(|a| !a.video.gpu));
+        assert!(full(&route(Encoder::X264, Some(Encoder::Qsv))).iter().all(|a| !a.video.gpu));
     }
 
     #[test]
     fn attempts_without_dda_or_when_gdi_preferred() {
         let r = Rect::new(0, 0, 640, 480);
-        let a = attempts(None, r, (640, 480), 60, false, Encoder::X264, false);
-        assert_eq!(a.len(), 1);
-        assert_eq!(a[0].video.grabber, Grabber::Gdi);
-        let b = attempts(
-            Some((0, 0, r)),
-            r,
-            (640, 480),
-            60,
-            false,
-            Encoder::Qsv,
-            true,
-        );
-        assert!(b.iter().all(|x| x.video.grabber == Grabber::Gdi));
-        assert_eq!(b.len(), 2);
+        let a = attempts(None, r, (640, 480), 60, false, &route(Encoder::X264, None));
+        assert_eq!(kinds(&a), [(Grabber::Gdi, false, Encoder::X264)]);
+        let gdi = Route { prefer_gdi: true, ..route(Encoder::Qsv, Some(Encoder::Qsv)) };
+        let b = attempts(Some((0, 0, r)), r, (640, 480), 60, false, &gdi);
+        assert_eq!(kinds(&b), [(Grabber::Gdi, false, Encoder::Qsv), (Grabber::Gdi, false, Encoder::X264)]);
+    }
+
+    #[test]
+    fn a_failed_gpu_path_is_not_tried_again() {
+        let mut r = route(Encoder::Nvenc, Some(Encoder::Qsv));
+        r.worked(&full(&r.clone()), 0);
+        assert!(!r.no_gpu && !r.mixed);
+        // The next segment falls back to memory with the same encoder.
+        r.worked(&full(&r.clone()), 1);
+        assert!(r.no_gpu && !r.prefer_gdi);
+        assert_eq!(kinds(&full(&r))[0], (DDA, false, Encoder::Qsv));
+        // Intel's two paths write different files; NVIDIA's do not.
+        assert!(r.mixed);
+        let mut n = route(Encoder::Nvenc, Some(Encoder::Nvenc));
+        n.worked(&full(&n.clone()), 0);
+        n.worked(&full(&n.clone()), 1);
+        assert!(n.no_gpu && !n.mixed);
+    }
+
+    /// The capture API itself failed: that says nothing about the GPU path.
+    #[test]
+    fn the_gpu_path_is_not_blamed_for_a_failed_capture() {
+        let mut r = route(Encoder::Nvenc, Some(Encoder::Qsv));
+        let tried = full(&r);
+        let gdi = tried.iter().position(|a| a.video.grabber == Grabber::Gdi).unwrap();
+        r.worked(&tried, gdi);
+        assert!(r.prefer_gdi && !r.no_gpu);
+    }
+
+    /// Two hardware encoders in one recording used to be joined as if they
+    /// were one: the video broke at the change.
+    #[test]
+    fn segments_of_two_encoders_are_joined_by_encoding_again() {
+        let mut r = route(Encoder::Nvenc, Some(Encoder::Qsv));
+        r.worked(&full(&r.clone()), 1);
+        let tried = full(&r);
+        let gdi = tried.iter().position(|a| a.video.grabber == Grabber::Gdi).unwrap();
+        r.worked(&tried, gdi);
+        assert!(r.mixed && r.prefer_gdi);
+        assert_eq!(r.encoder, Encoder::Nvenc, "a hardware encoder stays the choice");
+    }
+
+    #[test]
+    fn a_cpu_encoder_that_worked_is_kept_for_the_session() {
+        let mut r = route(Encoder::Nvenc, Some(Encoder::Nvenc));
+        let tried = full(&r);
+        r.worked(&tried, tried.len() - 2);
+        assert_eq!((r.encoder, r.prefer_gdi, r.mixed), (Encoder::X264, false, false));
+    }
+
+    #[test]
+    fn only_encoder_lines_tell_the_time_of_a_frame() {
+        let l = "encoder <- type:video frame_pts:3 frame_pts_time:0.1 time_base:1/30";
+        assert_eq!(frame_time(l), Some(0.1));
+        assert_eq!(frame_time("demuxer -> ist_index:0:0 type:video next_dts:NOPTS pkt_pts_time:0.1"), None);
+        assert_eq!(frame_time("encoder <- type:video frame_pts:NOPTS frame_pts_time:NOPTS"), None);
+    }
+
+    fn origin_of(first_ms: u64, frames: &[(u64, f64)]) -> (Origin, Instant) {
+        let t0 = Instant::now() + Duration::from_secs(60);
+        let at = |ms| t0 + Duration::from_millis(ms);
+        let mut o = Origin::default();
+        o.frame(at(first_ms), Some(0.0));
+        for (ms, secs) in frames {
+            o.frame(at(*ms), Some(*secs));
+        }
+        (o, t0)
+    }
+
+    /// Measured with frames going through memory: the first one reached the
+    /// encoder at 1000 ms, and the ones after it say the video began at 185.
+    #[test]
+    fn time_zero_comes_from_the_frames_that_flow_not_from_the_first() {
+        let frames = [(1010, 0.8), (1020, 0.834), (1055, 0.868), (1086, 0.9), (1120, 0.934), (1153, 0.968)];
+        let (o, t0) = origin_of(1000, &frames);
+        let zero = o.settled(t0 + Duration::from_millis(1153)).unwrap();
+        let ms = zero.duration_since(t0).as_millis();
+        assert!((180..=190).contains(&ms), "{ms}");
+    }
+
+    #[test]
+    fn time_zero_waits_for_frames_but_not_forever() {
+        let (o, t0) = origin_of(500, &[(620, 0.1)]);
+        assert_eq!(o.settled(t0 + Duration::from_millis(620)), None);
+        assert_eq!(o.settled(t0 + Duration::from_millis(900)), Some(t0 + Duration::from_millis(520)));
+        // Lines without a time: the first one is all there is.
+        let mut bare = Origin::default();
+        assert_eq!(bare.settled(t0), None);
+        bare.frame(t0, None);
+        assert_eq!(bare.settled(t0 + Origin::WAIT), Some(t0));
+    }
+
+    /// The real thing on this machine, screen and system sound, written to the
+    /// null device: how long a segment takes to start and stop, and how far
+    /// the sound ends from the clock.
+    /// `LIGHTSPER_FFMPEG=<ffmpeg.exe> cargo test --lib real_segments -- --ignored --nocapture`
+    #[test]
+    #[ignore = "captures the screen and needs ffmpeg"]
+    fn real_segments() {
+        let ffmpeg = PathBuf::from(std::env::var("LIGHTSPER_FFMPEG").expect("LIGHTSPER_FFMPEG"));
+        for o in crate::recording::dxgi::enumerate() {
+            let native = crate::recording::encoder::for_vendor(o.vendor);
+            for no_gpu in [true, false, true, false] {
+                let route = Route { no_gpu, ..Route::new(native.unwrap_or(Encoder::X264), native) };
+                let size = (o.rect.w as u32 & !1, o.rect.h as u32 & !1);
+                let spec = Spec {
+                    ffmpeg: ffmpeg.clone(),
+                    attempts: attempts(Some((o.adapter, o.output, o.rect)), o.rect, size, 30, true, &route),
+                    audio: audio::sources("system", None, None),
+                    profile: Profile::Record,
+                    priority: Priority::Normal,
+                    out: Out::Fmp4(PathBuf::from("NUL")),
+                    mic_tee: None,
+                    on_audio_error: None,
+                };
+                let (tx, rx) = channel();
+                let t0 = Instant::now();
+                let seg = Segment::start(spec, move |e| {
+                    if let Event::FirstFrame { at, attempt } = e {
+                        let _ = tx.send((at, attempt));
+                    }
+                });
+                let (at, attempt) = rx.recv_timeout(Duration::from_secs(20)).expect("a first frame");
+                std::thread::sleep(Duration::from_secs(3));
+                let stop = Instant::now();
+                let end = seg.stop_and_wait();
+                println!(
+                    "{}x{} {:?} gpu={} attempt={attempt} start={} ms stop={} ms error={:?} audio={:?}",
+                    size.0,
+                    size.1,
+                    native,
+                    !no_gpu,
+                    (at - t0).as_millis(),
+                    stop.elapsed().as_millis(),
+                    end.error,
+                    end.audio.iter().map(|a| (a.gate_wait_ms, a.written_frames * 1000 / a.rate.max(1) as u64, a.padded_frames * 1000 / a.rate.max(1) as u64, a.drift_ms, a.error.clone())).collect::<Vec<_>>()
+                );
+            }
+        }
     }
 }

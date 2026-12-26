@@ -1,5 +1,7 @@
 //! Small pure rules: double Escape, silence padding, area geometry.
 
+use std::time::{Duration, Instant};
+
 use crate::platform::Rect;
 
 // ------------------------------------------------------------- escape ----
@@ -49,62 +51,104 @@ impl EscDetector {
     }
 }
 
-// ------------------------------------------------------- silence pad ----
+// ------------------------------------------------------- audio track ----
 
-/// Frames of silence to write so the audio stream keeps up with the clock.
-///
-/// WASAPI loopback delivers nothing while no app plays sound, and a mic can
-/// stall; without padding the audio track would be shorter than the video
-/// and drift. We pad only when more than `slack_ms` behind and fill up to
-/// `keep_ms` behind the clock, leaving room for late device buffers.
-pub fn silence_frames(
-    written_frames: u64,
-    elapsed_ms: u64,
-    rate: u32,
-    slack_ms: u64,
-    keep_ms: u64,
-) -> u64 {
-    let rate = rate as u64;
-    let expected = elapsed_ms * rate / 1000;
-    let slack = slack_ms * rate / 1000;
-    let keep = keep_ms * rate / 1000;
-    if written_frames + slack >= expected {
-        return 0;
-    }
-    expected.saturating_sub(keep).saturating_sub(written_frames)
-}
-
-/// Longest silence gap we pad for. A bigger gap (system sleep, a device that
-/// vanished) is skipped instead: padding hours of silence would allocate GBs.
-pub const MAX_PAD_GAP_MS: u64 = 5_000;
+/// Longest hole filled with silence. A bigger one (hours of sleep) is skipped:
+/// it would take ffmpeg minutes to encode.
+pub const MAX_PAD_GAP_MS: u64 = 10 * 60_000;
 /// Silence is written in chunks of at most this long.
 pub const PAD_CHUNK_MS: u64 = 100;
+/// A buffer captured this long after the end of the track leaves a hole; less
+/// than that is the jitter of the capture stamps.
+const HOLE_MS: u64 = 60;
+/// A buffer captured this long before the end of the track repeats time that
+/// already went by as silence (or a device clock that runs fast).
+const OVERLAP_MS: u64 = 120;
+/// Room left for a late buffer when a quiet device is filled with silence.
+const KEEP_MS: u64 = 20;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Pad {
-    None,
-    /// Write this many frames of silence.
-    Fill(u64),
-    /// Gap too big: move the clock anchor forward by this many frames.
-    Reset(u64),
+/// Where captured sound goes on the audio track, whose first sample is the
+/// video's time zero.
+///
+/// WASAPI loopback delivers nothing while no app plays sound, a microphone can
+/// stall, and capture starts before the video does. So each buffer is placed
+/// by the moment it was captured: what came before the video is dropped, a
+/// hole becomes silence, and one that arrives after its place was filled only
+/// adds what is new. The track never drifts from the video.
+#[derive(Debug)]
+pub struct Timeline {
+    origin: Instant,
+    rate: u64,
+    /// End of the track, in frames from the origin.
+    at: u64,
 }
 
-/// [`silence_frames`] with the gap limit applied.
-pub fn plan_padding(
-    written_frames: u64,
-    elapsed_ms: u64,
-    rate: u32,
-    slack_ms: u64,
-    keep_ms: u64,
-    max_gap_ms: u64,
-) -> Pad {
-    let n = silence_frames(written_frames, elapsed_ms, rate, slack_ms, keep_ms);
-    if n == 0 {
-        Pad::None
-    } else if n * 1000 / rate.max(1) as u64 > max_gap_ms {
-        Pad::Reset(n)
-    } else {
-        Pad::Fill(n)
+/// What to write for one buffer: silence, then the buffer without its first
+/// `skip` frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Place {
+    pub silence: u64,
+    pub skip: u64,
+}
+
+impl Timeline {
+    pub fn new(origin: Instant, rate: u32) -> Timeline {
+        Timeline { origin, rate: rate.max(1) as u64, at: 0 }
+    }
+
+    fn ms(&self, ms: u64) -> i64 {
+        (ms * self.rate / 1000) as i64
+    }
+
+    /// `t` in frames from the origin (negative before it).
+    fn frames(&self, t: Instant) -> i64 {
+        let count = |d: Duration| (d.as_nanos() * self.rate as u128 / 1_000_000_000) as i64;
+        match t.checked_duration_since(self.origin) {
+            Some(d) => count(d),
+            None => -count(self.origin.duration_since(t)),
+        }
+    }
+
+    /// Move the end past a hole; returns how much of it to write as silence.
+    fn fill(&mut self, gap: i64) -> u64 {
+        let gap = gap.max(0) as u64;
+        self.at += gap;
+        if gap > self.ms(MAX_PAD_GAP_MS) as u64 {
+            log::warn!("recording audio: hole of {} s skipped (sleep?)", gap / self.rate);
+            return 0;
+        }
+        gap
+    }
+
+    /// A buffer of `len` frames whose first one was captured at `start`.
+    pub fn place(&mut self, start: Instant, len: u64) -> Place {
+        // Above 0: a hole before it. Below: it overlaps the track.
+        let off = self.frames(start) - self.at as i64;
+        // The very first buffer sets the track: exact, no jitter allowed.
+        let (hole, overlap) = if self.at == 0 { (0, 0) } else { (self.ms(HOLE_MS), self.ms(OVERLAP_MS)) };
+        let mut p = Place::default();
+        if off > hole {
+            p.silence = self.fill(off);
+        } else if off < -overlap {
+            p.skip = len.min(off.unsigned_abs());
+        }
+        self.at += len - p.skip;
+        p
+    }
+
+    /// Nothing arrived for a while: silence to write once the track is more
+    /// than `slack_ms` behind the clock.
+    pub fn idle(&mut self, now: Instant, slack_ms: u64) -> u64 {
+        let behind = self.frames(now) - self.at as i64;
+        if behind <= self.ms(slack_ms) {
+            return 0;
+        }
+        self.fill(behind - self.ms(KEEP_MS))
+    }
+
+    /// Length of the track minus the time since the origin (ms).
+    pub fn drift_ms(&self, now: Instant) -> i64 {
+        (self.at as i64 - self.frames(now)) * 1000 / self.rate as i64
     }
 }
 
@@ -203,30 +247,89 @@ mod tests {
         assert_eq!(d.key(true, 1000 + ESC_WINDOW_MS + 1), EscOutcome::Armed);
     }
 
-    #[test]
-    fn pads_only_when_behind() {
-        // 1 s elapsed at 48 kHz, nothing written: fill to 20 ms behind.
-        assert_eq!(silence_frames(0, 1000, 48_000, 60, 20), 48_000 - 960);
-        // 30 ms behind: within slack, no padding.
-        assert_eq!(silence_frames(48_000 - 1440, 1000, 48_000, 60, 20), 0);
-        // Ahead of the clock: never negative.
-        assert_eq!(silence_frames(60_000, 1000, 48_000, 60, 20), 0);
+    /// A 48 kHz track that starts now, and a moment `ms` from its start.
+    fn track() -> (Timeline, impl Fn(i64) -> Instant) {
+        // Away from the clock's own zero, so moments before the start exist.
+        let origin = Instant::now() + Duration::from_secs(3600);
+        let at = move |ms: i64| {
+            let d = Duration::from_millis(ms.unsigned_abs());
+            if ms < 0 { origin - d } else { origin + d }
+        };
+        (Timeline::new(origin, 48_000), at)
+    }
+
+    fn silence(n: u64) -> Place {
+        Place { silence: n, skip: 0 }
+    }
+
+    fn skip(n: u64) -> Place {
+        Place { silence: 0, skip: n }
     }
 
     #[test]
-    fn small_gaps_are_filled_big_ones_reset() {
-        // 1 s behind: fill.
-        assert_eq!(
-            plan_padding(0, 1000, 48_000, 60, 20, MAX_PAD_GAP_MS),
-            Pad::Fill(48_000 - 960)
-        );
-        // Two hours asleep: skip, never pad.
-        let two_h = 2 * 3600 * 1000;
-        assert!(matches!(
-            plan_padding(0, two_h, 48_000, 60, 20, MAX_PAD_GAP_MS),
-            Pad::Reset(n) if n > 48_000 * 7000
-        ));
-        assert_eq!(plan_padding(48_000, 1000, 48_000, 60, 20, MAX_PAD_GAP_MS), Pad::None);
+    fn sound_from_before_the_video_is_dropped_to_the_sample() {
+        let (mut t, at) = track();
+        assert_eq!(t.place(at(-30), 480), skip(480));
+        assert_eq!(t.place(at(-4), 480), skip(192), "the 6 ms that belong to the video stay");
+        assert_eq!(t.place(at(6), 480), Place::default());
+        assert_eq!(t.drift_ms(at(16)), 0);
+    }
+
+    #[test]
+    fn a_microphone_that_opened_late_starts_at_its_own_moment() {
+        let (mut t, at) = track();
+        assert_eq!(t.place(at(250), 480), silence(12_000));
+        assert_eq!(t.place(at(260), 480), Place::default());
+    }
+
+    #[test]
+    fn stamps_that_jitter_do_not_cut_the_sound() {
+        let (mut t, at) = track();
+        t.place(at(0), 480);
+        for (i, jitter) in [8, -9, 30, -40, 0].into_iter().enumerate() {
+            assert_eq!(t.place(at(10 + 10 * i as i64 + jitter), 480), Place::default());
+        }
+    }
+
+    #[test]
+    fn a_hole_becomes_silence() {
+        let (mut t, at) = track();
+        t.place(at(0), 480);
+        assert_eq!(t.place(at(1010), 480), silence(48_000));
+        assert_eq!(t.drift_ms(at(1020)), 0);
+    }
+
+    /// Bluetooth microphones stall and then deliver everything at once: what
+    /// was filled with silence meanwhile must not push the rest later.
+    #[test]
+    fn a_burst_after_a_stall_does_not_delay_what_follows() {
+        let (mut t, at) = track();
+        t.place(at(0), 480);
+        assert_eq!(t.idle(at(200), 250), 0, "it may still come");
+        assert_eq!(t.idle(at(510), 250), 48 * 480);
+        // 490 ms on the track: buffers from before that are already covered.
+        assert_eq!(t.place(at(10), 4800), skip(4800));
+        assert_eq!(t.place(at(110), 48 * 390), skip(48 * 380));
+        assert_eq!(t.place(at(500), 480), Place::default());
+        assert_eq!(t.drift_ms(at(510)), 0);
+    }
+
+    #[test]
+    fn a_quiet_device_is_filled_close_to_the_clock() {
+        let (mut t, at) = track();
+        assert_eq!(t.idle(at(40), 60), 0);
+        assert_eq!(t.idle(at(1000), 60), 48_000 - 960);
+        assert_eq!(t.idle(at(1010), 60), 0);
+    }
+
+    #[test]
+    fn minutes_away_are_silence_and_hours_are_skipped() {
+        let (mut t, at) = track();
+        t.place(at(0), 480);
+        assert_eq!(t.place(at(5 * 60_000), 480).silence, 48 * (5 * 60_000 - 10));
+        assert_eq!(t.place(at(2 * 3_600_000), 480), Place::default());
+        // The clock goes on from there: nothing is filled later either.
+        assert_eq!(t.idle(at(2 * 3_600_000 + 20), 60), 0);
     }
 
     #[test]

@@ -86,6 +86,20 @@ fn dxgi_outputs() -> Vec<dxgi::DxgiOutput> {
     v
 }
 
+/// The encoders a recording may start with: one per GPU that drives a screen.
+fn screen_encoders() -> Vec<encoder::Encoder> {
+    let mut v = Vec::new();
+    for e in dxgi_outputs().iter().filter_map(|o| encoder::for_vendor(o.vendor)) {
+        if !v.contains(&e) {
+            v.push(e);
+        }
+    }
+    v
+}
+
+/// Leaves the capture overlay its first moments alone.
+const WARM_AFTER: std::time::Duration = std::time::Duration::from_millis(300);
+
 // -------------------------------------------------------------- lifecycle ----
 
 pub fn init(app: &AppHandle) -> anyhow::Result<()> {
@@ -214,9 +228,13 @@ pub fn toggle(app: &AppHandle) {
             }
             crate::capture::start(app, crate::capture::CaptureMode::Video);
             // The bar and frame are built on use: start loading them while the
-            // area is being chosen, after the overlay is on screen.
+            // area is being chosen, after the overlay is on screen. ffmpeg too.
             let h = app.clone();
-            std::thread::spawn(move || ui::prewarm(&h));
+            std::thread::spawn(move || {
+                ui::prewarm(&h);
+                std::thread::sleep(WARM_AFTER);
+                tools::warm(&screen_encoders());
+            });
         }
     }
 }

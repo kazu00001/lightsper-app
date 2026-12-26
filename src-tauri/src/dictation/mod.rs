@@ -19,7 +19,7 @@ mod capture;
 mod chat;
 mod decode;
 mod dict;
-mod dsp;
+pub(crate) mod dsp;
 mod edit;
 mod groq;
 mod local;

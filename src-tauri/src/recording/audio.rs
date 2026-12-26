@@ -2,28 +2,27 @@
 //! input is loopback = "sonido del sistema") → f32le → named pipe → ffmpeg.
 //!
 //! A/V sync: ffmpeg timestamps raw PCM by sample count, starting when it
-//! reads the first byte, while `ddagrab` stamps video from its first frame.
-//! ffmpeg opens the pipes (inputs) before it starts grabbing, so writing at
-//! once would put the audio ~100–300 ms early. Each feed therefore writes a
-//! 2 ms primer (so ffmpeg can finish opening the input), then waits for the
-//! [`Gate`], which the segment opens when the first video frame reaches the
-//! encoder (`-debug_ts` line). Samples captured before that are dropped.
-//! After the gate, silence is padded whenever the device falls behind the
-//! clock (loopback delivers nothing while no app plays sound), so the audio
-//! track always tracks wall-clock time and never drifts from the video.
+//! reads the first byte, while the video's time zero is the moment its first
+//! frame was grabbed. ffmpeg opens the pipes (inputs) before it starts
+//! grabbing, so writing at once would put the audio ~100–300 ms early. Each
+//! feed therefore writes a 2 ms primer (so ffmpeg can finish opening the
+//! input), then holds what it captures until the [`Gate`] says when that zero
+//! was. From there each buffer is placed by the moment it was captured (see
+//! `logic::Timeline`), so the track follows the clock and never drifts.
 
 use cpal::traits::{DeviceTrait, StreamTrait};
-use parking_lot::{Condvar, Mutex};
-use std::collections::HashMap;
+use parking_lot::Mutex;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{sync_channel, RecvTimeoutError, SyncSender};
-use std::sync::Arc;
+use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::args::AudioInput;
-use super::logic::{chunk_frames, plan_padding, Pad, MAX_PAD_GAP_MS, PAD_CHUNK_MS};
+use super::logic::{chunk_frames, Timeline, PAD_CHUNK_MS};
 use super::pipe::{self, PipeServer};
+use crate::dictation::dsp;
 
 /// Latest microphone level (0..1, stored as f32 bits) for the recording
 /// bar's meter. 0 while no microphone feed is running.
@@ -69,33 +68,22 @@ pub fn sources(
 
 // ------------------------------------------------------------------ gate ----
 
+/// The sound of these sources is the user's voice and nothing else.
+pub fn voice_only(sources: &[(Kind, Option<String>)]) -> bool {
+    !sources.is_empty() && sources.iter().all(|(k, _)| *k == Kind::Mic)
+}
+
+/// When the video's time zero was, once known.
 #[derive(Clone, Default)]
-pub struct Gate(Arc<(Mutex<Option<Instant>>, Condvar)>);
+pub struct Gate(Arc<OnceLock<Instant>>);
 
 impl Gate {
     pub fn open(&self, at: Instant) {
-        let (m, c) = &*self.0;
-        let mut g = m.lock();
-        if g.is_none() {
-            *g = Some(at);
-        }
-        c.notify_all();
+        let _ = self.0.set(at);
     }
 
-    #[cfg(test)]
-    pub fn opened_at(&self) -> Option<Instant> {
-        *self.0 .0.lock()
-    }
-
-    /// Wait until opened (or `timeout`, then treat "now" as the start).
-    fn wait(&self, timeout: Duration, stop: &AtomicBool) -> Instant {
-        let (m, c) = &*self.0;
-        let deadline = Instant::now() + timeout;
-        let mut g = m.lock();
-        while g.is_none() && !stop.load(Ordering::Relaxed) && Instant::now() < deadline {
-            c.wait_for(&mut g, Duration::from_millis(20));
-        }
-        g.unwrap_or_else(Instant::now)
+    pub fn opened(&self) -> Option<Instant> {
+        self.0.get().copied()
     }
 }
 
@@ -173,24 +161,58 @@ pub fn format_for(kind: Kind, name: Option<&str>) -> Option<Format> {
 // --------------------------------------------------------------- wav tee ----
 
 /// Copy of the microphone written next to the segments, used for the video
-/// transcript ("Voz de los videos") so system sound never reaches Groq.
-pub type WavTee = Arc<Mutex<Option<hound::WavWriter<std::io::BufWriter<std::fs::File>>>>>;
+/// transcript ("Voz de los videos") so system sound never reaches Groq. Written
+/// as the transcriber wants it (16 kHz mono), so it needs no conversion later.
+pub struct MicWav {
+    writer: hound::WavWriter<std::io::BufWriter<std::fs::File>>,
+    from: Format,
+    resampler: dsp::Resampler,
+    mono: Vec<f32>,
+    out: Vec<f32>,
+}
+
+pub type WavTee = Arc<Mutex<Option<MicWav>>>;
+
+impl MicWav {
+    fn create(path: &std::path::Path, from: Format) -> Option<MicWav> {
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: dsp::RATE,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        Some(MicWav {
+            writer: hound::WavWriter::create(path, spec).ok()?,
+            from,
+            resampler: dsp::Resampler::new(from.rate, dsp::RATE),
+            mono: Vec::new(),
+            out: Vec::new(),
+        })
+    }
+
+    /// Samples of a segment captured as `from` (it can change between segments).
+    fn write(&mut self, samples: &[f32], from: Format) {
+        if self.from != from {
+            self.from = from;
+            self.resampler = dsp::Resampler::new(from.rate, dsp::RATE);
+        }
+        self.mono.clear();
+        self.out.clear();
+        dsp::downmix(samples, from.channels as usize, &mut self.mono);
+        self.resampler.process(&self.mono, &mut self.out);
+        for s in &self.out {
+            let _ = self.writer.write_sample((s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16);
+        }
+    }
+}
 
 pub fn wav_tee(path: &std::path::Path, f: Format) -> Option<WavTee> {
-    let spec = hound::WavSpec {
-        channels: f.channels,
-        sample_rate: f.rate,
-        bits_per_sample: 32,
-        sample_format: hound::SampleFormat::Float,
-    };
-    hound::WavWriter::create(path, spec)
-        .ok()
-        .map(|w| Arc::new(Mutex::new(Some(w))))
+    MicWav::create(path, f).map(|w| Arc::new(Mutex::new(Some(w))))
 }
 
 pub fn close_tee(t: &WavTee) {
     if let Some(w) = t.lock().take() {
-        let _ = w.finalize();
+        let _ = w.writer.finalize();
     }
 }
 
@@ -204,7 +226,7 @@ pub struct FeedStats {
     pub rate: u32,
     /// Pipe connected → gate opened.
     pub gate_wait_ms: u64,
-    /// Audio duration minus wall-clock duration since the gate (ms).
+    /// Audio duration minus wall-clock duration since the video's zero (ms).
     pub drift_ms: i64,
     pub error: Option<String>,
 }
@@ -269,55 +291,179 @@ impl Drop for Feed {
     }
 }
 
+/// Sound as the device delivered it, with the moment its first sample was
+/// captured.
+struct Chunk {
+    at: Instant,
+    samples: Vec<f32>,
+}
+
+/// When a buffer that plays for `length` was captured: `age` is what the device
+/// says about it. Never later than its own length allows, and a device that
+/// talks nonsense is not believed.
+fn captured_at(now: Instant, age: Option<Duration>, length: Duration) -> Instant {
+    let age = age.filter(|a| *a <= Duration::from_secs(1)).unwrap_or(length).max(length);
+    now.checked_sub(age).unwrap_or(now)
+}
+
 fn build<T>(
     d: &cpal::Device,
     cfg: &cpal::StreamConfig,
-    tx: SyncSender<Vec<f32>>,
+    tx: SyncSender<Chunk>,
+    lost: Arc<AtomicBool>,
 ) -> Result<cpal::Stream, String>
 where
     T: cpal::SizedSample,
     f32: cpal::FromSample<T>,
 {
+    let per_second = (cfg.sample_rate.0 * cfg.channels as u32).max(1) as f64;
     d.build_input_stream(
         cfg,
-        move |data: &[T], _: &cpal::InputCallbackInfo| {
-            let v: Vec<f32> = data
+        move |data: &[T], info: &cpal::InputCallbackInfo| {
+            let stamp = info.timestamp();
+            let length = Duration::from_secs_f64(data.len() as f64 / per_second);
+            let at = captured_at(Instant::now(), stamp.callback.duration_since(&stamp.capture), length);
+            let samples = data
                 .iter()
                 .map(|s| <f32 as cpal::FromSample<T>>::from_sample_(*s))
                 .collect();
             // Never block the audio callback; a full queue drops one buffer
-            // and the padding keeps the timeline.
-            let _ = tx.try_send(v);
+            // and its place on the track becomes silence.
+            let _ = tx.try_send(Chunk { at, samples });
         },
-        |e| log::warn!("recording audio: {e}"),
+        move |e| {
+            log::warn!("recording audio: {e}");
+            lost.store(true, Ordering::Relaxed);
+        },
         None,
     )
     .map_err(|e| e.to_string())
 }
 
-fn open_stream(
+/// How often a device that went away is tried again.
+const REOPEN_EVERY: Duration = Duration::from_secs(2);
+
+/// The device behind a feed: opened, watched, and opened again when it goes
+/// away (a headset unplugged or reconnected mid-recording).
+struct Source {
     kind: Kind,
-    name: Option<&str>,
+    name: Option<String>,
+    /// What ffmpeg was told to expect.
     want: Format,
-    tx: SyncSender<Vec<f32>>,
-) -> Result<(cpal::Stream, u16, u32), String> {
-    let d = device(kind, name).ok_or("sin dispositivo")?;
-    let c = config(kind, &d).ok_or("sin configuración")?;
-    let _ = want;
-    let cfg: cpal::StreamConfig = c.config();
-    use cpal::SampleFormat as F;
-    let s = match c.sample_format() {
-        F::F32 => build::<f32>(&d, &cfg, tx),
-        F::F64 => build::<f64>(&d, &cfg, tx),
-        F::I16 => build::<i16>(&d, &cfg, tx),
-        F::I32 => build::<i32>(&d, &cfg, tx),
-        F::U16 => build::<u16>(&d, &cfg, tx),
-        F::U8 => build::<u8>(&d, &cfg, tx),
-        F::I8 => build::<i8>(&d, &cfg, tx),
-        other => Err(format!("formato no soportado {other:?}")),
-    }?;
-    s.play().map_err(|e| e.to_string())?;
-    Ok((s, c.channels(), c.sample_rate().0))
+    tx: SyncSender<Chunk>,
+    on_error: Option<ErrorCb>,
+    stream: Option<cpal::Stream>,
+    lost: Arc<AtomicBool>,
+    from: Format,
+    resampler: Resampler,
+    retry_at: Instant,
+    told: bool,
+}
+
+impl Source {
+    fn new(kind: Kind, name: Option<String>, want: Format, tx: SyncSender<Chunk>, on_error: Option<ErrorCb>) -> Source {
+        Source {
+            kind,
+            name,
+            want,
+            tx,
+            on_error,
+            stream: None,
+            lost: Default::default(),
+            from: want,
+            resampler: Resampler::new(want.rate, want.rate, want.channels as usize),
+            retry_at: Instant::now(),
+            told: false,
+        }
+    }
+
+    fn open(&mut self, name: Option<&str>) -> Result<(), String> {
+        let d = device(self.kind, name).ok_or("sin dispositivo")?;
+        let c = config(self.kind, &d).ok_or("sin configuración")?;
+        let from = Format { rate: c.sample_rate().0, channels: c.channels() };
+        let cfg: cpal::StreamConfig = c.config();
+        let lost = Arc::new(AtomicBool::new(false));
+        let (tx, flag) = (self.tx.clone(), lost.clone());
+        use cpal::SampleFormat as F;
+        let s = match c.sample_format() {
+            F::F32 => build::<f32>(&d, &cfg, tx, flag),
+            F::F64 => build::<f64>(&d, &cfg, tx, flag),
+            F::I16 => build::<i16>(&d, &cfg, tx, flag),
+            F::I32 => build::<i32>(&d, &cfg, tx, flag),
+            F::U16 => build::<u16>(&d, &cfg, tx, flag),
+            F::U8 => build::<u8>(&d, &cfg, tx, flag),
+            F::I8 => build::<i8>(&d, &cfg, tx, flag),
+            other => Err(format!("formato no soportado {other:?}")),
+        }?;
+        s.play().map_err(|e| e.to_string())?;
+        if from.rate != self.want.rate {
+            // The cached format was stale: resample to the rate ffmpeg expects
+            // and refresh the cache for the next recording.
+            log::warn!("recording audio {:?}: device rate {} != {}; resampling", self.kind, from.rate, self.want.rate);
+            self.forget_format();
+        }
+        self.stream = Some(s);
+        self.lost = lost;
+        self.from = from;
+        self.resampler = Resampler::new(from.rate, self.want.rate, self.want.channels as usize);
+        Ok(())
+    }
+
+    fn forget_format(&self) {
+        FORMATS.lock().get_or_insert_with(HashMap::new).remove(&(self.kind, self.name.clone()));
+    }
+
+    /// First open. A device that fails still feeds silence, so the recording
+    /// keeps its audio track and its timing.
+    fn start(&mut self) -> Option<String> {
+        let e = self.open(self.name.clone().as_deref()).err()?;
+        log::warn!("recording audio {:?}: {e}; writing silence", self.kind);
+        self.forget_format();
+        self.tell(&e);
+        self.retry_at = Instant::now() + REOPEN_EVERY;
+        Some(e)
+    }
+
+    fn tell(&mut self, why: &str) {
+        if !std::mem::replace(&mut self.told, true) {
+            if let Some(cb) = &self.on_error {
+                cb(self.kind, why);
+            }
+        }
+    }
+
+    /// Bring a lost device back: the same one, else the default. The user hears
+    /// about it only when the first try finds nothing.
+    fn keep_open(&mut self) {
+        if self.stream.is_some() && !self.lost.load(Ordering::Relaxed) {
+            return;
+        }
+        let now = Instant::now();
+        if self.stream.take().is_some() {
+            log::warn!("recording audio {:?}: the device went away", self.kind);
+            self.retry_at = now;
+        }
+        if now < self.retry_at {
+            return;
+        }
+        let name = self.name.clone();
+        let r = match &name {
+            Some(n) => self.open(Some(n.as_str())).or_else(|_| self.open(None)),
+            None => self.open(None),
+        };
+        match r {
+            Ok(()) => log::info!("recording audio {:?}: capturing again", self.kind),
+            Err(e) => {
+                self.tell(&e);
+                self.retry_at = Instant::now() + REOPEN_EVERY;
+            }
+        }
+    }
+
+    /// Device samples → what ffmpeg expects.
+    fn convert(&mut self, samples: &[f32]) -> Vec<f32> {
+        self.resampler.process(&remap(samples, self.from.channels, self.want.channels))
+    }
 }
 
 /// Streaming linear resampler for interleaved f32 (device rate → the rate
@@ -390,14 +536,52 @@ fn remap(buf: &[f32], from: u16, to: u16) -> Vec<f32> {
     out
 }
 
-fn to_bytes(buf: &[f32]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(buf.len() * 4);
-    for s in buf {
-        out.extend_from_slice(&s.to_le_bytes());
+/// How long a source may deliver nothing before its place is filled with
+/// silence. Loopback is quiet whenever no app plays sound. A microphone that
+/// stalls usually delivers what it missed, but ffmpeg holds the video back
+/// while the audio is behind, so not for long either.
+fn idle_slack_ms(kind: Kind) -> u64 {
+    match kind {
+        Kind::System => 60,
+        Kind::Mic => 250,
     }
-    out
 }
 
+/// Sound held while waiting for the video's time zero, which is in the past by
+/// the time it is known.
+const HOLD: Duration = Duration::from_secs(10);
+
+/// The end of the pipe ffmpeg reads, with the copy for the transcript.
+struct Sink {
+    pipe: PipeServer,
+    tee: Option<WavTee>,
+    fmt: Format,
+    bytes: Vec<u8>,
+    frames: u64,
+}
+
+impl Sink {
+    fn write(&mut self, samples: &[f32]) -> bool {
+        if let Some(t) = &self.tee {
+            if let Some(w) = t.lock().as_mut() {
+                w.write(samples, self.fmt);
+            }
+        }
+        self.frames += (samples.len() / self.fmt.channels.max(1) as usize) as u64;
+        self.bytes.clear();
+        self.bytes.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
+        self.pipe.write_all(&self.bytes).is_ok()
+    }
+
+    /// `frames` of silence, in pieces, so a stop is noticed in between.
+    fn silence(&mut self, frames: u64, stop: &AtomicBool) -> bool {
+        chunk_frames(frames, self.fmt.rate, PAD_CHUNK_MS)
+            .into_iter()
+            .all(|n| !stop.load(Ordering::Relaxed) && self.write(&vec![0.0; n as usize * self.fmt.channels as usize]))
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn run(
     kind: Kind,
     name: Option<String>,
@@ -408,46 +592,15 @@ fn run(
     tee: Option<WavTee>,
     on_error: Option<ErrorCb>,
 ) -> FeedStats {
-    let ch = fmt.channels as usize;
+    let ch = (fmt.channels as usize).max(1);
     let mut st = FeedStats {
         kind: Some(kind),
         rate: fmt.rate,
         ..Default::default()
     };
-    let (tx, rx) = sync_channel::<Vec<f32>>(512);
-    // A failing device still feeds silence so the recording keeps its audio
-    // track and its timing.
-    let (_stream, dev_ch, dev_rate) = match open_stream(kind, name.as_deref(), fmt, tx) {
-        Ok(s) => {
-            if s.2 != fmt.rate {
-                // The cached format was stale: resample to the rate ffmpeg
-                // expects and refresh the cache for the next recording.
-                log::warn!(
-                    "recording audio {kind:?}: device rate {} != {}; resampling",
-                    s.2,
-                    fmt.rate
-                );
-                FORMATS
-                    .lock()
-                    .get_or_insert_with(HashMap::new)
-                    .remove(&(kind, name.clone()));
-            }
-            (Some(s.0), s.1, s.2)
-        }
-        Err(e) => {
-            log::warn!("recording audio {kind:?}: {e}; writing silence");
-            if let Some(cb) = &on_error {
-                cb(kind, &e);
-            }
-            st.error = Some(e);
-            FORMATS
-                .lock()
-                .get_or_insert_with(HashMap::new)
-                .remove(&(kind, name.clone()));
-            (None, fmt.channels, fmt.rate)
-        }
-    };
-    let mut resampler = Resampler::new(dev_rate, fmt.rate, fmt.channels as usize);
+    let (tx, rx) = sync_channel::<Chunk>(512);
+    let mut source = Source::new(kind, name, fmt, tx, on_error);
+    st.error = source.start();
 
     let t_wait = Instant::now();
     if pipe.connect().is_err() || stop.load(Ordering::Relaxed) {
@@ -458,72 +611,58 @@ fn run(
         "recording audio {kind:?}: pipe connected after {} ms",
         (connected - t_wait).as_millis()
     );
-
-    let write = |samples: &[f32], st: &mut FeedStats| -> bool {
-        if let Some(t) = &tee {
-            if let Some(w) = t.lock().as_mut() {
-                for s in samples {
-                    let _ = w.write_sample(*s);
-                }
-            }
-        }
-        st.written_frames += (samples.len() / ch.max(1)) as u64;
-        pipe.write_all(&to_bytes(samples)).is_ok()
-    };
+    let mut sink = Sink { pipe, tee, fmt, bytes: Vec::new(), frames: 0 };
 
     // Primer: 2 ms of silence lets ffmpeg finish probing this input.
-    let primer = (fmt.rate as usize / 500).max(1) * ch;
-    if !write(&vec![0.0; primer], &mut st) {
+    if !sink.write(&vec![0.0; (fmt.rate as usize / 500).max(1) * ch]) {
         return st;
     }
-    let primer_frames = st.written_frames;
 
-    let t0 = gate.wait(Duration::from_secs(5), &stop);
-    st.gate_wait_ms = t0.saturating_duration_since(connected).as_millis() as u64;
-    // Drop everything captured before the first video frame.
-    while rx.try_recv().is_ok() {}
+    let mut held: VecDeque<Chunk> = VecDeque::new();
+    let zero = loop {
+        if let Some(t) = gate.opened() {
+            break t;
+        }
+        if stop.load(Ordering::Relaxed) {
+            return st;
+        }
+        if let Ok(c) = rx.recv_timeout(Duration::from_millis(20)) {
+            held.push_back(c);
+            while held.front().is_some_and(|c| c.at.elapsed() > HOLD) {
+                held.pop_front();
+            }
+        }
+    };
+    st.gate_wait_ms = connected.elapsed().as_millis() as u64;
 
+    let mut track = Timeline::new(zero, fmt.rate);
     let mut ok = true;
-    let mut skipped_frames = 0u64;
     while ok && !stop.load(Ordering::Relaxed) {
-        match rx.recv_timeout(Duration::from_millis(20)) {
-            Ok(buf) => {
-                let buf = resampler.process(&remap(&buf, dev_ch, fmt.channels));
+        let next = held.pop_front().or_else(|| rx.recv_timeout(Duration::from_millis(20)).ok());
+        let silence = match next {
+            Some(c) => {
+                let buf = source.convert(&c.samples);
                 if kind == Kind::Mic {
                     MIC_LEVEL.store(chunk_level(&buf).to_bits(), Ordering::Relaxed);
                 }
-                ok = write(&buf, &mut st);
+                let p = track.place(c.at, (buf.len() / ch) as u64);
+                ok = sink.silence(p.silence, &stop) && sink.write(&buf[p.skip as usize * ch..]);
+                p.silence
             }
-            Err(RecvTimeoutError::Timeout) | Err(RecvTimeoutError::Disconnected) => {}
-        }
-        let elapsed = t0.elapsed().as_millis() as u64;
-        let behind = st.written_frames - primer_frames + skipped_frames;
-        match plan_padding(behind, elapsed, fmt.rate, 60, 20, MAX_PAD_GAP_MS) {
-            Pad::Fill(pad) if ok => {
-                st.padded_frames += pad;
-                for n in chunk_frames(pad, fmt.rate, PAD_CHUNK_MS) {
-                    ok = write(&vec![0.0; n as usize * ch], &mut st);
-                    if !ok || stop.load(Ordering::Relaxed) {
-                        break;
-                    }
-                }
+            None => {
+                let n = track.idle(Instant::now(), idle_slack_ms(kind));
+                ok = sink.silence(n, &stop);
+                n
             }
-            Pad::Reset(gap) => {
-                log::warn!(
-                    "recording audio {kind:?}: {} ms gap (sleep or device lost); skipping, not padding",
-                    gap * 1000 / fmt.rate.max(1) as u64
-                );
-                skipped_frames += gap;
-            }
-            _ => {}
-        }
+        };
+        st.padded_frames += silence;
+        source.keep_open();
     }
     if kind == Kind::Mic {
         MIC_LEVEL.store(0, Ordering::Relaxed);
     }
-    let audio_ms =
-        (st.written_frames - primer_frames + skipped_frames) as i64 * 1000 / fmt.rate.max(1) as i64;
-    st.drift_ms = audio_ms - t0.elapsed().as_millis() as i64;
+    st.written_frames = sink.frames;
+    st.drift_ms = track.drift_ms(Instant::now());
     st
 }
 
@@ -584,13 +723,51 @@ mod tests {
     }
 
     #[test]
+    fn only_the_microphone_alone_is_voice() {
+        assert!(voice_only(&sources("mic", None, None)));
+        assert!(!voice_only(&sources("both", None, None)));
+        assert!(!voice_only(&sources("system", None, None)));
+        assert!(!voice_only(&sources("none", None, None)));
+    }
+
+    #[test]
     fn gate_opens_once() {
         let g = Gate::default();
+        assert_eq!(g.opened(), None);
         let t = Instant::now();
         g.open(t);
         g.open(t + Duration::from_secs(1));
-        assert_eq!(g.opened_at(), Some(t));
-        let stop = AtomicBool::new(false);
-        assert_eq!(g.wait(Duration::from_millis(1), &stop), t);
+        assert_eq!(g.opened(), Some(t));
+    }
+
+    #[test]
+    fn a_buffer_is_as_old_as_the_device_says_within_reason() {
+        let now = Instant::now() + Duration::from_secs(60);
+        let ms = Duration::from_millis;
+        assert_eq!(captured_at(now, Some(ms(35)), ms(10)), now - ms(35));
+        // It cannot be newer than its own first sample.
+        assert_eq!(captured_at(now, Some(ms(0)), ms(10)), now - ms(10));
+        assert_eq!(captured_at(now, None, ms(10)), now - ms(10));
+        assert_eq!(captured_at(now, Some(Duration::from_secs(9000)), ms(10)), now - ms(10));
+    }
+
+    /// The copy for the transcript needs no conversion afterwards, and a
+    /// segment captured in another format still plays at the right speed.
+    #[test]
+    fn the_voice_copy_is_16_khz_mono_whatever_the_device_delivers() {
+        let p = std::env::temp_dir().join(format!("ls-mic-{}.wav", uuid::Uuid::new_v4().simple()));
+        let a = Format { rate: 48_000, channels: 2 };
+        let b = Format { rate: 44_100, channels: 1 };
+        let t = wav_tee(&p, a).unwrap();
+        t.lock().as_mut().unwrap().write(&vec![0.5; 48_000 * 2], a);
+        t.lock().as_mut().unwrap().write(&vec![0.5; 44_100], b);
+        close_tee(&t);
+        let mut r = hound::WavReader::open(&p).unwrap();
+        let spec = r.spec();
+        assert_eq!((spec.channels, spec.sample_rate, spec.bits_per_sample), (1, 16_000, 16));
+        let s: Vec<i16> = r.samples::<i16>().map(Result::unwrap).collect();
+        assert!((s.len() as i64 - 32_000).abs() <= 4, "{}", s.len());
+        assert!(s[100..].iter().all(|v| (v - 16_383).abs() <= 2));
+        let _ = std::fs::remove_file(p);
     }
 }

@@ -15,7 +15,7 @@ use super::audio::{self, Kind, WavTee};
 use super::logic::{clamp_area, EscDetector, EscOutcome, ESC_WINDOW_MS};
 use super::manifest::{segment_name, Manifest};
 use super::proc::Priority;
-use super::segment::{self, Event, Out, Outcome, Segment, Spec};
+use super::segment::{self, Event, Out, Outcome, Route, Segment, Spec};
 use super::{dxgi, finish, tools, ui, StartTarget};
 use crate::platform::{self, MonitorInfo, Rect};
 
@@ -67,20 +67,14 @@ pub(super) struct Session {
     pub draw_mode: bool,
     pub esc: EscDetector,
     pub dda: Option<(u32, u32, Rect)>,
-    /// Hardware encoder of the GPU that drives the monitor (pairs with DXGI).
-    pub native: Option<super::encoder::Encoder>,
-    pub prefer_gdi: bool,
+    /// What the segments so far showed about grabbers and encoders.
+    pub route: Route,
     pub mic_tee: Option<WavTee>,
     pub mic_wav: Option<PathBuf>,
     pub requested_at: Instant,
     pub first_frame_logged: bool,
     /// Segment indexes that produced at least one frame.
     pub started: Vec<u32>,
-    /// Encoder for the next segments: the probed one until it fails in this
-    /// session; later segments then keep the one that worked.
-    pub encoder: super::encoder::Encoder,
-    /// Segments before the encoder switch used another encoder.
-    pub mixed_encoders: bool,
     pub audio_warned: Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -153,16 +147,7 @@ impl Session {
         let tools = tools::get().ok_or("El grabador de video todavía no está listo.")?;
         let path = self.dir.join(segment_name(self.seg_index));
         let rect = self.rect.even();
-        let attempts = segment::attempts_with(
-            self.dda,
-            self.native,
-            rect,
-            self.out_size,
-            self.fps,
-            self.cursor,
-            self.encoder,
-            self.prefer_gdi,
-        );
+        let attempts = segment::attempts(self.dda, rect, self.out_size, self.fps, self.cursor, &self.route);
         let app_err = self.app.clone();
         let warned = self.audio_warned.clone();
         let spec = Spec {
@@ -186,9 +171,8 @@ impl Session {
         let id = self.id.clone();
         let index = self.seg_index;
         let app = self.app.clone();
-        let probed = self.encoder;
         self.current = Some(Segment::start(spec, move |ev| {
-            on_segment_event(&app, &id, index, &attempts, probed, ev)
+            on_segment_event(&app, &id, index, &attempts, ev)
         }));
         self.seg_index += 1;
         Ok(())
@@ -200,7 +184,6 @@ fn on_segment_event(
     id: &str,
     index: u32,
     attempts: &[segment::Attempt],
-    probed: super::encoder::Encoder,
     ev: Event,
 ) {
     let mut g = REC.lock();
@@ -213,22 +196,7 @@ fn on_segment_event(
             if !is_current {
                 return;
             }
-            if let Some(a) = attempts.get(attempt) {
-                if attempt > 0 {
-                    s.prefer_gdi = matches!(a.video.grabber, super::args::Grabber::Gdi);
-                    if a.encoder != probed && !a.encoder.is_hardware() {
-                        // Per session: a transient GPU failure must not move
-                        // every future recording to the CPU encoder.
-                        log::warn!(
-                            "encoder {} failed in this recording; using {}",
-                            probed.name(),
-                            a.encoder.name()
-                        );
-                        s.mixed_encoders |= !s.started.is_empty();
-                        s.encoder = a.encoder;
-                    }
-                }
-            }
+            s.route.worked(attempts, attempt);
             s.seg_started = Some(at);
             s.started.push(index);
             // Only now does the segment count for crash recovery.
@@ -240,14 +208,13 @@ fn on_segment_event(
             }
             if !s.first_frame_logged {
                 s.first_frame_logged = true;
+                let a = attempts.get(attempt);
                 log::info!(
-                    "latency: recording start (target → first frame encoded) {} ms [{:?}, {}]",
+                    "latency: recording start (target → first frame encoded) {} ms [{:?}, {}, {}]",
                     at.saturating_duration_since(s.requested_at).as_millis(),
-                    attempts.get(attempt).map(|a| a.video.grabber),
-                    attempts
-                        .get(attempt)
-                        .map(|a| a.encoder.name())
-                        .unwrap_or("?")
+                    a.map(|a| a.video.grabber),
+                    a.map(|a| a.encoder.name()).unwrap_or("?"),
+                    if a.is_some_and(|a| a.video.gpu) { "on the GPU" } else { "through memory" }
                 );
             }
             s.emit();
@@ -394,15 +361,12 @@ pub fn start_with(app: &AppHandle, target: StartTarget) {
         draw_mode: false,
         esc: EscDetector::default(),
         dda,
-        native,
-        prefer_gdi: false,
+        route: Route::new(tools::get().map(|t| t.encoder).unwrap_or(super::encoder::Encoder::X264), native),
         mic_tee,
         mic_wav,
         requested_at: t0,
         first_frame_logged: false,
         started: Vec::new(),
-        encoder: tools::get().map(|t| t.encoder).unwrap_or(super::encoder::Encoder::X264),
-        mixed_encoders: false,
         audio_warned: Arc::new(std::sync::atomic::AtomicBool::new(false)),
     };
     if let Err(e) = sess.begin_segment() {
@@ -666,6 +630,8 @@ pub(super) struct Finished {
     pub out_size: (u32, u32),
     pub duration_ms: u64,
     pub has_audio: bool,
+    /// Its sound is the microphone alone.
+    pub voice_only: bool,
     pub mic_tee: Option<WavTee>,
     pub mic_wav: Option<PathBuf>,
 }
@@ -693,10 +659,11 @@ fn take_for_finish(
         manifest: s.manifest.clone(),
         // The manifest lists exactly the segments that produced a frame.
         segments: s.manifest.segments.iter().map(|n| s.dir.join(n)).collect(),
-        reencode: s.mixed_encoders,
+        reencode: s.route.mixed,
         out_size: s.out_size,
         duration_ms: s.accumulated_ms,
         has_audio: !s.audio.is_empty(),
+        voice_only: audio::voice_only(&s.audio),
         mic_tee: s.mic_tee.take(),
         mic_wav: s.mic_wav.clone(),
     };
