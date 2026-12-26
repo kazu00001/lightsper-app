@@ -659,6 +659,7 @@ fn register_all_locked(app: &AppHandle) -> Vec<(Action, Invalid)> {
     held(Held::forget);
     let mut errors = Vec::new();
     if *SUSPENDED.lock() {
+        apply_print_screen(app, false);
         apply_lone(app, Vec::new());
         return errors;
     }
